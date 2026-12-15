@@ -344,6 +344,9 @@ const failedChecks = (checks: readonly Of<typeof StaffCheck>[]): readonly Of<typ
 
 const sameStaffConfig = (left: Omit<Staff, 'checks'>, right: Omit<Staff, 'checks'>): boolean => {
   if (left.launch !== right.launch || left.model !== right.model) return false
+  if (left.brief._tag !== right.brief._tag) return false
+  if (left.brief._tag === 'Present' && right.brief._tag === 'Present' && left.brief.text !== right.brief.text)
+    return false
   if (left.subagents._tag !== right.subagents._tag) return false
   if (left.subagents._tag === 'None' || right.subagents._tag === 'None') return true
   if (left.subagents.count !== right.subagents.count || left.subagents.model !== right.subagents.model)

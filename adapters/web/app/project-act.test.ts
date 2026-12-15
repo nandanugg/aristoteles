@@ -83,7 +83,7 @@ describe('a drop ask', () => {
 const owner = Owner.make({ _tag: 'Human' })
 const worker = Staff.make({
   _tag: 'Staff', key: StaffKey.make('staff:worker'), name: Name.make('Worker'),
-  model: ModelName.make('test-model'), launch: LaunchText.make('agent'),
+  model: ModelName.make('test-model'), launch: LaunchText.make('agent'), brief: { _tag: 'None' },
   subagents: { _tag: 'Present', count: SubagentCount.make(1), model: ModelName.make('test-model'), roles: [RoleKey.make('role:host')] },
   roles: [RoleKey.make('role:host')],
   subscription: SubscriptionKey.make('subscription:local'), why: why('The fixture staff.'),

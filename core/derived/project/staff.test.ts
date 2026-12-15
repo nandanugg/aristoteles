@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { create, open, role, staff, subscription, withJournal } from '../../../src/store/project.probe.ts'
-import { Staff, StaffingPlan, SubagentCount, capacity, hostRole, roleOf, rolesOf, subagentCapacity, validateStaffing } from '../../schema/project.ts'
+import { Brief, Staff, StaffingPlan, SubagentCount, capacity, hostRole, roleOf, rolesOf, subagentCapacity, validateStaffing } from '../../schema/project.ts'
 
 const maker = role('maker')
 
@@ -29,6 +29,24 @@ test('a Staff Present subagents shape requires a positive count and roles the st
   })).toThrow()
   const none = Schema.decodeUnknownSync(Staff)({ ...staff, subagents: { _tag: 'None' } })
   expect(none.subagents).toEqual({ _tag: 'None' })
+})
+
+test('the Staff schema requires a brief that is None or Present with non-empty text', () => {
+  expect(Schema.decodeUnknownSync(Staff)({ ...staff, brief: { _tag: 'None' } }).brief).toEqual({ _tag: 'None' })
+  const present = Schema.decodeUnknownSync(Staff)({
+    ...staff, brief: { _tag: 'Present', text: 'Keep the house style.' },
+  })
+  expect(present.brief).toEqual({ _tag: 'Present', text: Brief.make('Keep the house style.') })
+  const { brief: _brief, ...missing } = staff
+  expect(() => Schema.decodeUnknownSync(Staff)(missing)).toThrow()
+  for (const brief of [
+    { _tag: 'Present' },
+    { _tag: 'Present', text: '' },
+    { _tag: 'Present', text: '   ' },
+    { _tag: 'Missing' },
+    null,
+  ])
+    expect(() => Schema.decodeUnknownSync(Staff)({ ...staff, brief })).toThrow()
 })
 
 test('the Staff schema requires non-empty unique checks', () => {

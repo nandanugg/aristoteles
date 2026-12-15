@@ -40,7 +40,7 @@ const makeStaff = (
   key: string, name: string, roles: readonly string[], model: string,
   subagentModel: string, subagentRoles: readonly string[],
 ) => Schema.decodeUnknownSync(Staff)({
-  _tag: 'Staff', key, name, roles, model, launch: 'agent',
+  _tag: 'Staff', key, name, roles, model, launch: 'agent', brief: { _tag: 'None' },
   subagents: { _tag: 'Present', count: SubagentCount.make(1), model: subagentModel, roles: subagentRoles },
   why: 'Checks one model.', subscription: subscription.key,
   checks: [{ _tag: 'Started' }],

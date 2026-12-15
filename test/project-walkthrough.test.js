@@ -129,7 +129,7 @@ exec sleep 900
       owner,
       roles: { host: hostRole, pipeline: pipelineRole, work: [writerRole] },
       staff: { _tag: 'Staff', key: 'staff:mira', name: 'Mira', model: 'local',
-        launch: launch + ' {session}',
+        launch: launch + ' {session}', brief: { _tag: 'None' },
         subagents: { _tag: 'Present', count: 2, model: 'local', roles: ['role:host', 'role:pipeline', 'role:writer'] },
         roles: ['role:host', 'role:pipeline', 'role:writer'],
         subscription: 'subscription:local', why: 'Runs the local walkthrough.' },
@@ -601,7 +601,7 @@ exec sleep 900
       const secondSubscription = { key: 'subscription:checker', account: 'checker',
         plan: 'fixed', usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } }
       const second = { _tag: 'Staff', key: secondKey, name: 'Rani', model: 'local-check',
-        launch: launch + ' {session}',
+        launch: launch + ' {session}', brief: { _tag: 'None' },
         subagents: { _tag: 'Present', count: 2, model: 'local-check', roles: [checker.key] },
         roles: [checker.key], subscription: secondSubscription.key, why: 'Checks the result independently.' }
       return { plan: { _tag: 'Staffing', staff: [first, second], subscriptions: [subscription, secondSubscription] },

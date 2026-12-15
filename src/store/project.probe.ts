@@ -37,7 +37,7 @@ export const subscription = Schema.decodeUnknownSync(Subscription)({
 export const staff = Schema.decodeUnknownSync(Staff)({
   _tag: 'Staff', key: 'staff:worker', name: 'Worker', roles: [host.key, pipeline.key],
   subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: [host.key, pipeline.key] },
-  model: 'test-model', launch: 'agent', why: 'Read the evidence', subscription: subscription.key,
+  model: 'test-model', launch: 'agent', brief: { _tag: 'None' }, why: 'Read the evidence', subscription: subscription.key,
   checks: [{ _tag: 'Started' }, { _tag: 'Watched' }],
 })
 // An opening fixture encodes staff without the trial checks the engine records at open.

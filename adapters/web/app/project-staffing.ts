@@ -119,7 +119,7 @@ function StaffingView({ plan, project, onSend }: {
     const key = StaffKey.make('staff:new-' + index)
     // A new staff starts with no roles; it becomes part of the plan when a role moves to it.
     const member = { _tag: 'Staff' as const, key, name: Name.make('Staff ' + index),
-      model: template.model, launch: template.launch, subagents: { _tag: 'None' as const },
+      model: template.model, launch: template.launch, brief: template.brief, subagents: { _tag: 'None' as const },
       subscription: [...draft.subscriptions.keys()][0]!,
       why: Rationale.make('Runs the roles this plan assigns.'), checks: template.checks }
     setExtra([...extra, member])

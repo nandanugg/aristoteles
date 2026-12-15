@@ -236,7 +236,7 @@ const hostOpening = () => ({
   staff: {
     _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host', 'role:pipeline'],
     subagents: { _tag: 'Present', count: 2, model: 'host', roles: ['role:host', 'role:pipeline'] },
-    model: 'host', launch: 'host',
+    model: 'host', launch: 'host', brief: { _tag: 'None' },
     why: 'The host runs the project and its reviews.',
     subscription: 'subscription:host',
   },

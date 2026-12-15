@@ -4,7 +4,7 @@ import { latestGuidance, type Version } from './version.ts'
 import type { ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import {
-  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
+  AccountName, Address, Brief, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
@@ -54,6 +54,10 @@ export type StaffCheck = Of<typeof StaffCheck>
 // checked count, model and subset of the staff's own roles.
 export const Staff = Schema.TaggedStruct('Staff', {
   key: StaffKey, name: Name, model: ModelName, launch: LaunchText,
+  brief: Schema.Union([
+    Schema.TaggedStruct('None', {}),
+    Schema.TaggedStruct('Present', { text: Brief }),
+  ]),
   subagents: Schema.Union([
     Schema.TaggedStruct('None', {}),
     Schema.TaggedStruct('Present', {

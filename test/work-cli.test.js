@@ -41,7 +41,7 @@ const opening = (launch) => ({
   },
   staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'],
     subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: ['role:host'] },
-    model: 'test-model', launch, why: 'The host runs the project.', subscription: 'subscription:local' },
+    model: 'test-model', launch, brief: { _tag: 'None' }, why: 'The host runs the project.', subscription: 'subscription:local' },
   subscription: { key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
     sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
 })
