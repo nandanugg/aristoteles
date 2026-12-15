@@ -33,7 +33,7 @@ export interface QuestionCardProps {
 export const questionCard = (props: QuestionCardProps): ReturnType<typeof html> =>
   html`<${QuestionCard} ...${props} />`
 
-// A question is read-only on the page: the owner tells the host her answer, and the host relays
+// A question is read-only on the page: the owner tells the host their answer, and the host relays
 // it as the checked Answer act. The card still names the question, its subject and its choices.
 function QuestionCard({
   question, owner, project,

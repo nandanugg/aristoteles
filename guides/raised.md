@@ -76,8 +76,8 @@ owner tells the host, which relays `Back` with the owner's words, `summary`, `br
 `why`. The correction replaces both the owner-facing Pyramid `summary` and the staff `brief`;
 the owner reads the summary and staff read the brief.
 
-The owner decides her raised and budgeted tasks in conversation with the host, which relays
-the checked move with her words (work guide relay). To take a finished result as is, the host
+The owner decides their raised and budgeted tasks in conversation with the host, which relays
+the checked move with their words (work guide relay). To take a finished result as is, the host
 relays `TakeAsIs` with the owner's `why`. As sender of the root task, the owner drops it
 through the host's relayed `Drop` with `why` and, for a started task, `found`; the finding is
 `{ _tag: Finished | NotStarted | Partly, evidence }`. The Project page shows these waits

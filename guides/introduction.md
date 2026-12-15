@@ -12,18 +12,18 @@ AI staff.
 
 The Project page shows the project read-only: onboarding has the one **Accept and activate**
 button, and after onboarding the page shows what waits on the owner and says to tell the host.
-The owner makes her decisions in conversation with the host, which relays each one as a
+The owner makes their decisions in conversation with the host, which relays each one as a
 checked Act that applies at once.
 
 ## The roles
 
 - **Owner** — the person whose project this is. The owner decides proposals (accepting a
-  Minor proposal is automatic on its fresh review; a Major proposal waits for her), arranges
+  Minor proposal is automatic on its fresh review; a Major proposal waits for them), arranges
   staffing, accepts and activates onboarding once per folder (on the page or through a relayed
-  `Start`), and decides every other owner step through the host's relayed acts. She never runs
+  `Start`), and decides every other owner step through the host's relayed acts. They never run
   a setup or session command.
 - **Host** — the AI session bound to the project. The host assesses the project, drafts and
-  opens it, launches staff sessions, sends tasks, relays the owner's acts with her words, and
+  opens it, launches staff sessions, sends tasks, relays the owner's acts with their words, and
   opens fresh review children when the queue owes one.
 - **Pipeline** — the role that assesses raised work and drafts the fix for a raised finding.
   It can be served by the host staff or by its own staff.
@@ -63,11 +63,11 @@ relations and its standards carry what differs.
    roles, the initial staff, and the subscription. It opens the project, then drafts the
    Direction, Staffing, Responsibility, Role, Settings, and (when needed) Contract proposals.
    The page shows the drafts read-only; the owner answers Questions and asks for draft changes
-   in conversation, and the host relays each checked act with her words.
+   in conversation, and the host relays each checked act with their words.
 3. **Owner review and acceptance.** Onboarding runs once per folder. During onboarding the
-   drafts wait for the owner behind one acceptance; a change she asks for is her send back,
+   drafts wait for the owner behind one acceptance; a change they ask for is their send back,
    and the host relays it (`SendBack`) and revises the same proposal. There is no per-step
-   acceptance: **Accept and activate** on the page, or a host-relayed `Start` that records her
+   acceptance: **Accept and activate** on the page, or a host-relayed `Start` that records their
    words, accepts every waiting onboarding draft and activates in one transaction, approving
    the instruction files and every artifact the accepted directions declare implicitly. A
    later project in the same folder opens straight to Started on the folder's latest shared
@@ -75,7 +75,7 @@ relations and its standards carry what differs.
    that records one outcome per built-in criterion and any finding, plus a Minor or Major
    change-size judgement. A Minor proposal is accepted by that review; a Major proposal waits
    for the owner and the page shows its change only. The owner decides a waiting proposal in
-   conversation with the host, which relays `Accept`, `SendBack`, or `Remove` with her words.
+   conversation with the host, which relays `Accept`, `SendBack`, or `Remove` with their words.
    Settings is the owner's own act through a relayed `Settings` and applies at once.
 4. **Activate.** The pasted AI runs `work session start` in its own runner (a tmux pane or a T3 Code thread); that address becomes the host session.
    The page's **Accept and activate** button or the host's relayed `Start` activates the

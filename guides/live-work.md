@@ -151,7 +151,7 @@ The addressed recipient answers with the form and read basis printed by wait. St
 `work answer <token> <question-address> --on=<read> --file=answer.yaml`. The full address is
 `project/<question-key>`, `<proposal-key>/<question-key>`, or `<task-key>/<question-key>`. The
 page shows an owner question read-only with the form and says to tell the host; the owner
-answers in conversation, and the host relays an `Answer` act with her words and answer (work
+answers in conversation, and the host relays an `Answer` act with their words and answer (work
 guide relay).
 
 Use the advertised `_tag`: `ShortAnswer` takes one line in `text`, `Markdown` takes Markdown in

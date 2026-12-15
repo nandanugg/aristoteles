@@ -115,15 +115,15 @@ latest versions. The host drafts the direction, roles and any staffing change; n
 accepted per step. The page's one control, **Accept and activate**, accepts every waiting
 onboarding draft and activates in one transaction; the host may also relay `Start {}` with the
 owner's words to perform the same acceptance and activation. Artifacts and instruction files
-are approved implicitly with it. An in-conversation request is her send back: the host relays
-`SendBack` with her words, revises the same proposal, and resubmits it as the next version.
+are approved implicitly with it. An in-conversation request is their send back: the host relays
+`SendBack` with their words, revises the same proposal, and resubmits it as the next version.
 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
 draft. The review records Holds/Breaks for the built-in rules, any finding, and the Minor/Major
 change-size judgement; it never edits the draft. A Minor proposal is accepted by its review. A
 Major proposal waits for the owner: the page shows its change (the diff) only, with no accept,
 send-back, or remove control. The owner decides in conversation with the host, which relays
-`Accept`, `SendBack` with her words, or `Remove` with her words. The owner never reviews Task
+`Accept`, `SendBack` with their words, or `Remove` with their words. The owner never reviews Task
 results. The Major rule is that a change is Major when it:
 
 - changes what the direction is for;
@@ -288,19 +288,19 @@ evidence for the change and let them decide.
 
 The bound host relays the owner's instruction as an Act: the owner's words and the exact move.
 Every move applies at once in the same append as the Act. There is no asked or declined act,
-and no bucket: the owner decides in conversation, and the host records her words and the
+and no bucket: the owner decides in conversation, and the host records their words and the
 checked move. The moves are `Answer`, `Accept`, `SendBack`, `Remove`, `Start`, `Settings`,
 `Back`, `TakeAsIs`, `TryAgain`, `Drop`, `AddBudget`, and `Split`.
 
 A relayed `Start {}` applies only during onboarding: it accepts every waiting onboarding draft
 and activates the project in the same transaction with the owner's words recorded; outside
 onboarding it is refused. A relayed `Remove { proposal, why }` ends a proposal waiting for the
-owner as `Removed`, recording her reason. A relayed `AddBudget { task, value }` extends a run's
+owner as `Removed`, recording their reason. A relayed `AddBudget { task, value }` extends a run's
 budget with the same `Budget` value the task's `addBudget` move takes. A relayed `Drop` of a
 started attempt carries the same `found` observation as a direct drop; on a working task it
 asks the staff to stop first. `Reviewing.sendBack`, session end, contract acceptance, and task
 review are not relay moves. An in-conversation request to change a draft waiting for the owner
-is her send back, not a new proposal: the host relays `SendBack`, revises the same proposal,
+is their send back, not a new proposal: the host relays `SendBack`, revises the same proposal,
 and resubmits it as the next version. A stale or infeasible relay is refused and changes
 nothing.
 
@@ -342,7 +342,7 @@ input:
 
 During onboarding the same draft waits for the owner behind **Accept and activate** or a
 relayed `Start`. After activation the owner tells the host, which relays `Settings` with the
-new values and her reason; that act opens and accepts the Settings draft in the same
+new values and their reason; that act opens and accepts the Settings draft in the same
 transaction, applying the new version at once.
 
 ## Run settings

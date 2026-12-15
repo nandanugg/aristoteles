@@ -83,7 +83,7 @@ declined act.
   review. A held Minor proposal is accepted on its review; a held Major proposal waits for the
   owner. The page shows a waiting proposal as its change only, with no accept/send-back/remove
   control: the owner decides at the host, which relays `Accept`, `SendBack`, or `Remove` with
-  her words. Acceptance appends `Project.apply` in the same transaction.
+  their words. Acceptance appends `Project.apply` in the same transaction.
 - **A version change.** A new direction version is judged by its difference from the version
   before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Every
   project follows the folder's latest versions: the active artifact set is those declared by

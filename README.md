@@ -8,7 +8,7 @@ activate** (or a host-relayed `Start`), which approves the instruction files and
 implicitly; onboarding runs once per folder, and a later project opens Started on the folder’s
 latest guidance. After activation a fresh review judges every submitted proposal Minor or Major:
 a Minor change is accepted by its review, and a Major change waits for the owner. The owner
-decides in conversation with the host, which relays her words and checked move as an Act that
+decides in conversation with the host, which relays their words and checked move as an Act that
 applies at once. The page is read-only after onboarding, showing what waits on the owner and
 saying to tell the host. Activation starts work. A bound host sends a leaf task; the role of
 the task's stage works it, and the sender chooses the reviewer role stored on the task (any
@@ -26,7 +26,7 @@ and keeps the project moving. The host may run in a tmux pane or, on the VPS, in
 thread: `work session start` binds whichever runner it runs in. The owner's first page is
 Set up -> Directions. Onboarding has one **Accept and activate** button; elsewhere the page is
 read-only and says to tell the host. The owner tells the host what to change or decide, the
-host relays the checked Act with her words, and the host needs no owner terminal and no
+host relays the checked Act with their words, and the host needs no owner terminal and no
 copy-paste blocks.
 
 ```text
@@ -81,7 +81,7 @@ Pipeline roles, starts the page, and points the owner to Set up -> Directions;
 during onboarding it prints the current step; on an active project it points to
 `work wait`. `work start` starts the page directly, and `work stop` stops it. The
 host runs every setup command itself; the owner decides in conversation with the host,
-which relays her checked acts, with no owner terminal and no copy-paste blocks. Onboarding
+which relays their checked acts, with no owner terminal and no copy-paste blocks. Onboarding
 also keeps the page's **Accept and activate** button; after onboarding the page is read-only.
 
 `work onboard check --file=project.yaml` is optional: it reads an opening file
@@ -233,7 +233,7 @@ each have their own journal, page unit, port and folders.
    the read basis. After activation a fresh review records facts and a Minor or Major
    change-size judgement for each submitted proposal: a Minor change is accepted by its review,
    and a Major change waits for the owner, who decides through the host's relayed `Accept`,
-   `SendBack`, or `Remove` with her words. The page shows a waiting proposal as its change
+   `SendBack`, or `Remove` with their words. The page shows a waiting proposal as its change
    only, with no decision controls.
 2. Choose **Accept and activate** on the page, or tell the host to relay `Start`: one acceptance
    accepts every waiting onboarding draft and activates, approving the instruction files and
@@ -293,7 +293,7 @@ for onboarding activation, `Settings` after activation, `Back` for a raised
 brief correction, `TakeAsIs`, `TryAgain`, `Drop`, `AddBudget`, and `Split`.
 `Start` applies only during onboarding; it accepts every waiting onboarding
 draft and activates in the same transaction with the owner's words recorded.
-`Remove { proposal, why }` ends a waiting proposal as `Removed` with her reason.
+`Remove { proposal, why }` ends a waiting proposal as `Removed` with their reason.
 `AddBudget` extends a run's budget with the same `Budget` value the task's
 `addBudget` move takes. A relayed `Drop` of a started attempt carries the same
 `found` observation as a direct drop: `Finished`, `NotStarted`, or `Partly`,

@@ -47,7 +47,7 @@ key, so `proposal:builder` adds `role:builder`. R1–R3 review the value like a 
 
 Accepting the Role adds one role to the project. A role addition is always Major: the fresh
 review records its facts and the owner decides through the host, which relays `Accept`,
-`SendBack`, or `Remove` with her words. The page shows the waiting proposal as its change
+`SendBack`, or `Remove` with their words. The page shows the waiting proposal as its change
 only. Accepting the Role never changes or removes another role; an accepted Responsibility
 proposal edits a role, and no proposal deletes one. The new role is uncovered until a staffing
 proposal assigns it to staff. No task may be sent to a stage whose role has no staff.

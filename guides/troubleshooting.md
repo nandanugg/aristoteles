@@ -13,8 +13,8 @@ project's files to guess an input shape.
 - **`WrongMove`** — the task or proposal is not in a phase where that move applies. Read the brief
   or proposal again; the phase and the owed party change what is legal.
 - **`WrongActor`** — you are not the party that owes the move. The owner decides in
-  conversation with the host, which relays her words as her Act; during onboarding the page's
-  Accept and activate button is also hers. Staff moves need the assigned staff session; sender
+  conversation with the host, which relays their words as their Act; during onboarding the page's
+  Accept and activate button is also theirs. Staff moves need the assigned staff session; sender
   moves need the sender; a fresh review needs its own credential.
 - **`InvalidInput`** — the YAML or flag does not match the checked shape. Open the topic named
   by the command guide and copy the complete example. Check `_tag` values, required fields, and

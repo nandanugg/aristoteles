@@ -120,8 +120,8 @@ When the review holds a Minor proposal, that review accepts it: the proposal mov
 `Accepted` with no owner step. When the review holds a Major proposal, it moves to
 `WaitingForOwner` with the review facts and the Major reason. The page shows a proposal waiting
 for the owner as its change only, with no accept, send-back or remove control. The owner decides
-in conversation with the host, which relays `Accept`, `SendBack` with her words, or `Remove`
-with her words (work guide relay). A broken review sends a revised draft back to its proposer; a
+in conversation with the host, which relays `Accept`, `SendBack` with their words, or `Remove`
+with their words (work guide relay). A broken review sends a revised draft back to its proposer; a
 changed version goes through fresh review again. Settings stays the owner's own act through a
 relayed `Settings` after activation.
 

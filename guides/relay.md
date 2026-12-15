@@ -3,7 +3,7 @@
 The bound host relays the owner's instruction as an **Act**. The Act records the owner's
 words and one exact move; the move applies at once, in the same append as the Act. Every
 owner decision after onboarding goes through the host this way: the owner tells the host in
-conversation, and the host relays the checked move with her words. The Project page shows
+conversation, and the host relays the checked move with their words. The Project page shows
 what waits on the owner, read-only, and says to tell the host; it offers no owner controls
 after onboarding. Onboarding also keeps the page's **Accept and activate** button, and the
 host may relay `Start` instead.
@@ -22,26 +22,26 @@ phase is refused at relay; there is no asked or declined act and no later yes.
 - **Answer** — the owner's answer to an open question addressed to the owner.
 - **Accept** — the owner accepts the exact proposal waiting for the owner (a Major change,
   an onboarding draft, or a guidance, staffing, responsibility or role proposal).
-- **SendBack** — the owner sends a proposal waiting for the owner back to its draft with her
+- **SendBack** — the owner sends a proposal waiting for the owner back to its draft with their
   words as the reason.
-- **Remove** — the owner removes a proposal waiting for the owner, recording her reason.
+- **Remove** — the owner removes a proposal waiting for the owner, recording their reason.
 - **Start** — during onboarding, the owner's "accept and activate": it accepts every waiting
-  onboarding draft and moves the project into activation in the same transaction, with her
+  onboarding draft and moves the project into activation in the same transaction, with their
   words recorded. Outside onboarding it is refused.
 - **Settings** — after activation, the owner's settings change; it opens and accepts the
   Settings draft in the same append.
 - **Back** — the owner corrects a raised task's owner summary, staff brief and reason.
-- **TakeAsIs** — the owner keeps a raised result as it stands with her reason.
+- **TakeAsIs** — the owner keeps a raised result as it stands with their reason.
 - **TryAgain** — the owner asks the pipeline for one more retry.
-- **Drop** — the owner drops a task with her reason and the checked finding when one is
+- **Drop** — the owner drops a task with their reason and the checked finding when one is
   needed.
 - **AddBudget** — the owner extends a run's budget with the same `Budget` value the task's
   `addBudget` move takes.
 - **Split** — the owner splits a task by meaning and deliverable.
 
-An in-conversation request to change a draft waiting for the owner is her send back, not a
-new proposal: relay `SendBack` with her words, revise the same proposal, and resubmit it as
-the next version. Never open a second proposal to replace the one she asked to change.
+An in-conversation request to change a draft waiting for the owner is their send back, not a
+new proposal: relay `SendBack` with their words, revise the same proposal, and resubmit it as
+the next version. Never open a second proposal to replace the one they asked to change.
 
 Do not relay a session end, a reviewing send back, an acceptance of a Contract proposal, or
 a task review. A stale relay is refused: the move changed after the read the host used.

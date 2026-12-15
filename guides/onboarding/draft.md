@@ -10,7 +10,7 @@ omits `checks`. `Answered`, `Stopped`, and `Metered` arrive later from the host 
 `check` events. There is no unchecked host record.
 Plain `work session start --project=<name>` opens a
 fresh project with the host's own staff card and the default Host and Pipeline roles, then
-starts the page. The first page the owner sees is Set up -> Directions; she never fills an
+starts the page. The first page the owner sees is Set up -> Directions; they never fill an
 opening form. The host's own staff card is `staff:host`, named `Host staff`, serving both
 default roles with a `subagents` entry that counts two child sessions on their own model and
 one local subscription. A direction, a role change, and a staffing change are then proposals
@@ -22,7 +22,7 @@ with `work onboard open --file=project.yaml`; `work session start` in the host r
 without writing the journal, and it fails while any `REPLACE` value remains, naming the
 fields.
 
-The host runs setup from its own shell; no TTY is required. The host runs `work session start --project=<name>` in its own runner once. The owner makes her choices in conversation with the host, which relays them as checked acts; onboarding also keeps the page's **Accept and activate** button. There is no owner terminal and no copy-paste block. The owner never runs a setup or session command. The journal lives in `<project>/.work/<name>/journal.db`.
+The host runs setup from its own shell; no TTY is required. The host runs `work session start --project=<name>` in its own runner once. The owner makes their choices in conversation with the host, which relays them as checked acts; onboarding also keeps the page's **Accept and activate** button. There is no owner terminal and no copy-paste block. The owner never runs a setup or session command. The journal lives in `<project>/.work/<name>/journal.db`.
 
 ```sh
 cd <the project directory>
@@ -204,7 +204,7 @@ duties: [Build the assigned deliverable against its artifacts.]
 A Role proposal carries the built-in rules R1–R3 from `work onboard rules` (a wide verb and
 object, no method, and the output it owns). A new role is a Major change: the page shows the
 proposal read-only, and the owner decides through the host's relayed `Accept`, `SendBack`, or
-`Remove` with her words. The proposal key names the new role key: `proposal:builder` adds
+`Remove` with their words. The proposal key names the new role key: `proposal:builder` adds
 `role:builder`. Accepting it adds one entry to the roles map; it never changes or removes an
 existing role. A role is edited only by a Responsibility proposal and is never deleted. Both
 Role and Responsibility proposals carry the role's `icon`; the owner sees that icon on the
@@ -409,26 +409,26 @@ without a new trial. A direction value is described in work guide task.
 
 When you need the owner's input, ask a Question about the proposal and its current draft. Use
 `work question owner` with `owner: { _tag: Proposal, key: ... }` in the input. The draft owns
-the Question. The page shows the open question read-only; the owner tells the host her answer,
+the Question. The page shows the open question read-only; the owner tells the host their answer,
 which the host relays as an `Answer` act (work guide relay). Wait for its answer before
 submitting.
 
 An onboarding proposal goes straight to the owner and waits; there is no fresh child. Draft
 the direction first, with its roles and staffing alongside it. There is no per-step acceptance:
 the owner reviews the drafts and uses **Accept and activate** once on the page, or the host
-relays `Start` with her words; either accepts every waiting onboarding draft and activates in
+relays `Start` with their words; either accepts every waiting onboarding draft and activates in
 one transaction. The page shows onboarding read-only and offers only **Accept and activate**;
 to change anything, tell the host. When the owner asks in conversation for a change to a
-draft waiting for her, that request is her send-back: relay `SendBack` with her words (work
+draft waiting for them, that request is their send-back: relay `SendBack` with their words (work
 guide relay), revise the same proposal, and resubmit it as the next version. To drop a waiting
-proposal entirely, relay `Remove` with her reason. Never open a second proposal to replace the
-one she asked to change. A changed version returns to the owner the same way.
+proposal entirely, relay `Remove` with their reason. Never open a second proposal to replace the
+one they asked to change. A changed version returns to the owner the same way.
 
 After activation, every submitted proposal (except Settings) goes to a fresh review. The
 reviewer judges the change **Minor** or **Major** using the rule in work guide review: a
 Minor change is accepted by that review with no owner step; a Major change waits for the owner
 on the page as its change only, and the owner decides through the host's relayed `Accept`,
-`SendBack`, or `Remove` with her words. Settings remains the owner's own act through a relayed
+`SendBack`, or `Remove` with their words. Settings remains the owner's own act through a relayed
 `Settings`, applied at once. A proposal waiting for the owner on the read-only page says to
 tell the host; the page has no accept, send-back, or remove control.
 

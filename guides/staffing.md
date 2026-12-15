@@ -50,7 +50,7 @@ A stage names its role; a task names a stage for its worker role, and the sender
 staff. The owner reviews guidance proposals (directions, roles, staffing, contracts and fixes),
 never a Task result. Adding or removing a staff member or changing a model is a Major change:
 its fresh review records the facts and the change waits for the owner, who decides through the
-host's relayed `Accept`, `SendBack`, or `Remove` with her words. Settings is the owner's own
+host's relayed `Accept`, `SendBack`, or `Remove` with their words. Settings is the owner's own
 relayed `Settings` act.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage

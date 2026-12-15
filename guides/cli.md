@@ -50,13 +50,13 @@ work usage session:<32-hex> --tokens=1200
 work skill install
 ```
 
-The owner decides in conversation with the host, which relays her words and the exact move as
+The owner decides in conversation with the host, which relays their words and the exact move as
 an Act; it applies at once (work guide relay). Onboarding keeps the page's **Accept and
 activate** button, and the host may relay `Start` instead. After onboarding the page is
 read-only: it shows what waits on the owner as its change and says to tell the host. A proposal
 waiting for the owner is accepted, sent back, or removed through the host's relayed `Accept`,
-`SendBack`, or `Remove` with her words. A send back is her request to revise that same
-proposal; never open a second proposal to replace it. Her `Answer`, `Drop`, `AddBudget`,
+`SendBack`, or `Remove` with their words. A send back is their request to revise that same
+proposal; never open a second proposal to replace it. Their `Answer`, `Drop`, `AddBudget`,
 `TakeAsIs`, `Back`, `TryAgain`, `Settings`, and `Split` choices are relayed the same way.
 `work onboard accept`, `remove`, and `send-back`, `work take-as-is`, `work drop`, and
 `work add-budget` are the owner-terminal forms of those moves; `work activation` recovers an

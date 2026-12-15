@@ -418,7 +418,7 @@ const staffDirectionJson = (value: unknown): string =>
   JSON.stringify(value, (key, field) => key === 'summary' ? undefined : field, 2)
 
 // The one wording for what waits on the owner read-only: the owner decides in conversation
-// and tells the host, who relays her checked act. A decision list is shown only when the wait
+// and tells the host, who relays their checked act. A decision list is shown only when the wait
 // names concrete choices.
 export type TellHostMatter =
   | 'decide'
