@@ -1,17 +1,18 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
-import { cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 
 import { projectQuestionWords, questionAddressText } from '../../adapters/words/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../adapters/web/project.ts'
-import { startSession, create, open, owner, session, staff, staffInput, subscription, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { startSession, create, open, owner, ownerInput, session, staff, staffInput, subscription, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { answerYaml, cliQuestion, ownerAuthority, pageQuestion, questionKey, readRefusal, staffAuthorityOf, shortAnswer } from '../../src/store/question.probe.ts'
-import { resultInput, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { activateTasks, draftFor, resultInput, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { nextStep, questionsFor } from '../derived/project/next-step.ts'
-import { staffedIn, Answer, OptionIndex, ProposalKey, Question, QuestionKey, ReadPosition, StaffingPlan, StaffSessionKey, Submission, type Of, type QuestionEvent, type QuestionSubmission, type Project } from '../schema/project.ts'
+import { staffedIn, Answer, Direction, OptionIndex, ProposalKey, Question, QuestionKey, ReadPosition, StaffingPlan, StaffSessionKey, Submission, TaskKey, type Of, type QuestionEvent, type QuestionSubmission, type Project } from '../schema/project.ts'
+import { journalGuidance } from '../services/project.ts'
 import { observeSession, readOpenProject } from './staff-session.ts'
-import { readPosition } from '../state/project.ts'
+import { fold, readPosition } from '../state/project.ts'
 
 const fromWire = Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })
 const asAnswer = Schema.decodeUnknownSync(Answer)
@@ -194,3 +195,48 @@ test('task and project questions with the same key stay scoped through a task mo
     expect(page.current()).toEqual(yield* readOpenProject(yield* open(path, 'Read')))
   }))),
 ))
+
+test('Opening a new question on a Dropped part is refused with WrongMove, appends no journal events, and does not appear in questionsFor or task.questions', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const stageNames = ['Plan the change', 'Make the change', 'Check the result'] as const
+    const firstKey = TaskKey.make('task:first')
+    const part = (key: string) => ({
+      task: TaskKey.make('task:' + key), name: 'Part ' + key,
+      summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+      brief: 'Complete the part.', reviewer: 'role:pipeline',
+      labels: [], artifact: { _tag: 'None' as const }, stage: stageNames[0]!,
+      order: { _tag: 'Independent' } as const, why: 'This work fits the assigned staff model.',
+    })
+    const journal = yield* open(path)
+    const selected = Schema.decodeUnknownSync(Direction)({
+      ...direction, standards: [],
+      ...stagesAndRelations(direction, stageNames.map((name) => ({ name, role: direction.stages[0]!.role }))),
+    })
+    const opened = yield* create(journal)
+    const project = yield* activateTasks(journal, opened.state, selected)
+    const { key, ...draft } = draftFor(project)
+    const split = yield* ownerInput(journal, {
+      read: project.read, line: 'Task', key, move: 'open',
+      input: {
+        _tag: 'Partition', ...draft,
+        partition: {
+          why: 'Separate the work by purpose.', reviewFit: 'The handoff fits one review.',
+          parts: [part('first'), part('second')],
+        },
+      },
+    })
+    const dropped = yield* staffInput(journal, {
+      line: 'Task', key: firstKey, read: split.state.read, move: 'drop',
+      input: { why: 'The sender retires this part.' },
+    })
+    const subject = { line: 'Question', owner: { _tag: 'Task', key: firstKey }, key: QuestionKey.make('question:after-drop') } as const
+    const asked = yield* Effect.result(staffInput(journal, {
+      ...subject, read: dropped.state.read, move: 'open',
+      input: { to: { _tag: 'Human' }, text: 'Where does this scope belong?', expects: { _tag: 'ShortAnswer' } },
+    }))
+    expect(asked).toMatchObject(failure('WrongMove'))
+    expect(questionsFor(dropped.state, dropped.state.owner).map(({ question }) => question.key)).not.toContain(subject.key)
+    expect(dropped.state.tasks.get(firstKey)?.questions.get(subject.key)).toBeUndefined()
+    expect(yield* journal.eventsAfter(dropped.state.read)).toEqual([])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(dropped.state)
+  })))))
