@@ -4,8 +4,8 @@
 import { DateTime, Schema } from 'effect'
 import { Quota, type Provider } from '../../core/derived/project/quota.ts'
 import {
-  latestSession, projectStaff,
-  type Of, type Project, type StaffKey, type Timestamp,
+  latestSession, projectStaff, subscriptionOf,
+  type Of, type Project, type Timestamp,
 } from '../../core/schema/project.ts'
 import { providerOfStaff, readProviderQuota, type QuotaContext } from '../live/provider-quota.ts'
 
@@ -104,8 +104,24 @@ type UsageContext = Readonly<{
   readonly name?: string
 }>
 
-const cacheKey = (context: UsageContext, staffKey: Of<typeof StaffKey>, provider: Provider): string =>
-  JSON.stringify([context.directory ?? '', context.name ?? '', String(staffKey), provider])
+const cacheKey = (
+  context: UsageContext,
+  subject: string,
+  provider: Provider,
+): string => JSON.stringify([context.directory ?? '', context.name ?? '', subject, provider])
+
+// Claude reads one account-wide quota behind its login; staff on the same subscription account
+// share that reading. Codex rollouts and T3 threads are per session, so their keys stay per session.
+const quotaSubject = (
+  project: Project, member: Parameters<typeof subscriptionOf>[1], session: ReturnType<typeof latestSession>,
+  provider: Provider,
+): string => {
+  if (provider === 'Claude') {
+    const subscription = subscriptionOf(project, member)
+    return subscription === undefined ? `staff:${String(member.key)}` : `account:${String(subscription.account)}`
+  }
+  return session === undefined ? `staff:${String(member.key)}` : `session:${String(session.key)}`
+}
 
 export const usageReport = async (
   project: Project,
@@ -118,7 +134,7 @@ export const usageReport = async (
       const session = latestSession(project, member)
       const provider = providerOfStaff(member, session)
       if (provider === undefined) return [String(member.key), unavailable] as const
-      const quota = await cache.read(cacheKey(context, member.key, provider), (now) => reader(provider, {
+      const quota = await cache.read(cacheKey(context, quotaSubject(project, member, session, provider), provider), (now) => reader(provider, {
         directory: context.directory,
         env: context.env,
         now,

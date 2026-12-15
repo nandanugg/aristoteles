@@ -247,6 +247,31 @@ test('usageReport includes every current staff key', () =>
     expect(providers.sort()).toEqual(['Claude', 'Codex'])
   }))
 
+test('usageReport shares one Claude read across staff on the same subscription account', () =>
+  withJournal(async (path) => {
+    const project = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const created = yield* create(journal)
+      const pipelineClaude = Schema.decodeUnknownSync(Staff)({
+        ...pipelineStaff, launch: LaunchText.make(claudeLaunch),
+      })
+      return yield* acceptStaffing(journal, created.state, {
+        staff: new Map([[hostStaff.key, hostStaff], [pipelineClaude.key, pipelineClaude]]),
+        subscriptions: new Map([[subscription.key, subscription]]),
+      })
+    })))
+    const cache = createUsageCache({ now: clockAt('2026-12-16T10:00:00.000Z').now })
+    const quota = reported('2026-12-16T10:00:00.000Z', [
+      { minutes: 300, used: 0.25, resetsAt: '2026-12-16T15:00:00.000Z' },
+    ])
+    let reads = 0
+    const report = await usageReport(project, query, cache, async () => { reads += 1; return quota })
+    expect(reads).toBe(1)
+    expect(Object.keys(report.usage).sort()).toEqual(
+      projectStaff(project).map(({ key }) => String(key)).sort(),
+    )
+  }))
+
 test('usageReport returns Unavailable for a staff member with no known provider', () =>
   withJournal(async (path) => {
     const project = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
