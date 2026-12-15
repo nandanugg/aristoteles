@@ -51,7 +51,7 @@ A stage names its role; a task names a stage for its worker role, and the sender
 `reviewer` role (any role, including its own for self-review). Both are roles served by AI
 staff. The owner reviews guidance proposals (directions, roles, staffing, contracts and fixes),
 never a Task result. Adding or removing a staff member or changing a model is a Major change:
-its fresh review records the facts and the change waits for the owner, who decides through the
+its fresh review records the findings and the change waits for the owner, who decides through the
 host's relayed `Accept`, `SendBack`, or `Remove` with their words. Settings is the owner's own
 relayed `Settings` act.
 

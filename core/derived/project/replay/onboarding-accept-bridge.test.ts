@@ -32,9 +32,11 @@ const draftKeys: ReadonlyMap<number, Of<typeof ProposalKey>> = new Map([
   [2, ProposalKey.make('proposal:onboarding-checker')],
 ])
 const checkerRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
-  summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
-  introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+  _tag: 'Role', change: {
+    _tag: 'Added', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
+    summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
+    introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+  },
 })
 const boundHostKey = StaffSessionKey.make('session:' + '2'.repeat(32))
 

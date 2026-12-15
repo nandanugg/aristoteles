@@ -15,8 +15,10 @@ import {
 
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
-  duties: ['Write the assigned result.'],
+  _tag: 'Role', change: {
+    _tag: 'Added', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
+    duties: ['Write the assigned result.'],
+  },
 })
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
   const roles = rolesOf(project).map(({ key }) => key)
@@ -34,14 +36,16 @@ const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Projec
   if (!proposal) throw new Error('Missing role proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+    input: { findings: evidence('Holds', 'Added'), risk: majorRisk('A role is added.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
 
 const roleFor = (name: 'Writer' | 'Publisher') => Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name, icon: `https://example.test/roles/${name.toLowerCase()}.svg`, summary: { lead: 'Write or publish results', points: ['Write or publish results'] }, introduction: 'Read the brief and the direction.',
-  duties: ['Carry the assigned stage.'],
+  _tag: 'Role', change: {
+    _tag: 'Added', name, icon: `https://example.test/roles/${name.toLowerCase()}.svg`, summary: { lead: 'Write or publish results', points: ['Write or publish results'] }, introduction: 'Read the brief and the direction.',
+    duties: ['Carry the assigned stage.'],
+  },
 })
 const publisherKey = RoleKey.make('role:publisher')
 const rolePlan = (keys: readonly Of<typeof RoleKey>[]) => {
@@ -241,10 +245,10 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     // Adding the role and the staffing changed no other role.
     expect(rolesOf(staffed).map(({ key }) => String(key))).toEqual(['role:host', 'role:pipeline', 'role:writer'])
 
-    // The new role is edited by a Responsibility proposal and stays in the map.
-    const responsibility = { _tag: 'Responsibility' as const, role: roleKey, icon: 'https://example.test/roles/writer.svg',
+    // The new role is edited by a Role Edited proposal and stays in the map.
+    const responsibility = { _tag: 'Role' as const, change: { _tag: 'Edited' as const, role: roleKey, icon: 'https://example.test/roles/writer.svg',
       summary: { lead: 'Write clearer results', points: ['The role owns its output.'] },
-      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] }
+      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] } }
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:writer-responsibility') } as const
     const drafted = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: responsibility,
@@ -254,7 +258,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     if (!proposal) throw new Error('Missing responsibility proposal')
     const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
+      input: { findings: evidence('Holds', 'Edited'), risk: majorRisk() } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)

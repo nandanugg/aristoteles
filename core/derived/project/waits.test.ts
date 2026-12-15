@@ -1,23 +1,31 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
+import { waitOnProject } from '../../../adapters/cli/commands/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, startSession, staff, staffInput, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send,
+  acceptStaffing, cliProposal, evidence, minorRisk, proposeStaffing, settingsValue, stagesAndRelations,
+} from '../../../src/store/proposal.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey,
+  taskLine, toWorking,
 } from '../../../src/store/task.probe.ts'
 import { maker } from '../../../src/store/staff-session.probe.ts'
+import { assignProposalReview } from '../../actions/proposal.ts'
 import { observeSession, readOpenProject, reserveSession, startChild } from '../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../actions/task.ts'
 import { Authority, submit } from '../../actions/project.ts'
 import {
-  AttemptNumber, Direction, ProposalKey, StaffingPlan, StaffSessionKey, TaskKey, observationWaits, staffedIn,
-  taskAdmission, taskPromptCriteria, taskStart, unsettledAttempt, type LiveSession, type Of, type Project,
-  Staff } from '../../schema/project.ts'
+  AttemptNumber, Direction, ProposalKey, ProposalValue, StaffingPlan, StaffSessionKey, TaskKey,
+  attemptToDrop, attemptToObserve, hostRole, inheritedAttempt, observationWaits, responsibilityOf,
+  staffOf, staffedIn, taskAdmission, taskPromptCriteria, taskStart, unsettledAttempt,
+  type LiveSession, type Of, type Project, Staff,
+} from '../../schema/project.ts'
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
-import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
+import { projectTaskWords, staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
+import { dropRequiresFinding } from './replay/derivation.probe.ts'
 import { staffWaitReason, taskDuty, waitReason } from './waits.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
@@ -91,7 +99,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
     const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     return (yield* submit(journal, {
-      ...line(key), read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line(key), read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line(key))) }))).state
   })
 
@@ -437,13 +445,13 @@ test('a dropped returned part is already settled for its successor', () => withJ
     state = (yield* startChild(journal, opened, first, reviewer, 'Review')).state
     state = (yield* observeSession(journal, state, session.key, 'Ended')).state
     const prompts = taskPromptCriteria(state, state.tasks.get(first)!)
-    const facts = {
+    const findings = {
       outcomes: prompts.map((criterion) => criterion._tag === 'Rule'
         ? { _tag: 'Breaks' as const, criterion, evidence: artifactQuote }
         : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
-      findings: [],
+      notes: [],
     }
-    const reported = yield* submit(journal, { read: state.read, ...line(first), move: 'review', input: { facts } })
+    const reported = yield* submit(journal, { read: state.read, ...line(first), move: 'review', input: { findings } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(state, line(first), reviewer)) }))
     state = reported.state
     // The sender drops the returned part without a finding: its retained result is the
@@ -728,3 +736,710 @@ test('taskStart derives admission and observation inputs without storing a maySt
     expect('mayStart' in start).toBe(false)
     expect(start.admission === 'Ready' && start.observation.length === 0).toBe(true)
   })))), 10_000)
+
+const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
+
+const unsettledDroppedPair = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  let project = yield* activateTasks(journal, opened.state)
+  const parent = TaskKey.make('task:parent')
+  const first = TaskKey.make('task:first')
+  const second = TaskKey.make('task:second')
+  project = (yield* ownerInput(journal, {
+    ...line(parent), read: project.read, move: 'open',
+    input: partition(project, parent, [
+      part(first, { _tag: 'Independent' }),
+      part(second, { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    ]),
+  })).state
+  const working = (yield* staffInput(journal, { ...line(first), read: project.read, move: 'next', input: {} }, session)).state
+  const requested = (yield* staffInput(journal, {
+    ...line(first), read: working.read, move: 'drop', input: { why: 'The part is no longer needed.' },
+  }, session)).state
+  const dropped = (yield* observeSession(journal, requested, session.key, 'Ended')).state
+  return { working, dropped, first, second }
+})
+
+const withReplacementSender = (journal: Journal, project: Project) => Effect.gen(function* () {
+  const replacementKey = StaffSessionKey.make('session:settle-' + project.read)
+  const started = (yield* startSession(journal, project, {
+    key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(project),
+  })).state
+  const sender = started.sessions.get(replacementKey)
+  if (sender?._tag !== 'Live') throw new Error('Missing replacement sender session')
+  return { project: started, sender }
+})
+
+test('projectTaskWords renders a sent task’s pinned responsibility', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state)
+    const role = hostRole(started)
+    const reviewer = staffOf(started, role.key)!
+    const live = [...started.sessions.values()].find((item) => item._tag === 'Live' && item.staff === reviewer.key)
+    if (live?._tag !== 'Live') throw new Error('Missing host session for the responsibility review')
+    const proposalKey = ProposalKey.make('proposal:responsibility-brief')
+    const proposalLine = { line: 'Proposal', key: proposalKey } as const
+    const value = Schema.decodeUnknownSync(ProposalValue)({
+      _tag: 'Role', change: {
+        _tag: 'Edited', role: role.key, icon: role.icon,
+        summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
+        introduction: 'Read the result first',
+        duties: ['Write the result', 'Name the evidence'],
+      },
+    })
+    const drafted = yield* cliProposal(journal, started, {
+      ...proposalLine, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
+    })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...proposalLine, move: 'submit', input: { value } })
+    const assigned = yield* assignProposalReview(journal, submitted.state.proposals.get(proposalKey)!, live, submitted.state.read)
+    const reviewing = assigned.state.proposals.get(proposalKey)
+    if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
+      throw new Error('Missing assigned responsibility review')
+    const reviewed = yield* cliProposal(journal, assigned.state, {
+      ...proposalLine, move: 'review', input: { findings: evidence('Holds', 'Edited'), risk: minorRisk },
+    }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: reviewing.phase.assignment.queuedIn })
+    const accepted = reviewed.state.proposals.get(proposalKey)?.phase._tag === 'Accepted'
+      ? reviewed.state
+      : (yield* cliProposal(journal, reviewed.state, { ...proposalLine, move: 'accept', input: {} })).state
+    const current = responsibilityOf(accepted, role.key)!
+    const sent = (yield* send(journal, accepted.read)).state
+    const brief = projectTaskWords(sent, sent.tasks.get(taskKey)!)
+    expect(brief).toContain(`responsibility version ${current.number}`)
+    expect(brief).toContain('Name the evidence')
+  })))),
+)
+
+test('dropRequiresFinding is false for a Working task whose drop requests a stop first', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { working, first } = yield* unsettledDroppedPair(journal)
+    expect(dropRequiresFinding(working, working.tasks.get(first)!)).toBe(false)
+  })))),
+)
+
+test('dropRequiresFinding is true for a dropped task with an unsettled attempt', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    expect(dropRequiresFinding(dropped, dropped.tasks.get(first)!)).toBe(true)
+  })))),
+)
+
+test('waitReasonWords on an unsettled dropped task names the sender’s settle duty', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    expect(waitReasonWords(dropped, dropped.tasks.get(first)!)!.title)
+      .toContain('Its sender reports what it found and settles the drop.')
+  })))),
+)
+
+test('projectTaskWords on an unsettled dropped task tells the sender to settle the drop', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    expect(projectTaskWords(dropped, dropped.tasks.get(first)!)).toContain('settle the drop')
+  })))),
+)
+
+test('a Serial Finished successor of an unsettled dropped task has Ready admission alongside its observation wait', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first, second } = yield* unsettledDroppedPair(journal)
+    const successor = dropped.tasks.get(second)!
+    expect(taskAdmission(dropped, successor)).toBe('Ready')
+    expect(observationWaits(dropped, successor)).toEqual([first])
+  })))),
+)
+
+test('waitOnProject offers the sender the settle move rather than the blocked successor', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const offered = yield* waitOnProject(journal, Effect.succeed(sender.key), project.read)
+    expect(offered.step).toMatchObject({
+      _tag: 'Available', for: 'Stop', subject: { _tag: 'Task', task: { key: first } },
+    })
+  })))),
+)
+
+test('dropRequiresFinding is false for a settled dropped task', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const settled = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    expect(dropRequiresFinding(settled, settled.tasks.get(first)!)).toBe(false)
+  })))),
+)
+
+test('a settled dropped task leaves no sender duty or wait reason', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const settled = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    const task = settled.tasks.get(first)!
+    expect(unsettledAttempt(task)).toBeUndefined()
+    expect(taskDuty(task)).toBe('None')
+    expect(waitReason(settled, task)).toEqual({ _tag: 'Ready' })
+  })))),
+)
+
+test('settling a dropped predecessor clears observationWaits on its Serial Finished successor', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first, second } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const settled = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    expect(observationWaits(settled, settled.tasks.get(second)!)).toEqual([])
+  })))),
+)
+
+const liveSessionFor = (project: Project, key = session.key) => {
+  const found = project.sessions.get(key)
+  if (found?._tag !== 'Live') throw new Error('Expected a live session')
+  return found
+}
+
+const crashedSentTask = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const ended = (yield* observeSession(journal, working, session.key, 'Ended')).state
+  const replaced = yield* withReplacementSender(journal, ended)
+  return { ended, replaced: replaced.project, actor: replaced.sender }
+})
+
+const crashedWorkingAttempt2 = (journal: Journal) => Effect.gen(function* () {
+  const { replaced, actor } = yield* crashedSentTask(journal)
+  const picked = (yield* staffInput(journal, { ...line(taskKey), read: replaced.read, move: 'next', input: {} }, actor)).state
+  return { project: picked, actor }
+})
+
+const serialPairOpen = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  let project = yield* activateTasks(journal, opened.state)
+  const parent = TaskKey.make('task:pair-parent')
+  const first = TaskKey.make('task:pair-first')
+  const second = TaskKey.make('task:pair-second')
+  project = (yield* ownerInput(journal, {
+    ...line(parent), read: project.read, move: 'open',
+    input: partition(project, parent, [
+      part(first, { _tag: 'Independent' }),
+      part(second, { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    ]),
+  })).state
+  return { project, first, second, actor: liveSessionFor(project) }
+})
+
+const workRaisedWithPriorFindingPair = (journal: Journal) => Effect.gen(function* () {
+  let { project, first, second, actor } = yield* serialPairOpen(journal)
+  project = (yield* staffInput(journal, { ...line(first), read: project.read, move: 'next', input: {} }, actor)).state
+  project = (yield* observeSession(journal, project, actor.key, 'Ended')).state
+  const replaced = yield* withReplacementSender(journal, project)
+  project = (yield* staffInput(journal, { ...line(first), read: replaced.project.read, move: 'next', input: {} }, replaced.sender)).state
+  project = (yield* staffInput(journal, {
+    ...line(first), read: project.read, move: 'raise',
+    input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: finding('Partly') },
+  }, replaced.sender)).state
+  return { project, actor: replaced.sender, first, second }
+})
+
+const reviewReturnedWorking = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal, promptDirection)).state
+  const ended = (yield* observeSession(journal, working, session.key, 'Ended')).state
+  const replaced = yield* withReplacementSender(journal, ended)
+  const picked = (yield* staffInput(journal, { ...line(taskKey), read: replaced.project.read, move: 'next', input: {} }, replaced.sender)).state
+  const reported = (yield* staffInput(journal, resultInput(picked.read, 7, 2, 'Finished'), replaced.sender)).state
+  const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+  const assigned = (yield* startChild(journal, ready, taskKey, liveSessionFor(ready, replaced.sender.key), 'Review')).state
+  const returned = (yield* reportReview(journal, assigned, 'Breaks', taskLine,
+    reviewAs(assigned, taskLine, liveSessionFor(assigned, replaced.sender.key)))).state
+  return { project: returned, actor: liveSessionFor(returned, replaced.sender.key) }
+})
+
+const raisedRetainedReview = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
+  const reported = (yield* staffInput(journal, resultInput(working.read))).state
+  const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+  const assigned = (yield* startChild(journal, ready, taskKey, liveSessionFor(ready), 'Review')).state
+  return (yield* reportReview(journal, assigned, 'Breaks')).state
+})
+
+const tryAgainSent = (journal: Journal) => Effect.gen(function* () {
+  const raised = yield* raisedRetainedReview(journal)
+  const assessed = (yield* staffInput(journal, {
+    ...line(taskKey), read: raised.read, move: 'assess',
+    input: { missed: 'MovingArtifact', why: 'The artifact changed after the attempt.' },
+  })).state
+  return (yield* staffInput(journal, { ...line(taskKey), read: assessed.read, move: 'tryAgain', input: {} })).state
+})
+
+const droppedTryAgainSent = (journal: Journal) => Effect.gen(function* () {
+  const retried = yield* tryAgainSent(journal)
+  return (yield* ownerInput(journal, {
+    ...line(taskKey), read: retried.read, move: 'drop',
+    input: { why: 'The retried brief is no longer needed.' },
+  })).state
+})
+
+const resplitHostPart = (key: string) => ({
+  ...part(TaskKey.make('task:' + key), { _tag: 'Independent' }),
+  stage: 'host',
+})
+
+const resplitPlan = (left: string, right: string) => ({
+  why: 'Separate the work by purpose.',
+  reviewFit: 'The handoff can be reviewed in one pass.',
+  parts: [resplitHostPart(left), resplitHostPart(right)],
+})
+
+const resplitRaisedTask = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const raised = (yield* staffInput(journal, {
+    ...line(taskKey), read: working.read, move: 'raise',
+    input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] },
+  })).state
+  const split = (yield* ownerInput(journal, {
+    ...line(taskKey), read: raised.read, move: 'split',
+    input: resplitPlan('split-left', 'split-right'),
+  })).state
+  return { split, left: TaskKey.make('task:split-left'), actor: liveSessionFor(split) }
+})
+
+const resplitGrandchildTask = (journal: Journal) => Effect.gen(function* () {
+  const { split, left, actor } = yield* resplitRaisedTask(journal)
+  const nested = (yield* staffInput(journal, {
+    ...line(left), read: split.read, move: 'split',
+    input: resplitPlan('deep-left', 'deep-right'),
+  }, actor)).state
+  return { nested, deep: TaskKey.make('task:deep-left'), actor: liveSessionFor(nested) }
+})
+
+const requestedDropPair = (journal: Journal) => Effect.gen(function* () {
+  let { project, first, second, actor } = yield* serialPairOpen(journal)
+  project = (yield* staffInput(journal, { ...line(first), read: project.read, move: 'next', input: {} }, actor)).state
+  project = (yield* staffInput(journal, {
+    ...line(first), read: project.read, move: 'drop', input: { why: 'The part is no longer needed.' },
+  }, actor)).state
+  return { project, first, second, actor }
+})
+
+const readyToReviewPair = (journal: Journal) => Effect.gen(function* () {
+  let { project, first, second, actor } = yield* serialPairOpen(journal)
+  project = (yield* staffInput(journal, { ...line(first), read: project.read, move: 'next', input: {} }, actor)).state
+  project = (yield* staffInput(journal, {
+    ...line(first), read: project.read, move: 'next',
+    input: { attempt: 1, answer: 'The part observed the artifact.' },
+  }, actor)).state
+  return { project, first, second, actor }
+})
+
+test('projectTaskWords on a crashed Sent task opens with the observation notice', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { ended } = yield* crashedSentTask(journal)
+    const words = projectTaskWords(ended, ended.tasks.get(taskKey)!)
+    expect(words.startsWith('Observe what attempt 1 left and report it.')).toBe(true)
+    expect(words).toContain('Already done: that is the result; do not redo it.')
+    expect(words).toContain('Not done: do it.')
+    expect(words).toContain('Partly done: report what stands first, then finish it.')
+    expect(words).toContain('Attempt 1 has no reported result; it stays unsettled.')
+  })))),
+)
+
+test('waitOnProject offers Report on a Sent task with an unsettled attempt', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { replaced, actor } = yield* crashedSentTask(journal)
+    const wait = yield* waitOnProject(journal, Effect.succeed(actor.key), replaced.read)
+    expect(wait.step).toMatchObject({ _tag: 'Available', for: 'Report' })
+  })))),
+)
+
+test('attemptToObserve keeps the crashed attempt after pickup starts attempt 2', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* crashedWorkingAttempt2(journal)
+    expect(attemptToObserve(project, project.tasks.get(taskKey)!)).toBe(AttemptNumber.make(1))
+  })))),
+)
+
+test('waitOnProject offers Report while Working on an attempt replacing a crashed one', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor } = yield* crashedWorkingAttempt2(journal)
+    const continued = yield* waitOnProject(journal, Effect.succeed(actor.key), project.read)
+    expect(continued.step).toMatchObject({ _tag: 'Available', for: 'Report' })
+  })))),
+)
+
+test('projectTaskWords keeps the observation notice while Working on an attempt replacing a crashed one', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* crashedWorkingAttempt2(journal)
+    expect(projectTaskWords(project, project.tasks.get(taskKey)!))
+      .toContain('Observe what attempt 1 left and report it.')
+  })))),
+)
+
+test('projectTaskWords on a Raised task with a finding renders the finding quote', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor } = yield* crashedWorkingAttempt2(journal)
+    const raised = (yield* staffInput(journal, {
+      ...line(taskKey), read: project.read, move: 'raise',
+      input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: finding('Partly') },
+    }, actor)).state
+    expect(projectTaskWords(raised, raised.tasks.get(taskKey)!)).toContain('Found: Partly · output:1–1 7')
+  })))),
+)
+
+test('attemptToDrop still names the raised attempt when a Work raise carries an earlier attempt’s finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first } = yield* workRaisedWithPriorFindingPair(journal)
+    expect(attemptToDrop(project, project.tasks.get(first)!)).toBe(AttemptNumber.make(2))
+  })))),
+)
+
+test('dropRequiresFinding is true on a Work raise whose finding observed an earlier attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first } = yield* workRaisedWithPriorFindingPair(journal)
+    expect(dropRequiresFinding(project, project.tasks.get(first)!)).toBe(true)
+  })))),
+)
+
+test('taskAdmission holds a Serial Finished successor at Predecessor while its predecessor is Work-raised', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, second } = yield* workRaisedWithPriorFindingPair(journal)
+    expect(taskAdmission(project, project.tasks.get(second)!, project.read)).toBe('Predecessor')
+  })))),
+)
+
+test('taskAdmission becomes Ready for a Serial Finished successor once its Work-raised predecessor drops with a finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor, first, second } = yield* workRaisedWithPriorFindingPair(journal)
+    const dropped = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('NotStarted') },
+    }, actor)).state
+    expect(taskAdmission(dropped, dropped.tasks.get(second)!, dropped.read)).toBe('Ready')
+  })))),
+)
+
+test('attemptToObserve is undefined on a review-returned Working attempt whose predecessor was already observed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* reviewReturnedWorking(journal)
+    expect(attemptToObserve(project, project.tasks.get(taskKey)!)).toBeUndefined()
+  })))),
+)
+
+test('waitReason is Ready on a review-returned Working attempt whose predecessor was already observed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* reviewReturnedWorking(journal)
+    expect(waitReason(project, project.tasks.get(taskKey)!)).toEqual({ _tag: 'Ready' })
+  })))),
+)
+
+test('projectTaskWords on a review-returned Working attempt omits the settled earlier attempt’s observation notice', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* reviewReturnedWorking(journal)
+    expect(projectTaskWords(project, project.tasks.get(taskKey)!)).not.toContain('Observe what attempt 1 left')
+  })))),
+)
+
+test('attemptToObserve names the crashed review-returned attempt when it returns to Sent', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor } = yield* reviewReturnedWorking(journal)
+    const crashed = (yield* observeSession(journal, project, actor.key, 'Ended')).state
+    expect(attemptToObserve(crashed, crashed.tasks.get(taskKey)!)).toBe(AttemptNumber.make(2))
+  })))),
+)
+
+test('attemptToObserve keeps the crashed review-returned attempt after pickup starts attempt 3', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor } = yield* reviewReturnedWorking(journal)
+    const crashed = (yield* observeSession(journal, project, actor.key, 'Ended')).state
+    const replaced = yield* withReplacementSender(journal, crashed)
+    const picked = (yield* staffInput(journal, {
+      ...line(taskKey), read: replaced.project.read, move: 'next', input: {},
+    }, replaced.sender)).state
+    expect(attemptToObserve(picked, picked.tasks.get(taskKey)!)).toBe(AttemptNumber.make(2))
+  })))),
+)
+
+test('waitReason is Unsettled on the crashed review-returned attempt after pickup', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor } = yield* reviewReturnedWorking(journal)
+    const crashed = (yield* observeSession(journal, project, actor.key, 'Ended')).state
+    const replaced = yield* withReplacementSender(journal, crashed)
+    const picked = (yield* staffInput(journal, {
+      ...line(taskKey), read: replaced.project.read, move: 'next', input: {},
+    }, replaced.sender)).state
+    expect(waitReason(picked, picked.tasks.get(taskKey)!))
+      .toEqual({ _tag: 'Unsettled', task: taskKey, attempt: AttemptNumber.make(2) })
+  })))),
+)
+
+test('projectTaskWords after picking up a crashed review return asks to observe the crashed attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, actor } = yield* reviewReturnedWorking(journal)
+    const crashed = (yield* observeSession(journal, project, actor.key, 'Ended')).state
+    const replaced = yield* withReplacementSender(journal, crashed)
+    const picked = (yield* staffInput(journal, {
+      ...line(taskKey), read: replaced.project.read, move: 'next', input: {},
+    }, replaced.sender)).state
+    expect(projectTaskWords(picked, picked.tasks.get(taskKey)!)).toContain('Observe what attempt 2 left')
+  })))),
+)
+
+test('unsettledAttempt is undefined on a Sent task returned by tryAgain', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const retried = yield* tryAgainSent(journal)
+    expect(unsettledAttempt(retried.tasks.get(taskKey)!)).toBeUndefined()
+  })))),
+)
+
+test('attemptToDrop is undefined on a Sent task returned by tryAgain', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const retried = yield* tryAgainSent(journal)
+    expect(attemptToDrop(retried, retried.tasks.get(taskKey)!)).toBeUndefined()
+  })))),
+)
+
+test('dropRequiresFinding is false on a Sent task returned by tryAgain', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const retried = yield* tryAgainSent(journal)
+    expect(dropRequiresFinding(retried, retried.tasks.get(taskKey)!)).toBe(false)
+  })))),
+)
+
+test('projectTaskWords on a tryAgain Sent task shows Previous result without an observation notice', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const retried = yield* tryAgainSent(journal)
+    const words = projectTaskWords(retried, retried.tasks.get(taskKey)!)
+    expect(words).not.toContain('Observe what attempt')
+    expect(words).toContain('Previous result: Result')
+    expect(words).not.toContain('has no reported result')
+  })))),
+)
+
+test('dropRequiresFinding is false on a Dropped task settled by its retained tryAgain result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dropped = yield* droppedTryAgainSent(journal)
+    expect(dropRequiresFinding(dropped, dropped.tasks.get(taskKey)!)).toBe(false)
+  })))),
+)
+
+test('taskDuty is None on a Dropped task settled by its retained tryAgain result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dropped = yield* droppedTryAgainSent(journal)
+    expect(taskDuty(dropped.tasks.get(taskKey)!)).toBe('None')
+  })))),
+)
+
+test('waitReason is Ready on a Dropped task settled by its retained tryAgain result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dropped = yield* droppedTryAgainSent(journal)
+    expect(waitReason(dropped, dropped.tasks.get(taskKey)!)).toEqual({ _tag: 'Ready' })
+  })))),
+)
+
+test('projectTaskWords on a Dropped task settled by its retained tryAgain result omits unsettle notices', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dropped = yield* droppedTryAgainSent(journal)
+    const words = projectTaskWords(dropped, dropped.tasks.get(taskKey)!)
+    expect(words).not.toContain('settles the drop')
+    expect(words).not.toContain('has no reported result')
+  })))),
+)
+
+test('waitOnProject returns Awaiting after dropping a sole tryAgain Sent task', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dropped = yield* droppedTryAgainSent(journal)
+    const wait = yield* waitOnProject(journal, Effect.succeed(session.key), dropped.read)
+    expect(wait.step).toEqual({ _tag: 'Awaiting' })
+  })))),
+)
+
+test('attemptToDrop is undefined on a Raised task that retained its attempt result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const raised = yield* raisedRetainedReview(journal)
+    expect(attemptToDrop(raised, raised.tasks.get(taskKey)!)).toBeUndefined()
+  })))),
+)
+
+test('dropRequiresFinding is false on a Raised task that retained its attempt result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const raised = yield* raisedRetainedReview(journal)
+    expect(dropRequiresFinding(raised, raised.tasks.get(taskKey)!)).toBe(false)
+  })))),
+)
+
+test('projectTaskWords on a brief-corrected Sent task after a NoResult raise opens with the observation notice', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const raised = (yield* staffInput(journal, {
+      ...line(taskKey), read: working.read, move: 'raise',
+      input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] },
+    })).state
+    const corrected = (yield* ownerInput(journal, {
+      ...line(taskKey), read: raised.read, move: 'back',
+      input: {
+        summary: { lead: 'Do the smaller corrected task.', points: ['It fits one attempt.'] },
+        brief: 'Do the smaller corrected task', why: 'Cut the work to one attempt.',
+      },
+    })).state
+    const words = projectTaskWords(corrected, corrected.tasks.get(taskKey)!)
+    expect(words.startsWith('Observe what attempt 1 left and report it.')).toBe(true)
+    expect(words).toContain('has no reported result; it stays unsettled')
+  })))),
+)
+
+test('projectTaskWords on a re-split started parent opens with the observation notice', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { split } = yield* resplitRaisedTask(journal)
+    expect(projectTaskWords(split, split.tasks.get(taskKey)!).startsWith('Observe what attempt 1 left and report it.'))
+      .toBe(true)
+  })))),
+)
+
+test('projectTaskWords on a child of a re-split started attempt names the parent’s unsettled attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { split, left } = yield* resplitRaisedTask(journal)
+    expect(projectTaskWords(split, split.tasks.get(left)!))
+      .toContain(`Observe what attempt 1 of ${taskKey} left and report it.`)
+  })))),
+)
+
+test('unsettledAttempt is undefined while a Working drop request is in Requested', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first } = yield* requestedDropPair(journal)
+    expect(unsettledAttempt(project.tasks.get(first)!)).toBeUndefined()
+  })))),
+)
+
+test('observationWaits is empty on a Serial Finished successor while its predecessor is in Requested', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, second } = yield* requestedDropPair(journal)
+    expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
+  })))),
+)
+
+test('observationWaits stays empty on a Serial Finished successor after a Working drop confirms with a finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first, second, actor } = yield* requestedDropPair(journal)
+    const dropped = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'stopped',
+      input: { _tag: 'Work', attempt: 1, found: finding('NotStarted') },
+    }, actor)).state
+    expect(observationWaits(dropped, dropped.tasks.get(second)!)).toEqual([])
+  })))),
+)
+
+test('taskAdmission is Ready on a Serial Finished successor after a Working drop confirms with a finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first, second, actor } = yield* requestedDropPair(journal)
+    const dropped = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'stopped',
+      input: { _tag: 'Work', attempt: 1, found: finding('NotStarted') },
+    }, actor)).state
+    expect(taskAdmission(dropped, dropped.tasks.get(second)!, dropped.read)).toBe('Ready')
+  })))),
+)
+
+test('attemptToDrop names the started attempt on a ReadyToReview task', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first } = yield* readyToReviewPair(journal)
+    expect(attemptToDrop(project, project.tasks.get(first)!)).toBe(AttemptNumber.make(1))
+  })))),
+)
+
+test('dropRequiresFinding is true on a ReadyToReview task', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first } = yield* readyToReviewPair(journal)
+    expect(dropRequiresFinding(project, project.tasks.get(first)!)).toBe(true)
+  })))),
+)
+
+test('dropping a ReadyToReview predecessor with a finding leaves observationWaits empty on its Serial Finished successor', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, first, second, actor } = yield* readyToReviewPair(journal)
+    const dropped = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The observation is enough.', found: finding('Finished') },
+    }, actor)).state
+    expect(unsettledAttempt(dropped.tasks.get(first)!)).toBeUndefined()
+    expect(observationWaits(dropped, dropped.tasks.get(second)!)).toEqual([])
+  })))),
+)
+
+test('inheritedAttempt reaches a grandchild of a re-split raised attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { nested, deep } = yield* resplitGrandchildTask(journal)
+    expect(inheritedAttempt(nested, nested.tasks.get(deep)!))
+      .toMatchObject({ attempt: AttemptNumber.make(1), task: { key: taskKey } })
+  })))),
+)
+
+test('projectTaskWords on a grandchild of a re-split raised attempt names the ancestor’s unsettled attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { nested, deep } = yield* resplitGrandchildTask(journal)
+    expect(projectTaskWords(nested, nested.tasks.get(deep)!))
+      .toContain(`Observe what attempt 1 of ${taskKey} left and report it.`)
+  })))),
+)
+
+test('attemptToObserve keeps the ancestor’s unsettled attempt when a grandchild starts Working', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { nested, deep, actor } = yield* resplitGrandchildTask(journal)
+    const picked = (yield* staffInput(journal, { ...line(deep), read: nested.read, move: 'next', input: {} }, actor)).state
+    expect(attemptToObserve(picked, picked.tasks.get(deep)!)).toBe(AttemptNumber.make(1))
+  })))),
+)

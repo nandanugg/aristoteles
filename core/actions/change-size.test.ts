@@ -45,7 +45,7 @@ const refuseMinor = (
 ) => Effect.gen(function* () {
   const refused = yield* Effect.result(cliProposal(journal, assigned, {
     line: 'Proposal', key, move: 'review',
-    input: { facts: evidence('Holds', kind), risk: minorRisk },
+    input: { findings: evidence('Holds', kind), risk: minorRisk },
   }, { _tag: 'Review', session: live, line: 'Proposal', key, queuedIn }))
   expect(Result.isFailure(refused)).toBe(true)
   if (Result.isFailure(refused)) {

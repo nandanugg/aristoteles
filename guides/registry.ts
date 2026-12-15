@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 import {
   Answer, AnswerKind, Assessment, Found, Markdown, PartitionDraft,
   ProposalSubmission, QuestionKey, QuestionOwner, ReviewGroup, RelayedActDraft,
-  TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, projectLine, taskLine,
+  TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFindings, projectLine, taskLine,
 } from '../core/schema/project.ts'
 
 export const LONG_GUIDES = {
@@ -17,7 +17,7 @@ export const LONG_GUIDES = {
   task: { about: 'make, send, begin and report a task for a deliverable and its artifacts', files: ['task.md'] },
   split: { about: 'partition work by meaning and deliverable, order, join, redistribute, and corrections', files: ['split.md'] },
   contract: { about: 'promises about deliverables and artifacts between dependent parts and their rechecks', files: ['contract.md'] },
-  review: { about: 'fresh review facts for deliverables and artifacts, groups, outcomes and findings', files: ['review.md'] },
+  review: { about: 'fresh review findings for deliverables and artifacts, groups, outcomes and notes', files: ['review.md'] },
   raised: { about: 'assess, fix, retry, take as is, drop and settle raised work', files: ['raised.md'] },
   'live-work': { about: 'wait, read positions, sessions, questions, answers, usage, stops and characteristics notes', files: ['live-work.md'] },
   roles: { about: 'role responsibilities over deliverables and artifacts, and role proposals', files: ['roles.md'] },
@@ -50,9 +50,9 @@ const SendInput = Schema.Union([
 ]).annotate({ identifier: 'TaskDraft | TaskDraftWithPartition' })
 const operation = taskLine.Working.moves.track.submission.input.annotate({ identifier: 'Operation' })
 const correction = taskLine.Raised.moves.back.input.annotate({ identifier: 'Correction' })
-const reviewFactsInput = TaskReviewFacts.annotate({ identifier: 'facts' })
+const reviewFindingsInput = TaskReviewFindings.annotate({ identifier: 'findings' })
 const membersInput = Schema.Struct({ members: ReviewGroup })
-  .annotate({ identifier: 'members [ { task, facts } ]' })
+  .annotate({ identifier: 'members [ { task, findings } ]' })
 const proposalInput = ProposalSubmission.annotate({ identifier: 'ProposalSubmission' })
 const partitionInput = PartitionDraft.annotate({ identifier: 'PartitionDraft' })
 const assessmentInput = Assessment.annotate({ identifier: 'Assessment' })
@@ -109,15 +109,6 @@ export const COMMANDS: readonly {
   { path: ['onboard', 'submit'], usage: 'work onboard submit <token> --on=<read> --file=proposal.yaml',
     summary: 'Submit a proposal draft or response through the journal.',
     input: [{ schema: proposalInput }], guides: ['onboarding', 'task', 'how-it-works'], surface: 'work', dispatch: 'cli' },
-  { path: ['onboard', 'accept'], usage: 'work onboard accept <proposal> --on=<read>',
-    summary: 'Accept the exact proposal waiting for the owner, or apply a Settings draft after activation.',
-    input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
-  { path: ['onboard', 'remove'], usage: 'work onboard remove <proposal> --on=<read>',
-    summary: 'Remove a proposal waiting for the owner.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
-  { path: ['onboard', 'send-back'], usage: 'work onboard send-back <proposal> --on=<read> --why=<reason>',
-    summary: 'Send a proposal waiting for the owner back to its draft with the reason.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
-  { path: ['activation'], usage: 'work activation resume|relaunch|rollback',
-    summary: 'Recover a project activation; the host may run it.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
   { path: ['project', 'delete'], usage: 'work project delete <name> [--confirm=<name>]',
     summary: 'Preview, then with the exact confirmation stop this project’s sessions and page and remove only its .work area. The bound host runs it; the owner confirms in the conversation.',
     input: [], guides: ['live-work'], surface: 'host', dispatch: 'cli' },
@@ -134,8 +125,8 @@ export const COMMANDS: readonly {
     summary: 'Acknowledge a launched session in its own pane.', input: [], guides: ['live-work'], surface: 'host', dispatch: 'cli' },
   { path: ['session', 'collect'], usage: 'work session collect <session>',
     summary: 'Collect the private credential and introduction in the host’s own pane.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
-  { path: ['usage'], usage: 'work usage --model | <session> --tokens=<total>',
-    summary: 'Print the per-model usage derivation, or correct the measured total on a paused or ended session’s own observation.',
+  { path: ['usage'], usage: 'work usage --model',
+    summary: 'Show token usage by model.',
     input: [], guides: ['staffing', 'live-work'], surface: 'host', dispatch: 'cli' },
   { path: ['wait'], usage: 'work wait <token> [--on=<last-read>]',
     summary: 'Show the changed journal and the next step for this session or review.', input: [], guides: ['live-work'], surface: 'work', dispatch: 'cli' },
@@ -150,9 +141,9 @@ export const COMMANDS: readonly {
   { path: ['track'], usage: 'work track <token> <task> --on=<read> --file=operation.yaml',
     summary: 'Record one operation status change on the working attempt: NotStarted, Running, Succeeded, or Failed with evidence. A retry names the failed operation it replaces in `previous`.',
     input: [{ schema: operation }], guides: ['task', 'live-work'], surface: 'work', dispatch: 'cli' },
-  { path: ['review'], usage: 'work review <token> <task|proposal> --on=<read> --file=facts.yaml',
-    summary: 'Report the outcomes, findings, and for a proposal the Minor or Major change-size judgement, of a fresh review.',
-    input: [{ schema: reviewFactsInput }, { schema: membersInput }],
+  { path: ['review'], usage: 'work review <token> <task|proposal> --on=<read> --file=findings.yaml',
+    summary: 'Report the outcomes, notes, and for a proposal the Minor or Major change-size judgement, of a fresh review.',
+    input: [{ schema: reviewFindingsInput }, { schema: membersInput }],
     guides: ['review'], surface: 'work', dispatch: 'cli' },
   { path: ['split'], usage: 'work split [<token>] <task> --on=<read> --file=split.yaml',
     summary: 'Split a task by meaning and deliverable into ordered parts.',
@@ -172,11 +163,6 @@ export const COMMANDS: readonly {
   { path: ['try-again'], usage: 'work try-again <token> <task> --on=<read>',
     summary: 'Return a raised task to its role once, with the breaks and a fresh retry count.',
     input: [], guides: ['raised', 'staffing', 'roles'], surface: 'work', dispatch: 'cli' },
-  { path: ['add-budget'], usage: 'work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>',
-    summary: 'The owner extends a Budget-raised run’s limit; the run resumes with the added tokens and minutes.',
-    input: [], guides: ['raised'], surface: 'host', dispatch: 'cli' },
-  { path: ['take-as-is'], usage: 'work take-as-is <task> --on=<read> --why=<reason>',
-    summary: 'The owner takes a raised result as it stands.', input: [], guides: ['raised'], surface: 'host', dispatch: 'cli' },
   { path: ['drop'], usage: 'work drop <task> --on=<read> [--why=<reason>] [--file=found.yaml]',
     summary: 'The sender drops a task; a started one reads the finding and its observation evidence from the file: Finished, NotStarted or Partly. After a session end closed the drop, the same move takes only the finding file and settles it.',
     input: [{ schema: foundInput }], guides: ['raised', 'live-work'], surface: 'host', dispatch: 'cli' },

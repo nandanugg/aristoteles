@@ -1,17 +1,20 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Database } from 'bun:sqlite'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { waitOnProject } from '../../adapters/cli/commands/project.ts'
-import { startSession, create, open, session, staff, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
+import { projectEvents } from '../../adapters/web/project.ts'
+import { startSession, create, open, ownerInput, session, staff, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { begin, commandOutcomes, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { initialStaffing, launchStaff, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffedIn,
-  ReadPosition, SessionCount, StaffSessionKey, SubagentCount, TaskKey, capacity, staffByKey, Address, type Staff, type StaffingPlan,
+  Projection, ProposalValue, ReadPosition, SessionCount, StaffSessionKey, StoredEvents, SubagentCount, TaskKey, capacity, staffByKey, Address, type Staff, type StaffingPlan,
 } from '../schema/project.ts'
-import { applyEvent, readPosition } from '../state/project.ts'
+import { journalGuidance } from '../services/project.ts'
+import { applyEvent, fold, readPosition } from '../state/project.ts'
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
-import { observeSession, readOpenProject, startChild } from './staff-session.ts'
+import { observeSession, readOpenProject, recordStaffCheck, startChild } from './staff-session.ts'
 
 const address = session.key
 const rejected = (code: string) => ({ _tag: 'Failure', failure: { code } })
@@ -143,5 +146,53 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
       retryCount: 0, phase: { _tag: 'Working', attempt: { number: 2, actor: { key: continued.key } } },
     })
     expect(yield* Effect.result(begin(journal, latest.read))).toMatchObject(rejected('RetiredSession'))
+  }))),
+))
+
+test('recordStaffCheck returns null without appending an event when the check tag is already recorded', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startSession(journal, opened.state, {
+      key: session.key, staff: session.staff, address: session.address, staffedIn: staffedIn(opened.state),
+    })
+    const first = yield* recordStaffCheck(journal, live.state, session.key, { _tag: 'Metered' })
+    expect(first?.event).toMatchObject({
+      line: 'Session', key: session.key, from: 'Live', move: 'check', input: { check: { _tag: 'Metered' } },
+    })
+    const readBefore = first!.state.read
+    expect(yield* recordStaffCheck(journal, first!.state, session.key, { _tag: 'Metered' })).toBeNull()
+    expect(yield* journal.eventsAfter(readBefore)).toEqual([])
+  }))),
+))
+
+test('confirmed session end closes a pending drop alongside restarting other work in the same append', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const first = (yield* toWorking(journal)).state
+    const other = TaskKey.make('task:continue')
+    const sent = (yield* send(journal, first.read, other)).state
+    const working = (yield* staffInput(journal, { line: 'Task', key: other, read: sent.read, move: 'next', input: {} })).state
+    const pending = (yield* ownerInput(journal, {
+      ...taskLine, read: working.read, move: 'drop',
+      input: { why: 'The intended work has changed.' },
+    })).state
+    const paused = (yield* observeSession(journal, pending, session.key, 'Paused')).state
+    const ended = yield* observeSession(journal, paused, session.key, 'Ended')
+    expect(ended.following).toMatchObject([{ key: taskKey, move: 'close' }, { key: other, move: 'restart' }])
+    expect(ended.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+    expect(ended.state.tasks.get(other)?.phase._tag).toBe('Sent')
+    expect(Result.isFailure(fold([ended.event, ended.following[0]!], paused, journalGuidance(journal).snapshot()))).toBe(true)
+    expect(Result.getOrThrow(fold([ended.event, ...ended.following], paused, journalGuidance(journal).snapshot()))).toEqual(ended.state)
+    const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= paused.read)
+    const page = Result.getOrThrow(openPageProject({
+      ...Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: paused, events }),
+      guidance: [...journalGuidance(journal).snapshot()].map(([key, value]) => ({
+        key, value: Schema.encodeSync(ProposalValue)(value),
+      })),
+    }, () => {}))
+    const payload = yield* projectEvents(journal, paused.read)
+    expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => payload.json())))).toEqual(ended.state)
+    expect(yield* readOpenProject(journal)).toEqual(ended.state)
   }))),
 ))

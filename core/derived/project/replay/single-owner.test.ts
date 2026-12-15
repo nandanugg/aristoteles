@@ -79,7 +79,7 @@ const proposeDirection = (journal: Journal, project: Project, key: Of<typeof Pro
   if (!proposal) throw new Error('Missing the direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...at, move: 'review',
-    input: { facts: evidence('Holds', 'Direction'), risk: majorRisk() } },
+    input: { findings: evidence('Holds', 'Direction'), risk: majorRisk() } },
   { _tag: 'Review', session: live, ...at, queuedIn: proposal.changedIn })
   return { state: reviewed.state, key }
 })

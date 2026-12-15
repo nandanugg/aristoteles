@@ -7,7 +7,7 @@ import { Schema } from 'effect'
 import {
   Answer, AnswerKind, Assessment, Found, Brief, Direction, LaunchText, Markdown, Operation, PartitionDraft,
   ProposalSubmission, ProposalValue, QuestionKey, QuestionOwner, Rationale, RelayedActDraft, Rule,
-  ReviewSubmission, Summary, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, WorkResult,
+  ReviewSubmission, Summary, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFindings, WorkResult,
   projectLine,
 } from '../core/schema/project.ts'
 
@@ -43,7 +43,7 @@ const schemas = {
   Rule,
   TaskDraft: TaskFile(TaskDraft),
   TaskDraftWithPartition: TaskFile(TaskDraftWithPartition),
-  TaskReviewFacts,
+  TaskReviewFindings,
   WorkResult,
 }
 
@@ -146,7 +146,7 @@ test('guide examples carry the new role, label, artifact, run and evidence shape
     expect('answer' in value, path + ' report answer').toBe(true)
     expect('summary' in value, path + ' report has no summary').toBe(false)
   }
-  const reviewed = examples.filter(({ name }) => name === 'TaskReviewFacts' || name === 'Found')
+  const reviewed = examples.filter(({ name }) => name === 'TaskReviewFindings' || name === 'Found')
   expect(reviewed.length).toBeGreaterThan(0)
   const checkEvidence = (evidence, where) => {
     expect(evidence, where + ' evidence').toHaveProperty('source')
@@ -156,6 +156,6 @@ test('guide examples carry the new role, label, artifact, run and evidence shape
   for (const { path, name, value } of reviewed) {
     if (name === 'Found') for (const evidence of value.evidence) checkEvidence(evidence, path)
     else for (const outcome of value.outcomes) checkEvidence(outcome.evidence, path)
-    for (const finding of value.findings ?? []) checkEvidence(finding.evidence, path)
+    for (const note of value.notes ?? []) checkEvidence(note.evidence, path)
   }
 })

@@ -230,7 +230,7 @@ each have their own journal, page unit, port and folders.
    submits direction, staffing, and responsibility proposals at the current read
    position. A direction declares its `labels` and artifacts, its stages, its required
    `relations` between stages, and its standards. `work status` and `work onboard status` show
-   the read basis. After activation a fresh review records facts and a Minor or Major
+   the read basis. After activation a fresh review records findings and a Minor or Major
    change-size judgement for each submitted proposal: a Minor change is accepted by its review,
    and a Major change waits for the owner, who decides through the host's relayed `Accept`,
    `SendBack`, or `Remove` with their words. The pipeline shows a waiting proposal's change

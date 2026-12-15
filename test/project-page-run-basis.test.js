@@ -101,7 +101,7 @@ const workPart = (journal, project, key, item, state = { _tag: 'Revision', ref: 
   const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
   const assigned = (yield* startChild(journal, ready, key, session, 'Review')).state
   return (yield* submit(journal, {
-    line: 'Task', key, read: assigned.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    line: 'Task', key, read: assigned.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key })) }))).state
 })
 const dropPart = (journal, project, key) => Effect.map(staffInput(journal, {
@@ -114,9 +114,9 @@ const quote = (item) => ({
   source: { _tag: 'None' },
   observed: { _tag: 'Quote', file: 'artifact-' + item, lines: { first: 1, last: 1 }, text: item },
 })
-const parentFacts = (item) => ({
+const parentFindings = (item) => ({
   outcomes: [{ _tag: 'Holds', criterion: directionCriterion, evidence: quote(item) }],
-  findings: [],
+  notes: [],
 })
 const finishParent = (journal, project, key, item) => Effect.gen(function* () {
   const phase = project.tasks.get(key)?.phase
@@ -124,7 +124,7 @@ const finishParent = (journal, project, key, item) => Effect.gen(function* () {
     throw new Error('Expected the parent to collect its parts')
   const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
   return (yield* submit(journal, {
-    line: 'Task', key, read: assigned.read, move: 'review', input: { facts: parentFacts(item) },
+    line: 'Task', key, read: assigned.read, move: 'review', input: { findings: parentFindings(item) },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key })) }))).state
 })
 const sendBasis = (dir, project, path) => {
@@ -213,13 +213,13 @@ test('a change set generates one part and carries the unchanged basis result', (
     const reviewAuthority = { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key: changeRun })) }
     const carriedBreak = yield* Effect.result(submit(journal, {
       line: 'Task', key: changeRun, read: assigned.read, move: 'review',
-      input: { facts: { outcomes: [{ _tag: 'Breaks', criterion: directionCriterion, evidence: quote('B') }], findings: [] } },
+      input: { findings: { outcomes: [{ _tag: 'Breaks', criterion: directionCriterion, evidence: quote('B') }], notes: [] } },
     }).pipe(Effect.provideService(Authority, reviewAuthority)))
     expect(Result.isFailure(carriedBreak)).toBe(true)
     if (Result.isFailure(carriedBreak))
       expect(String(carriedBreak.failure.why)).toContain('A carried basis result keeps its own review')
     project = (yield* submit(journal, {
-      line: 'Task', key: changeRun, read: assigned.read, move: 'review', input: { facts: parentFacts('B') },
+      line: 'Task', key: changeRun, read: assigned.read, move: 'review', input: { findings: parentFindings('B') },
     }).pipe(Effect.provideService(Authority, reviewAuthority))).state
     const done = project.tasks.get(changeRun)
     expect(done?.phase._tag).toBe('Done')

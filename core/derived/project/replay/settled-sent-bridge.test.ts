@@ -152,9 +152,9 @@ const prepareInitial = (journal: Journal, retained: boolean) => Effect.gen(funct
     project = (yield* submit(journal, {
       ...firstLine, read: project.read, move: 'review',
       input: {
-        facts: {
+        findings: {
           outcomes: criteria.map((criterion) => ({ _tag: 'Breaks' as const, criterion, evidence: artifactQuote })),
-          findings: [],
+          notes: [],
         },
       },
     }).pipe(Effect.provideService(Authority, {

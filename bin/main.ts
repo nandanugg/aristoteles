@@ -20,7 +20,6 @@ const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => 
     cwd: dir, env,
     out: (line: string) => process.stdout.write(line + '\n'),
     err: (line: string) => process.stderr.write(line + '\n'),
-    isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   }
   // These commands are dispatched here, before the project CLI, and still print their guide.
   const noguide = argv.includes('--noguide')

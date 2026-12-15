@@ -65,7 +65,9 @@ test('work help and --version name the install and recovery commands', () => {
     for (const line of [
       'work status',
       'work onboard check --file=project.yaml',
-      'work onboard send-back <proposal> --on=<read> --why=<reason>',
+      'work onboard submit <token> --on=<read> --file=proposal.yaml',
+      'work act relay <token> --on=<read> --file=act.yaml',
+      'work usage --model',
       'work start [--project=<name>] [--detach]',
       'work stop',
       'work doctor',
@@ -73,6 +75,15 @@ test('work help and --version name the install and recovery commands', () => {
       'work session collect <session>',
       'work --version',
     ]) expect(help.out).toContain(line)
+    for (const removed of [
+      'work onboard accept',
+      'work onboard remove',
+      'work onboard send-back',
+      'work activation',
+      'work add-budget',
+      'work take-as-is',
+      '--tokens=',
+    ]) expect(help.out).not.toContain(removed)
     const version = run(['--version'], { dir })
     expect(version.code).toBe(0)
     expect(version.out).toContain('aristoteles 0.1.0')
@@ -337,25 +348,33 @@ sleep 30
     expect(view.out).toContain('No recorded usage.')
     expect(view.out).toContain('No estimate')
 
-    // A manual report names its session and is an owner-terminal act; a staff pane may not.
-    const refused = run(['usage', key, '--tokens=1200'], {
-      dir, env: { ...env, ARISTOTELES_SESSION: 'session:' + '1'.repeat(32) },
-    })
+    // Manual usage reporting moved to a relayed Usage act; the old CLI flags are refused.
+    const refused = run(['usage', key, '--tokens=1200'], { dir, env })
     expect(refused.code).toBe(1)
-    expect(refused.err).toContain('WrongActor')
+    expect(refused.err).toContain('InvalidInput')
 
-    // The session ends first; the report corrects that ended observation and stops nothing.
+    // The session ends first; a relayed Usage act corrects that ended observation and stops nothing.
     expect(run(['session', 'end', key], { dir, tty: true, env }).code).toBe(0)
+    const hostEnv = { ...env, WORK_NO_OPEN: '1', TMUX: '', TMUX_PANE: '%1' }
+    const started = run(['session', 'start', '--project=test', '--noguide'], { dir, env: hostEnv })
+    expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
+    trackPageServer(db, dir)
+    const token = /ARISTOTELES_TOKEN=(\S+)/u.exec(started.out)?.[1]
+    expect(token).toBeString()
+    put(dir, 'usage-act.yaml', {
+      key: 'act:usage-1',
+      words: 'The owner corrects the measured token total for the ended session.',
+      move: { _tag: 'Usage', session: key, tokens: 1200 },
+    })
     const before = events()
-    const recorded = run(['usage', key, '--tokens=1200'], { dir, tty: true, env })
-    expect(recorded.code).toBe(0)
+    const recorded = run(['act', 'relay', token, '--on=' + before.at(-1).number, '--file=usage-act.yaml'], {
+      dir, env: hostEnv,
+    })
+    expect({ code: recorded.code, err: recorded.err }).toMatchObject({ code: 0, err: '' })
     expect(recorded.out).toContain('Committed event')
-    expect(recorded.out).toContain('test-model · 1200 tokens')
-    expect(recorded.out).toContain('Estimate ')
-    expect(recorded.out).toContain('% of the usage window')
-    // The report corrects the same ended observation; it does not append an end.
+    // The relayed Usage act appends the Act and its Session.report; it does not append an end.
     const after = events()
-    expect(after.length).toBe(before.length + 1)
+    expect(after.length).toBe(before.length + 2)
     expect(after.at(-1)).toMatchObject({
       line: 'Session', from: 'Ended', move: 'report',
       input: { usage: { _tag: 'Reported', tokens: 1200 } },
@@ -365,11 +384,13 @@ sleep 30
     const again = run(['usage', '--model'], { dir, env })
     expect(again.code).toBe(0)
     expect(again.out).toContain('test-model · 1200 tokens')
+    expect(again.out).toContain('Estimate ')
+    expect(again.out).toContain('% of the usage window')
     expect(events().length).toBe(after.length)
-  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
-})
+  } finally { stopPageServer(db, dir); killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+}, 20_000)
 
-test('session end reads the CLI store automatically and --tokens overrides the report', () => {
+test('session end reads the CLI store automatically and a relayed Usage act overrides the report', () => {
   const dir = project()
   const db = join(dir, '.work', 'test')
   const home = join(dir, 'home')
@@ -427,14 +448,28 @@ sleep 30
     expect(secondLaunch).not.toBe(firstLaunch)
     writeFileSync(claudeStore(secondLaunch), assistant(secondLaunch, 9_000, 999))
     expect(run(['session', 'end', other], { dir, tty: true, env }).code).toBe(0)
-    const recorded = run(['usage', other, '--tokens=1200'], { dir, tty: true, env })
-    expect(recorded.code).toBe(0)
-    expect(recorded.out).toContain('Recorded 1200 tokens on ' + other + '.')
+    const hostEnv = { ...env, WORK_NO_OPEN: '1', TMUX: '', TMUX_PANE: '%1' }
+    const started = run(['session', 'start', '--project=test', '--noguide'], { dir, env: hostEnv })
+    expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
+    trackPageServer(db, dir)
+    const token = /ARISTOTELES_TOKEN=(\S+)/u.exec(started.out)?.[1]
+    expect(token).toBeString()
+    const status = JSON.parse(run(['status', '--noguide'], { dir, env }).out)
+    put(dir, 'usage-override.yaml', {
+      key: 'act:usage-override',
+      words: 'The owner overrides the measured total for the second session.',
+      move: { _tag: 'Usage', session: other, tokens: 1200 },
+    })
+    const recorded = run(['act', 'relay', token, '--on=' + status.read, '--file=usage-override.yaml'], {
+      dir, env: hostEnv,
+    })
+    expect({ code: recorded.code, err: recorded.err }).toMatchObject({ code: 0, err: '' })
+    expect(recorded.out).toContain('Committed event')
     const afterOverride = run(['usage', '--model'], { dir, env })
     expect(afterOverride.out).toContain('test-model · 1977 tokens')
     expect(afterOverride.out).not.toContain('9999')
-  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
-})
+  } finally { stopPageServer(db, dir); killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+}, 20_000)
 
 test('stop leaves another project page running', async () => {
   const first = project()
@@ -609,7 +644,7 @@ test('plain work prints the onboarding step and hook stopped writes an idempoten
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('owner choices need the owner terminal and the hook marker stays inside the project', () => {
+test('removed owner-terminal commands are refused and the hook marker stays inside the project', () => {
   const dir = project()
   const db = join(dir, '.work', 'test')
   const outside = mkdtempSync(join(tmpdir(), 'hook-out-'))
@@ -617,9 +652,9 @@ test('owner choices need the owner terminal and the hook marker stays inside the
     put(dir, 'project.yaml', opening('sleep 1'))
     const env = { }
     expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
-    const ownerOnly = run(['onboard', 'accept', 'proposal:test', '--on=1'], { dir, env })
-    expect(ownerOnly.code).toBe(1)
-    expect(ownerOnly.err).toContain('owner’s terminal')
+    const removedAccept = run(['onboard', 'accept', 'proposal:test', '--on=1'], { dir, env })
+    expect(removedAccept.code).toBe(1)
+    expect(removedAccept.err).toContain('InvalidInput')
     const removedStart = run(['project', 'start', '--on=1'], { dir, env })
     expect(removedStart.code).toBe(1)
     expect(removedStart.err).toContain('InvalidInput')

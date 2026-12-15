@@ -13,7 +13,7 @@ import { raisedWaiter } from '../../core/derived/project/raises.ts'
 import { recheckChange } from '../../core/derived/project/work-layout.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, TaskKey, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, fixDuty, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, proposalText, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type PartitionDraft, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskEvent, type TaskReviewFacts, type TaskPhase, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type Timestamp, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, TaskKey, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, fixDuty, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, proposalText, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type PartitionDraft, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFindings, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskEvent, type TaskReviewFindings, type TaskPhase, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type Timestamp, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
@@ -380,6 +380,8 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'Remove': return `Remove proposal ${move.proposal}: ${move.why}`
     case 'Start': return 'Accept and activate the onboarding drafts'
     case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`
+    case 'Usage': return `Record ${move.tokens} tokens for session ${move.session}`
+    case 'Activation': return `${move.step} activation`
   }
 }
 
@@ -486,9 +488,9 @@ export const projectIntroductionWords = (
   ].join('\n'))
 }
 
-const reviewFactsWords = (facts: ReviewFacts | TaskReviewFacts) => [
-  ...facts.outcomes.map((outcome) => `${criterionWords(outcome.criterion)} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
-  ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
+const reviewFindingsWords = (findings: ReviewFindings | TaskReviewFindings) => [
+  ...findings.outcomes.map((outcome) => `${criterionWords(outcome.criterion)} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+  ...findings.notes.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
 // The one T3 Code thread link.
@@ -554,25 +556,41 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           if (proposal?.phase._tag === 'Accepted') {
             const { value } = proposal.subject
             const { number } = proposal.phase
-            if (value._tag === 'Responsibility')
-              return [`Applied responsibility for ${roleOf(project.roles, value.role)?.name ?? value.role} (version ${number})`,
-                value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
-            if (value._tag === 'Role')
-              return [`Added role ${value.name} (version ${number})`,
-                value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
-            if (value._tag === 'Removed')
-              return [`Removed role ${roleOf(project.roles, value.role)?.name ?? value.role} (version ${number})`,
-                value.why].join('\n')
-            if (value._tag === 'Staffing') {
-              const staff = value.staff.get(session.staff)
-              return [`Applied staffing (version ${number})`, ...(staff
-                ? [`${staff.name} · ${staff.roles.join(', ')} · ${staff.model}`, staff.why]
-                : [])].join('\n')
+            switch (value._tag) {
+              case 'Role': {
+                switch (value.change._tag) {
+                  case 'Added':
+                    return [`Added role ${value.change.name} (version ${number})`,
+                      value.change.introduction, ...value.change.duties.map((duty) => '- ' + duty)].join('\n')
+                  case 'Edited':
+                    return [`Applied responsibility for ${roleOf(project.roles, value.change.role)?.name ?? value.change.role} (version ${number})`,
+                      value.change.introduction, ...value.change.duties.map((duty) => '- ' + duty)].join('\n')
+                  case 'Removed':
+                    return [`Removed role ${roleOf(project.roles, value.change.role)?.name ?? value.change.role} (version ${number})`,
+                      value.change.why].join('\n')
+                  default: {
+                    const exhaustive: never = value.change
+                    return exhaustive
+                  }
+                }
+              }
+              case 'Staffing': {
+                const staff = value.staff.get(session.staff)
+                return [`Applied staffing (version ${number})`, ...(staff
+                  ? [`${staff.name} · ${staff.roles.join(', ')} · ${staff.model}`, staff.why]
+                  : [])].join('\n')
+              }
+              case 'Settings':
+                return `Applied settings (version ${number})\nretry limit ${value.retryLimit} · host wait ${value.hostWait} minutes`
+              case 'Direction':
+                return [`Applied direction ${value.name} (version ${number})`, value.brief].join('\n')
+              case 'Contract':
+                break
+              default: {
+                const exhaustive: never = value
+                return exhaustive
+              }
             }
-            if (value._tag === 'Settings')
-              return `Applied settings (version ${number})\nretry limit ${value.retryLimit} · host wait ${value.hostWait} minutes`
-            if (value._tag === 'Direction')
-              return [`Applied direction ${value.name} (version ${number})`, value.brief].join('\n')
           }
         }
         return 'Project work started.'
@@ -610,7 +628,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           }
         }
         if (event.move === 'sendBack')
-          return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFactsWords(event.input.facts).join('\n') : event.input.why}`
+          return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFindingsWords(event.input.findings).join('\n') : event.input.why}`
         if (event.from === 'Drafting' && event.move === 'submit') {
           const proposal = project.proposals.get(event.key)
           return proposal?.phase._tag === 'WaitingForOwner' && proposal.phase.review._tag === 'None'
@@ -700,10 +718,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         }
         if (event.move === 'release') return `Task ${event.key} returned to the review queue.`
         if (event.from === 'Reviewing' && event.move !== 'assign') {
-          if (!('facts' in event.input)) return `Task ${event.key} review replaced by newer guidance.`
+          if (!('findings' in event.input)) return `Task ${event.key} review replaced by newer guidance.`
           const changes = event.move === 'back' ? 'returned'
             : event.move === 'raise' ? 'raised · ' + ('reason' in event.input ? event.input.reason : '') : 'accepted'
-          return [`Task ${event.key} ${changes}`, ...reviewFactsWords(event.input.facts)].join('\n')
+          return [`Task ${event.key} ${changes}`, ...reviewFindingsWords(event.input.findings)].join('\n')
         }
         if (event.move === 'raise') {
           const input = event.input
@@ -1052,17 +1070,29 @@ const questionKindWords = (question: Question): string => {
   }
 }
 
-// A proposal's value has its existing page title. A responsibility edit has no project on the
+// A proposal's value has its existing page title. A role edit or removal has no project on the
 // card to resolve its role name, so it falls back to the role key as the waits view does.
 const proposalTitleWords = (value: ProposalValue): string => {
   switch (value._tag) {
     case 'Direction': return `Direction · ${value.name}`
-    case 'Role': return `Role · ${value.name}`
-    case 'Responsibility': return `Role · ${String(value.role)}`
+    case 'Role': {
+      switch (value.change._tag) {
+        case 'Added': return `Role · ${value.change.name}`
+        case 'Edited': return `Role · ${String(value.change.role)}`
+        case 'Removed': return `Removed role · ${String(value.change.role)}`
+        default: {
+          const exhaustive: never = value.change
+          return exhaustive
+        }
+      }
+    }
     case 'Staffing': return 'Staffing arrangement'
     case 'Settings': return 'Project settings'
     case 'Contract': return 'Contract'
-    case 'Removed': return `Removed role · ${String(value.role)}`
+    default: {
+      const exhaustive: never = value
+      return exhaustive
+    }
   }
 }
 
@@ -1095,9 +1125,12 @@ export const connectionNotUpdatingWords = (time: string): string =>
 // ---- pipeline bar
 // The pipeline bar's owner-facing wording: stages, cards, header, diff labels and lines.
 // The page composes no shown string itself.
-type PipelineKindTag = 'Direction' | 'Role' | 'Responsibility' | 'Removed' | 'Staffing'
+type PipelineKindTag = 'Direction' | 'Role' | 'Staffing'
 type PipelineStageTag = 'Drafting' | 'Reviewing' | 'WaitingForOwner'
-type PipelineRoleLike = Extract<ProposalValue, { readonly _tag: 'Role' | 'Responsibility' }>
+type PipelineRoleLike = Extract<
+  Extract<ProposalValue, { readonly _tag: 'Role' }>['change'],
+  { readonly _tag: 'Added' | 'Edited' }
+>
 
 export const pipelineHeadingWords = 'Pipeline'
 
@@ -1113,9 +1146,11 @@ export const pipelineKindWords = (kind: PipelineKindTag): string => {
   switch (kind) {
     case 'Direction': return 'Direction'
     case 'Role': return 'Role'
-    case 'Responsibility': return 'Responsibility'
-    case 'Removed': return 'Role removal'
     case 'Staffing': return 'Staffing'
+    default: {
+      const exhaustive: never = kind
+      return exhaustive
+    }
   }
 }
 
@@ -1217,8 +1252,16 @@ export const pipelineRoleNameWords = (project: Project, key: Of<typeof RoleKey>)
   return role === undefined ? String(key) : String(role.name)
 }
 
-export const pipelineRoleHeadingWords = (project: Project, value: PipelineRoleLike): string =>
-  value._tag === 'Role' ? String(value.name) : pipelineRoleNameWords(project, value.role)
+export const pipelineRoleHeadingWords = (project: Project, value: PipelineRoleLike): string => {
+  switch (value._tag) {
+    case 'Added': return String(value.name)
+    case 'Edited': return pipelineRoleNameWords(project, value.role)
+    default: {
+      const exhaustive: never = value
+      return exhaustive
+    }
+  }
+}
 
 export const pipelineRoleListWords = (
   project: Project, roles: readonly Of<typeof RoleKey>[],
@@ -1754,21 +1797,41 @@ export const answerEffectLines = (
   }
 }
 
-// A new role names itself and the responsibilities the project accepts with it, so an add-role
-// relay reads as the role it creates rather than its encoded value.
+// A role proposal names its change: an added role's name and duties, an edited role's
+// responsibilities, or a removed role and why.
 export const roleEffectLines = (
   value: Extract<ProposalValue, { _tag: 'Role' }>,
-): readonly Of<typeof Markdown>[] => [
-  Markdown.make(`Accept the role ${value.name}`),
-  Markdown.make(`Icon · ${value.icon}`),
-  ...summaryEffectLines(value.summary),
-  Markdown.make(value.introduction),
-  ...value.duties.map((duty) => Markdown.make('- ' + duty)),
-]
+  project?: Project,
+): readonly Of<typeof Markdown>[] => {
+  const label = (key: Of<typeof RoleKey>) => project ? roleLabel(project, key) : key
+  switch (value.change._tag) {
+    case 'Added': return [
+      Markdown.make(`Accept the role ${value.change.name}`),
+      Markdown.make(`Icon · ${value.change.icon}`),
+      ...summaryEffectLines(value.change.summary),
+      Markdown.make(value.change.introduction),
+      ...value.change.duties.map((duty) => Markdown.make('- ' + duty)),
+    ]
+    case 'Edited': return [
+      Markdown.make(`Accept the responsibility of ${label(value.change.role)}`),
+      Markdown.make(`Icon · ${value.change.icon}`),
+      ...summaryEffectLines(value.change.summary),
+      Markdown.make(value.change.introduction),
+      ...value.change.duties.map((duty) => Markdown.make('- ' + duty)),
+    ]
+    case 'Removed': return [
+      Markdown.make(`Accept the removal of ${label(value.change.role)}`),
+      Markdown.make(`Why: ${value.change.why}`),
+    ]
+    default: {
+      const exhaustive: never = value.change
+      return exhaustive
+    }
+  }
+}
 
 // Accept names the exact subject and value the proposal carries: a direction's summary and stages, a
-// responsibility's duties, a contract's promises or the staffing plan. A value added later (a new
-// role) falls back to its exact encoded value in actEffectValue.
+// role change, a contract's promises, the staffing plan or project settings.
 export const acceptEffectLines = (
   project: Project,
   move: Extract<ActMove, { _tag: 'Accept' }>,
@@ -1776,7 +1839,6 @@ export const acceptEffectLines = (
   const proposal = project.proposals.get(move.proposal)
   if (!proposal) return [Markdown.make(`Accept proposal ${move.proposal}: the proposal is not in the journal.`)]
   const value = proposal.subject.value
-  const tag: string = value._tag
   switch (value._tag) {
     case 'Direction': return [
       Markdown.make(`Accept the direction ${value.name}`),
@@ -1784,18 +1846,7 @@ export const acceptEffectLines = (
       ...value.stages.map((stage) => Markdown.make(
         `Stage ${stage.name} · ${roleLabel(project, stage.role)} · ${stage.brief}`)),
     ]
-    case 'Responsibility': return [
-      Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
-      Markdown.make(`Icon · ${value.icon}`),
-      ...summaryEffectLines(value.summary),
-      Markdown.make(value.introduction),
-      ...value.duties.map((duty) => Markdown.make('- ' + duty)),
-    ]
-    case 'Role': return roleEffectLines(value)
-    case 'Removed': return [
-      Markdown.make(`Accept the removal of ${roleLabel(project, value.role)}`),
-      Markdown.make(`Why: ${value.why}`),
-    ]
+    case 'Role': return roleEffectLines(value, project)
     case 'Contract': return [
       Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
       ...value.promises.map((promise) => Markdown.make('- ' + promise)),
@@ -1812,8 +1863,11 @@ export const acceptEffectLines = (
       Markdown.make(`Retry limit · ${value.retryLimit}`),
       Markdown.make(`Host wait · ${value.hostWait} minutes`),
     ]
+    default: {
+      const exhaustive: never = value
+      return exhaustive
+    }
   }
-  return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
 }
 
 const actBudgetWords = (value: Budget): string => [
@@ -1844,6 +1898,8 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
     case 'Start': return [Markdown.make('Accept and activate the onboarding drafts.')]
     case 'Split':
       return splitEffectLines(move.partition, (key: Of<typeof TaskKey>) => taskLabel(project, key))
+    case 'Usage': return [Markdown.make(`Record ${move.tokens} tokens for session ${move.session}.`)]
+    case 'Activation': return [Markdown.make(`${move.step} project activation.`)]
   }
 }
 

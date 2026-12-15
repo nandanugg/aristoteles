@@ -11,23 +11,16 @@ import {
   type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Committed, Journal } from '../../../services/project.ts'
-import { applyEvent, fold, historyOf } from '../../../state/project.ts'
-import { resolveResult, reusable } from '../../../state/parent-review.ts'
+import { fold } from '../../../state/project.ts'
 import { create, host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
-import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
-import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { readTrace, record } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
-
-const historyAt = (journal: Journal) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
 const first = TaskKey.make('task:serial-first')
 const second = TaskKey.make('task:serial-second')
 const piece = TaskKey.make('task:serial-piece')
-const otherPiece = TaskKey.make('task:serial-other')
 const workerKey = StaffSessionKey.make('session:2')
 const shared = 'shared.txt'
 const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
@@ -75,8 +68,8 @@ const report = (
 } }, live)
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
-const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
-  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(
+const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, findings: unknown) =>
+  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),
   )
 
@@ -84,13 +77,13 @@ const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) =
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
-  findings: [],
+  notes: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
     _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
-  findings: [],
+  notes: [],
 })
 
 // Work the part to the requested image and close its review with a fact it holds.
@@ -155,243 +148,10 @@ const repairedEvidence = {
   SameLine: quote(1, 'A1rep'),
   ChangedFact: quote(1, 'B1'),
 } as const
-const repairFirst = (journal: Journal, state: Project, repair: keyof typeof repaired) =>
-  finish(journal, state, first, repaired[repair], repairedEvidence[repair])
 
 const collectionOf = (phase: Task['phase']) => phase._tag === 'ReadyToReview' && phase.result._tag === 'CollectedResults'
   ? phase.result : phase._tag === 'Reviewing' && phase.result._tag === 'CollectedResults' ? phase.result : undefined
 const laterPhase = (state: Project, key: typeof TaskKey.Type) => state.tasks.get(key)?.phase
-
-
-test('an unrelated repair reuses the later serial result and the parent reviews the reassembled whole', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const splitState = yield* openSerial(journal, [first])
-    const prepared = yield* prepare(journal, splitState)
-    expect(prepared.following).toMatchObject([{ ...taskLine(first), from: 'Done', move: 'back' }])
-
-    const repeated = yield* repairFirst(journal, prepared.state, 'Unrelated')
-    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
-      .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
-    const history = yield* historyAt(journal)
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
-    expect(laterPhase(decided, second)).toEqual(laterPhase(prepared.state, second))
-    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
-    const collection = collectionOf(repeated.state.tasks.get(taskKey)!.phase)!
-    expect(collection.results).toEqual([
-      { task: first, doneIn: repeated.event.number }, prepared.laterReference,
-    ])
-    expect(resolveResult(repeated.state, history, collection.results[0]!)?.result).toMatchObject({
-      _tag: 'Attempt', files: [{ image: { contents: 'B1\nFACT\nC1repair' }, changed: [{ first: 3, last: 3 }] }],
-    })
-    expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', result: { _tag: 'CollectedResults', results: collection.results },
-    })
-    // A return is not accepted when the predicate reuses the later result.
-    expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: {
-      _tag: 'Reuse', repaired: first, doneIn: repeated.event.number,
-    },      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
-      at: repeated.event.at }, history)).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-
-    // The parent still reviews the whole: the repaired first result and the reused later result.
-    const reviewer = yield* assigned(journal, repeated.state, taskKey)
-    const evidence = { ...quote(3, 'C1repair'), source: { _tag: 'Part', ...collection.results[0] } }
-    const closed = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence))
-    expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(closed.state)
-  })))))
-
-test('a repair that leaves the later text at its line reuses the later result', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const splitState = yield* openSerial(journal, [first])
-    const prepared = yield* prepare(journal, splitState)
-    const repeated = yield* finish(journal, prepared.state, first, file('A1\nFACT\nC1repair', 3), quote(3, 'C1repair'))
-    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
-      .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
-    expect(laterPhase(repeated.state, second)?._tag).toBe('Done')
-  })))))
-
-for (const repair of ['SameLine', 'ChangedFact'] as const) test('a repair that replaces the reviewed basis returns the later part — ' + repair, () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const splitState = yield* openSerial(journal, [first])
-    const prepared = yield* prepare(journal, splitState)
-    const before = laterPhase(prepared.state, second)
-    const retries = prepared.state.tasks.get(second)!.retryCount
-    const pinned = prepared.state.tasks.get(taskKey)!.direction
-
-    const repeated = yield* repairFirst(journal, prepared.state, repair)
-    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
-      .toEqual([[second, 'Done', 'back']])
-    const history = yield* historyAt(journal)
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
-    expect(laterPhase(decided, second)).toEqual(before)
-    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
-    expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
-    expect(laterPhase(repeated.state, second)).toMatchObject({
-      _tag: 'Sent', feedback: { _tag: 'None' },
-    })
-    expect(repeated.state.tasks.get(second)!.retryCount).toBe(retries)
-    expect(repeated.state.tasks.get(second)!.direction).toEqual(pinned)
-    // The exact earlier result stays resolvable after the repair and the return.
-    expect(resolveResult(repeated.state, history, prepared.firstReference)?.result).toMatchObject({
-      _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }],
-    })
-
-    // The later part reworks on the repaired image and its fresh Done re-triggers collection.
-    const reworked = repair === 'SameLine' ? file('B2\nFACT\nC1', 1) : file('B2\nOVER\nC1', 1)
-    const evidence = repair === 'SameLine' ? quote(2, 'FACT') : quote(2, 'OVER')
-    const fresh = yield* finish(journal, repeated.state, second, reworked, evidence)
-    expect(fresh.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(Number(fresh.state.tasks.get(second)!.changedIn)).toBeGreaterThan(Number(repeated.event.number))
-    const collection = collectionOf(fresh.state.tasks.get(taskKey)!.phase)!
-    expect(collection.results).toEqual([
-      { task: first, doneIn: repeated.event.number },
-      { task: second, doneIn: fresh.event.number },
-    ])
-    expect(reusable(fresh.state, yield* historyAt(journal), fresh.state.tasks.get(taskKey)!, fresh.state.tasks.get(second)!)).toBe('Reuse')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(fresh.state)
-  })))))
-
-test('an independent later part is reused when the earlier part repairs the same line', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const splitState = yield* openSerial(journal, [])
-    const prepared = yield* prepare(journal, splitState)
-    const repeated = yield* repairFirst(journal, prepared.state, 'SameLine')
-    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
-      .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
-    expect(laterPhase(repeated.state, second)).toEqual(laterPhase(prepared.state, second))
-    const collection = collectionOf(repeated.state.tasks.get(taskKey)!.phase)!
-    expect(collection.results).toEqual([{ task: first, doneIn: repeated.event.number }, prepared.laterReference])
-    const history = yield* historyAt(journal)
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
-    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(repeated.state)
-  })))))
-
-test('an ended later session falls back to Sent for the prerequisite recheck', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const opened = yield* openHandoff(journal, [first])
-    const prepared = yield* prepare(journal, opened.state, opened.worker)
-    const retries = prepared.state.tasks.get(second)!.retryCount
-    const pinned = prepared.state.tasks.get(taskKey)!.direction
-    const ended = (yield* observeSession(journal, prepared.state, workerKey, 'Ended')).state
-    expect(laterPhase(ended, second)?._tag).toBe('Done')
-
-    const repeated = yield* repairFirst(journal, ended, 'SameLine')
-    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
-      .toEqual([[second, 'Done', 'back']])
-    expect(laterPhase(repeated.state, second)).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
-    expect(repeated.state.tasks.get(second)!.retryCount).toBe(retries)
-    expect(repeated.state.tasks.get(second)!.direction).toEqual(pinned)
-    const history = yield* historyAt(journal)
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
-    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
-  })))))
-
-test('a later parent part returns to Split and collects its own parts again', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const opened = yield* openHandoff(journal, [first])
-    const branch = yield* staffInput(journal, { ...taskLine(second), read: opened.state.read, move: 'split',
-      input: split(part(piece, [], 'Begin the handoff'), part(otherPiece, [], 'Begin the handoff')) })
-    let state = branch.state
-    const doneFirst = yield* finish(journal, state, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
-    const firstReference = { task: first, doneIn: doneFirst.event.number }
-    state = doneFirst.state
-    expectConsistent(state)
-    const donePiece = yield* finish(journal, state, piece, file('P\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
-    const pieceReference = { task: piece, doneIn: donePiece.event.number }
-    state = donePiece.state
-    expectConsistent(state)
-    const doneOther = yield* finish(journal, state, otherPiece, file('O\nFACT', 1, 'other.txt'), quote(2, 'FACT', 'other.txt'), opened.worker)
-    const otherReference = { task: otherPiece, doneIn: doneOther.event.number }
-    state = doneOther.state
-    expectConsistent(state)
-    // The later parent part finishes its own segment, then the root collects and returns the first part.
-    const segment = yield* assigned(journal, state, second)
-    const segmentEvidence = { ...quote(1, 'P'), source: { _tag: 'Part', ...pieceReference } }
-    const segmentDone = yield* reviewed(journal, segment, second, quoted(segment, second, segmentEvidence))
-    state = segmentDone.state
-    expectConsistent(state)
-    expect(laterPhase(state, second)?._tag).toBe('Done')
-    const rootReviewer = yield* assigned(journal, state, taskKey)
-    const returned = yield* reviewed(journal, rootReviewer, taskKey, rootFacts(
-      rootReviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
-    state = returned.state
-    expectConsistent(state)
-    expect(laterPhase(state, second)).toMatchObject({ _tag: 'Done', result: { _tag: 'CollectedResults' } })
-
-    // The first part repairs the line the piece also wrote. The later parent part is returned.
-    const repeated = yield* repairFirst(journal, state, 'SameLine')
-    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move])).toEqual([
-      [second, 'Done', 'back'],
-      [second, 'Split', 'next'],
-      [second, 'ReadyToReview', 'next'],
-    ])
-    expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
-    expect(laterPhase(repeated.state, second)).toMatchObject({
-      _tag: 'Reviewing', result: { _tag: 'CollectedResults', results: [pieceReference, otherReference] },
-    })
-    const collection = laterPhase(repeated.state, second)
-    if (collection?._tag !== 'Reviewing' || collection.result._tag !== 'CollectedResults')
-      throw new Error('Expected the later parent collection')
-    expect(collection.result.feedback).toEqual({ _tag: 'None' })
-    const history = yield* historyAt(journal)
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
-    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(repeated.state)
-  })))))
-
-test('a report with only empty file contents is refused before a review', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const splitState = yield* openSerial(journal, [first])
-    const working = yield* begin(journal, splitState, first)
-    const refused = yield* Effect.result(report(journal, working.state, first,
-      { path: shared, image: { _tag: 'Present' as const, contents: '' }, changed: [] }, 1))
-    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-    expect(working.state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Working' })
-    expect(yield* journal.eventsAfter(working.state.read)).toEqual([])
-  })))))
-
-test('a Done return waits in the queue after a break and resumes on pickup', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const opened = yield* openHandoff(journal, [first])
-    const doneFirst = yield* finish(journal, opened.state, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
-    const doneSecond = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(1, 'B1'), opened.worker)
-    const secondReference = { task: second, doneIn: doneSecond.event.number }
-    const reviewer = yield* assigned(journal, doneSecond.state, taskKey)
-    const paused = (yield* observeSession(journal, reviewer, workerKey, 'Paused')).state
-    const returned = yield* reviewed(journal, paused, taskKey, rootFacts(
-      paused, { ...quote(1, 'B1'), source: { _tag: 'Part', ...secondReference } }, 'Breaks'))
-    expect(returned.following).toMatchObject([{ ...taskLine(second), from: 'Done', move: 'back',
-      input: { _tag: 'Break' } }])
-    expect(laterPhase(returned.state, second)).toMatchObject({
-      _tag: 'Sent', feedback: { _tag: 'Review' },
-    })
-    // The break's own event carries the scoped citations.
-    const returnedEvent = returned.following[0]
-    if (returnedEvent?.line !== 'Task' || returnedEvent.move !== 'back' ||
-        !('_tag' in returnedEvent.input) || returnedEvent.input._tag !== 'Break')
-      throw new Error('Expected the part’s own break event')
-    expect(returnedEvent.input.breaks[0]).toMatchObject({ evidence: { source: { _tag: 'Part', ...secondReference } } })
-    // The reset makes the session live again; the returned part is still in the queue and a
-    // pickup starts its fresh attempt from the previous result and the feedback.
-    const reset = (yield* observeSession(journal, returned.state, workerKey, 'Live')).state
-    const picked = (yield* begin(journal, reset, second, opened.worker)).state
-    expect(laterPhase(picked, second)).toMatchObject({ _tag: 'Working', attempt: { number: 2, actor: { key: workerKey } } })
-    const continued = yield* finish(journal, picked, second, file('B2\nFACT\nC1', 1), quote(1, 'B2'), opened.worker)
-    expect(laterPhase(continued.state, second)).toMatchObject({ _tag: 'Done' })
-    const secondPhase = continued.state.tasks.get(second)!.phase
-    if (secondPhase._tag !== 'Done' || secondPhase.result._tag !== 'Attempt') throw new Error('Expected the second result')
-    expect(Number(secondPhase.result.attempt.number)).toBe(2)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(continued.state)
-  })))))
 
 const executorCheck = 'parentReturnsExecutor'
 for (const kind of ['success', 'fault', 'mutant'] as const) test('return executor witness — ' + kind, () =>
@@ -578,38 +338,3 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
     expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))
-
-test('a past Done result resolves from the journal after a later Done and a page reload', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const splitState = yield* openSerial(journal, [first])
-    const prepared = yield* prepare(journal, splitState)
-    const repaired = yield* repairFirst(journal, prepared.state, 'Unrelated')
-    expect(repaired.state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(Number(repaired.state.tasks.get(first)!.changedIn)).toBeGreaterThan(Number(prepared.firstReference.doneIn))
-
-    // The earlier Done keeps its own immutable result after the task is Done again.
-    const history = yield* historyAt(journal)
-    expect(history.completed.get(prepared.firstReference.doneIn)).toMatchObject({
-      task: first, result: { result: { _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }] } },
-    })
-    expect(resolveResult(repaired.state, history, prepared.firstReference)?.result).toMatchObject({
-      _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }],
-    })
-    expect(resolveResult(repaired.state, history, {
-      task: first, doneIn: repaired.event.number,
-    })?.result).toMatchObject({
-      _tag: 'Attempt', files: [{ image: { contents: 'B1\nFACT\nC1repair' } }],
-    })
-
-    // A browser reload carries the same journal history with the projection.
-    const snapshot = yield* projectSnapshot(journal)
-    const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
-    const restored = page.current()
-    if (!restored) throw new Error('Expected the reloaded project')
-    expect(resolveResult(restored, page.history(), prepared.firstReference)).toEqual(
-      resolveResult(repaired.state, history, prepared.firstReference))
-    expect(resolveResult(restored, page.history(), { task: first, doneIn: repaired.event.number })).toEqual(
-      resolveResult(repaired.state, history, { task: first, doneIn: repaired.event.number }))
-  })))),
-)

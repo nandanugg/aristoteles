@@ -108,7 +108,6 @@ export const proposalReviewDirection = {
         'The Direction says the report helps the owner decide whether to upgrade. A Standard checks that the feature and migration parts agree. A Rule asks whether each migration entry names its rollback step.',
         'The draft puts agreement between the feature and migration parts in a Rule assigned to the author of one part.'),
     ],
-    Responsibility: responsibilityRules,
     Role: responsibilityRules,
     Contract: [
       prompt('C1 Promises only', reviewQuestion('C1'),
@@ -127,7 +126,6 @@ export const proposalReviewDirection = {
         'One promise covers the schema and another covers the load function the report part calls.',
         'The promises cover the schema but omit the load function that the report part also needs.'),
     ],
-    Removed: [],
     Staffing: [
       prompt('S1 Judgment fit', reviewQuestion('S1'),
         'staffing',
@@ -157,10 +155,28 @@ export const changeSizeReviewRule = prompt('F1 Change size', reviewQuestion('F1'
   'The fix adds one rule scoped to the builder role and changes no brief, summary, stage, role, staff or artifact.',
   'The fix removes a stage while judging itself Minor.')
 
-export const proposalReviewRules = (kind: ProposalValue['_tag']): readonly typeof Rule.Type[] => {
-  // A Settings change is the owner's own act, so it has no review rules.
-  if (kind === 'Settings') return []
-  return [...proposalReviewDirection.rules[kind], changeSizeReviewRule]
+export const proposalReviewRules = (value: ProposalValue): readonly typeof Rule.Type[] => {
+  switch (value._tag) {
+    case 'Settings':
+      // A Settings change is the owner's own act, so it has no review rules.
+      return []
+    case 'Direction':
+      return [...proposalReviewDirection.rules.Direction, changeSizeReviewRule]
+    case 'Staffing':
+      return [...proposalReviewDirection.rules.Staffing, changeSizeReviewRule]
+    case 'Contract':
+      return [...proposalReviewDirection.rules.Contract, changeSizeReviewRule]
+    case 'Role':
+      switch (value.change._tag) {
+        case 'Added':
+        case 'Edited':
+          return [...proposalReviewDirection.rules.Role, changeSizeReviewRule]
+        case 'Removed':
+          return [changeSizeReviewRule]
+        default: { const never: never = value.change; return never }
+      }
+    default: { const never: never = value; return never }
+  }
 }
 
 const sameStaff = (before: StaffingPlan, after: StaffingPlan): string | undefined => {
@@ -213,16 +229,30 @@ export const proposalChangeMajor = (
   proposal: Pick<Proposal, 'subject' | 'basis'>,
 ): Of<typeof Rationale> | undefined => {
   const value = proposal.subject.value
-  const reason = (() => {
-    if (value._tag === 'Role') return 'A role is added.'
-    if (value._tag === 'Removed') return 'A role is removed.'
-    if (value._tag === 'Settings' || value._tag === 'Responsibility' || value._tag === 'Contract')
-      return undefined
-    const basis = proposal.basis._tag === 'Version' ? guidance.get(guidanceKey(proposal.basis.version)) : undefined
-    if (value._tag === 'Direction') return directionMajor(basis ?? latestGuidance(guidance, 'Direction', value.name)?.value, value)
-    const before = basis?._tag === 'Staffing' ? basis : projectStaffing(project, guidance)
-    // With no accepted basis and no plan in force, adding the first staff is still Major.
-    return sameStaff(before ?? { staff: new Map(), subscriptions: new Map() }, value)
+  const reason = ((): string | undefined => {
+    switch (value._tag) {
+      case 'Role':
+        switch (value.change._tag) {
+          case 'Added': return 'A role is added.'
+          case 'Removed': return 'A role is removed.'
+          case 'Edited': return undefined
+          default: { const never: never = value.change; return never }
+        }
+      case 'Settings':
+      case 'Contract':
+        return undefined
+      case 'Direction': {
+        const basis = proposal.basis._tag === 'Version' ? guidance.get(guidanceKey(proposal.basis.version)) : undefined
+        return directionMajor(basis ?? latestGuidance(guidance, 'Direction', value.name)?.value, value)
+      }
+      case 'Staffing': {
+        const basis = proposal.basis._tag === 'Version' ? guidance.get(guidanceKey(proposal.basis.version)) : undefined
+        const before = basis?._tag === 'Staffing' ? basis : projectStaffing(project, guidance)
+        // With no accepted basis and no plan in force, adding the first staff is still Major.
+        return sameStaff(before ?? { staff: new Map(), subscriptions: new Map() }, value)
+      }
+      default: { const never: never = value; return never }
+    }
   })()
   return reason === undefined ? undefined : Rationale.make(reason)
 }

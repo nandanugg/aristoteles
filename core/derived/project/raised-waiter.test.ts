@@ -111,7 +111,7 @@ const reviewFixProposal = (
     throw new Error('Expected an assigned Fix review')
   return (yield* cliProposal(journal, assigned.state, {
     ...fixProposalLine, move: 'review',
-    input: { facts: evidence(verdict, 'Direction'), risk },
+    input: { findings: evidence(verdict, 'Direction'), risk },
   }, { _tag: 'Review', session: live, ...fixProposalLine, queuedIn: phase.assignment.queuedIn })).state
 })
 
@@ -298,7 +298,7 @@ const acceptContract = (
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const finishContractPart = (journal: Journal, project: Project, file: string) =>
@@ -318,7 +318,7 @@ const finishContractPart = (journal: Journal, project: Project, file: string) =>
     const reviewer = yield* startChild(journal, ready, contractPartKey, session, 'Review')
     const line = { line: 'Task', key: contractPartKey } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed(reviewAs(reviewer.state, line)),
     }))).state
@@ -351,10 +351,10 @@ const assessedContractLeaf = (journal: Journal) => Effect.gen(function* () {
     observed: { _tag: 'Quote' as const, file: 'contract-waiter.txt', lines: { first: 1, last: 1 }, text: '7' },
   } as const
   const raised = (yield* submit(journal, {
-    ...line, read: assigned.state.read, move: 'review', input: { facts: {
+    ...line, read: assigned.state.read, move: 'review', input: { findings: {
       outcomes: taskPromptCriteria(assigned.state, assigned.state.tasks.get(contractPartKey)!).map((criterion, index) =>
         ({ _tag: index === 0 ? 'Breaks' as const : 'Holds' as const, criterion, evidence: quote })),
-      findings: [],
+      notes: [],
     } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
   expect(task(raised, contractPartKey).phase).toMatchObject({

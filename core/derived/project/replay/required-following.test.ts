@@ -86,7 +86,7 @@ const facts = (project: Project, key: typeof TaskKey.Type, file: string) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     criterion._tag === 'Rule' ? { _tag: 'Holds', criterion, evidence: quote(file) }
       : { _tag: 'Holds', criterion, evidence: quote(file) }),
-  findings: [],
+  notes: [],
 })
 const finish = (journal: Journal, state: Project, key: typeof TaskKey.Type, file: string, attempt = 1) => Effect.gen(function* () {
   const started = yield* staffInput(journal, { ...line(key), read: state.read, move: 'next', input: {} })
@@ -98,7 +98,7 @@ const finish = (journal: Journal, state: Project, key: typeof TaskKey.Type, file
   const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
   const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
   const committed = yield* submit(journal, { ...line(key), read: reviewer.state.read, move: 'review', input: {
-    facts: facts(reviewer.state, key, file),
+    findings: facts(reviewer.state, key, file),
   } }).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed(reviewAs(reviewer.state, line(key))),
   }))

@@ -758,8 +758,8 @@ export const applyTaskMove = (
       }
       const { assignment } = before
       const submittedReason = 'reason' in event.input ? event.input.reason : undefined
-      if (!('facts' in event.input)) return wrongMove()
-      const { queuedIn, facts } = event.input
+      if (!('findings' in event.input)) return wrongMove()
+      const { queuedIn, findings } = event.input
       const finishReview = (phase: Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' | 'Split' | 'Sent' }>) => {
         if (phase._tag === 'Done' && phase.result._tag === 'Attempt' &&
             runningOperation(phase.result.attempt) !== undefined) return settleRunning()
@@ -793,7 +793,7 @@ export const applyTaskMove = (
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
       // The review reads the limit the work pinned when its attempt began.
-      return Result.flatMap(reviewTask(project, task, before, facts, history), finishReview)
+      return Result.flatMap(reviewTask(project, task, before, findings, history), finishReview)
     }
   }
 }

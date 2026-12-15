@@ -191,7 +191,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () =>
           const risk = intendedRisk === 'Minor' ? minorRisk : majorRisk('The change is Major.')
           const beforeReview = assigned.state.read
           const outcome = yield* Effect.result(cliProposal(journal, assigned.state, {
-            ...proposalLine, move: 'review', input: { facts: evidence('Holds', 'Direction'), risk },
+            ...proposalLine, move: 'review', input: { findings: evidence('Holds', 'Direction'), risk },
           }, authority))
 
           if (kind === 'mutant' && expected.sentBack && expected.proposal.tag === 'Accepted' && !expected.ownerAccepted) {

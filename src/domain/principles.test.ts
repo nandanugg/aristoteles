@@ -30,11 +30,11 @@ test('the engine and browser use only the names ruled in docs/names.md', () => {
   const graphs = programs(root)
   // B32 rules `next` as a Field on the derived host review queue (core/state/host-review.ts).
   // That Field is ruled in the table but lives outside the scanned trees; `next` is already
-  // present as the ruled move. B34 rules the page's owner-wait badges, two of which only the
-  // page declares.
+  // present as the ruled move. B34 rules the page's owner-wait badge `Relay`, which only the
+  // page declares (`Activation` is also an ActMove arm in both graphs).
   expect(ruled.Field.has('next')).toBe(true)
   const derivedQueueFields = new Set(['Field next'])
-  const pageBadges = new Set(['Tag Relay', 'Tag Activation'])
+  const pageBadges = new Set(['Tag Relay'])
   for (const graph of [graphs.engine, graphs.browser]) {
     const actual = projectVocabulary(graph, root)
     expect(unruledNames(actual, ruled)).toEqual([])

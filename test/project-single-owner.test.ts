@@ -95,7 +95,7 @@ test('a proposal coordination move belongs to the owner', () => withJournal((pat
       if (!proposal) throw new Error('Missing the direction proposal')
       const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
       const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-        input: { facts: evidence('Holds', 'Direction'), risk: majorRisk() } },
+        input: { findings: evidence('Holds', 'Direction'), risk: majorRisk() } },
       { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })
       project = reviewed.state
       expect(project.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
@@ -161,14 +161,14 @@ test('a task coordination move belongs to the owner', () => withJournal((path) =
     project = (yield* startChild(journal, project, key, session, 'Review')).state
     // A review finding raises the task with its retained result, so take-as-is is due.
     const stage = project.tasks.get(key)!
-    const reviewFacts = {
+    const reviewFindings = {
       outcomes: taskPromptCriteria(project, stage).map((criterion) => ({
         _tag: 'Breaks' as const, criterion, evidence: artifactQuote,
       })),
-      findings: [{ text: Rationale.make('The result misses the rule.'), evidence: artifactQuote }],
+      notes: [{ text: Rationale.make('The result misses the rule.'), evidence: artifactQuote }],
     }
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'review',
-      input: { facts: reviewFacts } }).pipe(as(reviewAs(project, { line: 'Task', key })))).state
+      input: { findings: reviewFindings } }).pipe(as(reviewAs(project, { line: 'Task', key })))).state
     expect(project.tasks.get(key)?.phase._tag).toBe('Raised')
     for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Task', key, move: 'takeAsIs',

@@ -95,3 +95,8 @@ refusedCommit	crash,partial execution	60	300
 pendingSettle	crash,partial execution	60	300
 subagentRoles	config changes,human intervention	60	300
 sessionCheck	human intervention,duplicate	120	600
+commandBasisStale	concurrency,config changes,timing	60	300
+concurrentPartStart	concurrency,out of order,duplicate	60	300
+contractPartitionStale	concurrency,out of order,config changes	60	300
+dropPickupRace	concurrency,out of order	60	300
+parentReviewDropRace	concurrency,out of order,crash	120	600

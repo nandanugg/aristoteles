@@ -54,8 +54,10 @@ export const onboardingAcceptMoves = (project: Project): readonly MoveInput[] =>
       line: 'Proposal' as const, key: proposal.key, from: 'WaitingForOwner' as const, move: 'accept' as const, input: {},
     }))
 
-// The exact ordinary move a stored act applies, or the Settings draft open and its accept.
-export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveInput => {
+// The exact ordinary move a stored act applies.
+export const ordinaryMove = (
+  project: Project, move: Exclude<Of<typeof ActMove>, { _tag: 'Settings' | 'Start' | 'Activation' }>,
+): MoveInput => {
   switch (move._tag) {
     case 'Answer':
       return { line: 'Question', owner: move.owner, key: move.key, from: 'Open', move: 'answer', input: { answer: move.answer } }
@@ -82,32 +84,47 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
     }
     case 'Accept':
       return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
-    case 'Settings':
-      return settingsOpenMove(project, move)
     case 'AddBudget': {
       const phase = project.tasks.get(move.task)?.phase
       return { line: 'Task', key: move.task, from: phase?._tag === 'Working' ? 'Working'
         : phase?._tag === 'Split' ? 'Split' : phase?._tag === 'Raised' ? 'Raised' : 'Sent',
         move: 'addBudget', input: { value: move.value } } as MoveInput
     }
-    case 'Start':
-      return { line: 'Project', from: 'Onboarding', move: 'next', input: { files: [] } }
     case 'Split':
       return { line: 'Task', key: move.task, from: splitFrom(project.tasks.get(move.task)?.phase._tag), move: 'split', input: move.partition }
+    case 'Usage': {
+      const session = project.sessions.get(move.session)
+      const usage = { _tag: 'Reported' as const, tokens: move.tokens }
+      if (session?._tag === 'Paused')
+        return { line: 'Session', key: move.session, from: 'Paused', move: 'report', input: { usage } }
+      if (session?._tag === 'Ended')
+        return { line: 'Session', key: move.session, from: 'Ended', move: 'report', input: { usage } }
+      throw new Error('Missing Paused or Ended session for relayed Usage')
+    }
+    default: {
+      const _: never = move
+      return _
+    }
   }
 }
 
 // Every ordinary move an act applies. A Settings act opens its Settings draft and accepts
 // it in the same batch; the acceptance is the existing draft-accept path. A Start act accepts
-// every waiting onboarding draft and moves Onboarding.next in the same batch.
+// every waiting onboarding draft and moves Onboarding.next in the same batch. An Activation act
+// records the audited relay with no following move; the CLI runs activation recovery after commit.
 export const relayedMoves = (project: Project, move: Of<typeof ActMove>): readonly MoveInput[] => {
-  if (move._tag === 'Settings') {
-    const open = settingsOpenMove(project, move)
-    return [open, settingsAcceptMove(settingsProposalKey(project))]
+  switch (move._tag) {
+    case 'Settings': {
+      const open = settingsOpenMove(project, move)
+      return [open, settingsAcceptMove(settingsProposalKey(project))]
+    }
+    case 'Start':
+      return [...onboardingAcceptMoves(project), { line: 'Project', from: 'Onboarding', move: 'next', input: { files: [] } }]
+    case 'Activation':
+      return []
+    default:
+      return [ordinaryMove(project, move)]
   }
-  if (move._tag === 'Start')
-    return [...onboardingAcceptMoves(project), ordinaryMove(project, move)]
-  return [ordinaryMove(project, move)]
 }
 
 // A split parent collects the exact Done results of its current direct parts as soon as the last

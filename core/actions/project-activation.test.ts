@@ -56,9 +56,11 @@ test('accept and activate accepts every waiting onboarding draft and activates i
     const journal = yield* open(path)
     const { state } = yield* create(journal)
     const role = Schema.decodeUnknownSync(ProposalValue)({
-      _tag: 'Role', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
-      summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
-      introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+      _tag: 'Role', change: {
+        _tag: 'Added', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
+        summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
+        introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+      },
     })
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
@@ -227,7 +229,7 @@ test('activation opens a real marked tmux host and retires credential delivery o
       const out: string[] = []
       const err: string[] = []
       const status = await runProjectCli(['session', action, key, '--noguide'], {
-        cwd: f.directory, isTTY: false, out: (text) => { out.push(text) }, err: (text) => { err.push(text) },
+        cwd: f.directory, out: (text) => { out.push(text) }, err: (text) => { err.push(text) },
         env: {
           [PROJECT_ENV]: f.journal.directory.href, [NONCE_ENV]: nonce,
           TMUX_PANE: from, TMUX: pane.socket + ',0,0',

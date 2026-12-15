@@ -269,17 +269,24 @@ export const subscriptionOfSession = (
 }
 
 // The responsibility a role currently carries, from the latest Role item in the shared
-// guidance snapshot. A responsibility edit is a new Role item version.
+// guidance snapshot. A role edit is a new Role item version; a removal carries no responsibility.
 export const responsibilityOf = (
   project: Project, key: Of<typeof RoleKey>, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Readonly<{ number: Of<typeof VersionNumber>; value: Responsibility }> | undefined => {
   if (!roleOf(project.roles, key)) return undefined
   const latest = latestGuidance(snapshotFor(project, guidance), 'Role', Name.make(String(key)))
   if (latest?.value._tag !== 'Role') return undefined
-  const value = latest.value
-  return { number: latest.number, value: {
-    summary: value.summary, introduction: value.introduction, duties: value.duties,
-  } }
+  const { change } = latest.value
+  switch (change._tag) {
+    case 'Added':
+    case 'Edited':
+      return { number: latest.number, value: {
+        summary: change.summary, introduction: change.introduction, duties: change.duties,
+      } }
+    case 'Removed':
+      return undefined
+    default: { const never: never = change; return never }
+  }
 }
 
 export const liveSession = (project: Project, key: Of<typeof StaffSessionKey>): LiveSession | undefined => {

@@ -24,7 +24,7 @@ const run = (dir: string, args: readonly string[], env: Readonly<Record<string, 
   const out: string[] = []
   const err: string[] = []
   return Effect.promise(() => runProjectCli(args, {
-    cwd: dir, env, isTTY: false,
+    cwd: dir, env,
     out: (line) => out.push(line), err: (line) => err.push(line),
   })).pipe(Effect.map((status) => ({ status, out: out.join('\n'), err: err.join('\n') })))
 }

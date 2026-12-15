@@ -188,17 +188,22 @@ export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
 // exact attempt or review assignment without probing a field. `found` arrives with the
 // staff's `stopped`; a session that ends first leaves the drop unsettled (B13). A Budget
 // stop keeps the attempt's carried result and feedback so the raised task can offer them.
-export const Requested = Schema.TaggedStruct('Requested', {
-  why: Rationale,
-  reason: Schema.Union([
-    Schema.TaggedStruct('Drop', {}),
-    Schema.TaggedStruct('Budget', { previous: PreviousResult, feedback: ReviewFeedback }),
-  ]),
-  work: Schema.Union([
-    Schema.TaggedStruct('Attempt', { attempt: AttemptNumber, session: StaffSessionKey, operations: Operations }),
-    Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] }),
-  ]),
+const requestedAttempt = Schema.TaggedStruct('Attempt', {
+  attempt: AttemptNumber, session: StaffSessionKey, operations: Operations,
 })
+const requestedReview = Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] })
+export const Requested = Schema.Union([
+  Schema.TaggedStruct('Requested', {
+    why: Rationale,
+    reason: Schema.TaggedStruct('Drop', {}),
+    work: Schema.Union([requestedAttempt, requestedReview]),
+  }),
+  Schema.TaggedStruct('Requested', {
+    why: Rationale,
+    reason: Schema.TaggedStruct('Budget', { previous: PreviousResult, feedback: ReviewFeedback }),
+    work: requestedAttempt,
+  }),
+])
 export type Requested = Of<typeof Requested>
 
 // The session that serves a requested stop: the attempt's own session or the review's.

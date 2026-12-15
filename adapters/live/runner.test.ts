@@ -235,7 +235,7 @@ test('session start in a T3 thread binds the host as that Thread', async () => {
   const out: string[] = []
   const err: string[] = []
   const status = await runProjectCli(['session', 'start', '--project=test', '--noguide'], {
-    cwd: project, env, isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line)
+    cwd: project, env, out: (line) => out.push(line), err: (line) => err.push(line)
   })
   expect(err).toEqual([])
   expect(status).toBe(0)
@@ -350,7 +350,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
   const err: string[] = []
   const status = await runProjectCli(['status', '--noguide'], {
     cwd: project, env: { T3CODE_HOME: home, T3CODE_THREAD_ID: 'worker-thread' },
-    isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line),
+    out: (line) => out.push(line), err: (line) => err.push(line),
   })
   expect(status).toBe(1)
   expect(err.join('\n')).toContain('RetiredSession')

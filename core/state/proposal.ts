@@ -21,12 +21,26 @@ const stale = () => Result.fail(refuse('Stale', Rationale.make('The proposal or 
 const itemForValue = (value: ProposalValue): { readonly kind: Version['kind']; readonly name: Of<typeof Name> } | undefined => {
   switch (value._tag) {
     case 'Direction': return { kind: 'Direction', name: value.name }
-    // One item per role: a responsibility edit or removal is the role item's next version.
-    case 'Responsibility': return { kind: 'Role', name: Name.make(String(value.role)) }
-    case 'Removed': return { kind: 'Role', name: Name.make(String(value.role)) }
+    // One item per role: a role edit or removal is the role item's next version; an added role is named by its proposal key.
+    case 'Role': {
+      const { change } = value
+      switch (change._tag) {
+        case 'Added': return undefined
+        case 'Edited':
+        case 'Removed': return { kind: 'Role', name: Name.make(String(change.role)) }
+        default: {
+          const _never: never = change
+          return _never
+        }
+      }
+    }
     case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
     case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
-    default: return undefined
+    case 'Contract': return undefined
+    default: {
+      const _never: never = value
+      return _never
+    }
   }
 }
 
@@ -70,7 +84,7 @@ const currentBasis = (
 // A Role proposal names its own role key. Refuse a collision at open/submit, not only at
 // the owner's final acceptance, so a reviewed proposal cannot wait on an impossible key.
 const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: ProposalValue) => {
-  if (value._tag !== 'Role') return undefined
+  if (value._tag !== 'Role' || value.change._tag !== 'Added') return undefined
   const roleKey = roleKeyFor(key)
   const active = project.roles.work.has(roleKey) || roleKey === project.roles.host.key ||
     roleKey === project.roles.pipeline.key
@@ -96,25 +110,42 @@ function validateValue(
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   value: ProposalValue, move: 'open' | 'submit' | 'accept',
 ): Result.Result<ProposalValue, Refusal> {
-  if (value._tag === 'Settings') return Result.succeed(value)
-  if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move, guidance), (plan) => ({ ...plan, _tag: 'Staffing' }))
-  if (value._tag === 'Responsibility') {
-    const role = roleOf(project.roles, value.role)
-    return role && !project.roles.removed.has(value.role) ? Result.succeed(value) : wrongMove()
+  switch (value._tag) {
+    case 'Settings': return Result.succeed(value)
+    case 'Staffing': return Result.map(validateStaffing(project, value, move, guidance), (plan) => ({ ...plan, _tag: 'Staffing' }))
+    case 'Contract': return Result.succeed(value)
+    case 'Role': {
+      const { change } = value
+      switch (change._tag) {
+        case 'Added': return Result.succeed(value)
+        case 'Edited': {
+          const role = roleOf(project.roles, change.role)
+          return role && !project.roles.removed.has(change.role) ? Result.succeed(value) : wrongMove()
+        }
+        case 'Removed': {
+          if (change.role === project.roles.host.key || change.role === project.roles.pipeline.key)
+            return Result.fail(refuse('InvalidInput', Rationale.make('Host and Pipeline cannot be removed.')))
+          if (!project.roles.work.has(change.role))
+            return Result.fail(refuse('InvalidInput', Rationale.make('Name an active work role to remove.')))
+          return Result.succeed(value)
+        }
+        default: {
+          const _never: never = change
+          return _never
+        }
+      }
+    }
+    case 'Direction': {
+      const unknown = value.stages.map(({ role }) => role)
+        .find((key) => admittedRole(project, key) === undefined)
+      return unknown === undefined ? Result.succeed(value)
+        : Result.fail(refuse('InvalidInput', Rationale.make(`Name a role the project admits: ${unknown}.`)))
+    }
+    default: {
+      const _never: never = value
+      return _never
+    }
   }
-  if (value._tag === 'Contract') return Result.succeed(value)
-  if (value._tag === 'Role') return Result.succeed(value)
-  if (value._tag === 'Removed') {
-    if (value.role === project.roles.host.key || value.role === project.roles.pipeline.key)
-      return Result.fail(refuse('InvalidInput', Rationale.make('Host and Pipeline cannot be removed.')))
-    if (!project.roles.work.has(value.role))
-      return Result.fail(refuse('InvalidInput', Rationale.make('Name an active work role to remove.')))
-    return Result.succeed(value)
-  }
-  const unknown = value.stages.map(({ role }) => role)
-    .find((key) => admittedRole(project, key) === undefined)
-  return unknown === undefined ? Result.succeed(value)
-    : Result.fail(refuse('InvalidInput', Rationale.make(`Name a role the project admits: ${unknown}.`)))
 }
 
 // The current accepted contract pin a writer bases a contract draft on.
@@ -268,17 +299,37 @@ const validFix = (
   return validateValue(project, guidance, value, move)
 }
 
-// A proposed responsibility edit carries no role name; the Role item it versions does.
+// A proposed role edit carries no role name; the Role item it versions does.
 const roleValueOf = (project: Project, value: ProposalValue): ProposalValue => {
-  if (value._tag !== 'Responsibility') return value
-  const role = roleOf(project.roles, value.role)
-  return role ? { _tag: 'Role', name: role.name, icon: value.icon,
-    summary: value.summary, introduction: value.introduction, duties: value.duties } : value
+  if (value._tag !== 'Role') return value
+  const { change } = value
+  switch (change._tag) {
+    case 'Added':
+    case 'Removed': return value
+    case 'Edited': {
+      const role = roleOf(project.roles, change.role)
+      return role ? {
+        _tag: 'Role',
+        change: {
+          _tag: 'Added',
+          name: role.name,
+          icon: change.icon,
+          summary: change.summary,
+          introduction: change.introduction,
+          duties: change.duties,
+        },
+      } : value
+    }
+    default: {
+      const _never: never = change
+      return _never
+    }
+  }
 }
 
 
-// The guidance row a proposal's acceptance publishes: a Responsibility edit stores the whole
-// Role value; every other guidance item stores its own value.
+// The guidance row a proposal's acceptance publishes: a Role Edited proposal stores the whole
+// Role Added value; every other guidance item stores its own value.
 export const acceptedGuidanceValue = (project: Project, proposal: Proposal): ProposalValue | undefined => {
   if (proposal.phase._tag !== 'Accepted') return undefined
   const value = proposal.subject.value
@@ -311,8 +362,9 @@ const applyProposalMoveRaw = (
   if (event.from === null) {
     const readdRole = stage !== undefined && event.move === 'open' &&
       stage.phase._tag === 'Accepted' && stage.subject._tag === 'Onboarding' &&
-      stage.subject.value._tag === 'Role' &&
+      stage.subject.value._tag === 'Role' && stage.subject.value.change._tag === 'Added' &&
       event.input.subject._tag === 'Onboarding' && event.input.value._tag === 'Role' &&
+      event.input.value.change._tag === 'Added' &&
       project.roles.removed.has(roleKeyFor(key))
     if (stage && !readdRole) return stale()
     if (event.move === 'submit') {
@@ -354,7 +406,7 @@ const applyProposalMoveRaw = (
           phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
         }))
     }
-    if (!acting || (event.input.value._tag === 'Responsibility' && actor._tag !== 'Human')) return wrongActor()
+    if (!acting || (event.input.value._tag === 'Role' && event.input.value.change._tag === 'Edited' && actor._tag !== 'Human')) return wrongActor()
     if (event.input.subject._tag === 'Contract') {
       const { subject, value } = event.input
       if (value._tag !== 'Contract') return wrongMove()
@@ -530,9 +582,25 @@ const applyProposalMoveRaw = (
     }
     const value = event.input.value
     const subject = stage.subject
-    if (subject.value._tag !== value._tag ||
-        (subject.value._tag === 'Responsibility' &&
-          (value._tag !== 'Responsibility' || subject.value.role !== value.role))) return wrongMove()
+    if (subject.value._tag !== value._tag) return wrongMove()
+    if (subject.value._tag === 'Role' && value._tag === 'Role') {
+      const prior = subject.value.change
+      const next = value.change
+      if (prior._tag !== next._tag) return wrongMove()
+      switch (prior._tag) {
+        case 'Added': break
+        case 'Edited':
+          if (next._tag !== 'Edited' || prior.role !== next.role) return wrongMove()
+          break
+        case 'Removed':
+          if (next._tag !== 'Removed' || prior.role !== next.role) return wrongMove()
+          break
+        default: {
+          const _never: never = prior
+          return _never
+        }
+      }
+    }
     if (subject._tag === 'Fix') {
       if (!task) return wrongMove()
       const version = value._tag === 'Direction' ? directionBasis(project, task, history.guidance) : effectiveVersion(history.guidance, value)
@@ -589,25 +657,25 @@ const applyProposalMoveRaw = (
         return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor, queuedIn: phase.assignment.queuedIn } })
     }
-    const { queuedIn, facts, risk } = event.input
+    const { queuedIn, findings, risk } = event.input
     if (phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== session.key || phase.assignment.queuedIn !== queuedIn)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the proposal’s fresh child.')))
     const draft = proposalReviewText(stage.subject)
-    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag), facts.outcomes) !== 'Complete')
+    if (ruleCoverage(proposalReviewRules(stage.subject.value), findings.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
-    if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
+    if ([...findings.outcomes, ...findings.notes].some(({ evidence }) =>
         evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
-      return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and finding.')))
+      return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and note.')))
     if (stage.returnedAfterMajor._tag === 'Present' && risk._tag === 'Minor')
       return Result.fail(refuse('InvalidInput', Rationale.make(
         'Judge this change Major: the owner sent back a Major change, so its next review must be Major.')))
     const forced = proposalChangeMajor(project, history.guidance, stage)
     if (forced !== undefined && risk._tag === 'Minor')
       return Result.fail(refuse('InvalidInput', Rationale.make(`Judge this change Major: ${forced}`)))
-    if (reviewOutcome(facts) === 'Holds') {
+    if (reviewOutcome(findings) === 'Holds') {
       if (event.move !== 'next') return wrongMove()
       if (risk._tag === 'Major')
-        return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts, risk } })
+        return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', findings, risk } })
       if (stage.subject.value._tag === 'Contract') {
         if (stage.subject._tag !== 'Contract') return wrongMove()
         const parent = project.tasks.get(stage.subject.parent)
@@ -631,7 +699,7 @@ const applyProposalMoveRaw = (
     if (event.move !== 'sendBack') return wrongMove()
     const retries = stage.retryCount + 1
     if (!Schema.is(RetryCount)(retries)) return wrongMove()
-    return move({ _tag: 'Drafting', feedback: { _tag: 'Review', facts, risk } }, { retryCount: retries })
+    return move({ _tag: 'Drafting', feedback: { _tag: 'Review', findings, risk } }, { retryCount: retries })
   }
   if (actor._tag !== 'Human') return wrongActor()
   if (event.from !== 'WaitingForOwner') return wrongMove()

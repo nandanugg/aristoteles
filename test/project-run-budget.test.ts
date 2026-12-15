@@ -1,10 +1,10 @@
 // A run's own settings: a concurrency limit and a budget of tokens and wall minutes. The engine
 // refuses a pickup past either limit; the run's sender raises Budget and the owner extends the
-// limit with work add-budget or the page. The spend is each session's reported growth after
+// limit with a relayed AddBudget act. The spend is each session's reported growth after
 // the run opened, never a sum of attempts.
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
@@ -19,19 +19,50 @@ import {
   addBudgetInput, BudgetMinutes, Direction, ProjectName, ReadPosition, TaskKey, TokenCount, parentOf, runBudget, runConcurrency,
   takeAsIsEligibility, type Budget, type Of, type Project,
 } from '../core/schema/project.ts'
+import { currentHost, digest } from '../core/services/project.ts'
 import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'
 import { journalGuidance } from '../src/store/project.ts'
 import { foldWithHistory } from '../core/state/project.ts'
 import { openProjectJournal } from '../src/store/project.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
-const quote = (word: string) => "'" + word.replaceAll("'", "'\\''") + "'"
-const cli = (args: readonly string[], dir: string, path: string, tty = false) => {
-  const command = tty
-    ? ['script', '-qec', [process.execPath, bin, ...args].map(quote).join(' '), '/dev/null']
-    : [process.execPath, bin, ...args]
-  const result = Bun.spawnSync(command, {
+const cli = (args: readonly string[], dir: string, _path: string) => {
+  const result = Bun.spawnSync([process.execPath, bin, ...args], {
     cwd: dir, env: { ...process.env, WORK_DIR: dir }, timeout: 60_000,
+  })
+  return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
+}
+const mountHostToken = (dir: string, path: string) => {
+  const key = String(session.key).slice('session:'.length)
+  const token = 'run.' + key + '.' + '5'.repeat(64)
+  const area = join(path, 'project-runs')
+  mkdirSync(area, { recursive: true })
+  writeFileSync(join(area, key + '.json'), JSON.stringify({
+    _tag: 'Staff', session: { _tag: 'Session', key: session.key },
+    verifier: digest(token), proof: digest('test'),
+  }))
+  writeFileSync(currentHost(dir, ProjectName.make('test')), JSON.stringify({
+    key: session.key, address: session.address,
+  }))
+  return token
+}
+const relayAddBudget = (
+  dir: string, path: string, read: Of<typeof ReadPosition>, actKey: string,
+  value: { readonly tokens?: number; readonly minutes?: number },
+) => {
+  const token = mountHostToken(dir, path)
+  const actFile = join(dir, actKey.replace(':', '-') + '.yaml')
+  writeFileSync(actFile, Bun.YAML.stringify({
+    key: actKey,
+    words: 'The owner extends the run budget.',
+    move: { _tag: 'AddBudget', task: runKey, value: budget(value.tokens, value.minutes) },
+  }))
+  const paneId = session.address._tag === 'Pane' ? String(session.address.id) : '%2'
+  const env: Record<string, string | undefined> = { ...process.env, WORK_DIR: dir, TMUX_PANE: paneId }
+  delete env.T3CODE_THREAD_ID
+  delete env.ARISTOTELES_SESSION
+  const result = Bun.spawnSync([process.execPath, bin, 'act', 'relay', token, '--on=' + read, '--file=' + actFile], {
+    cwd: dir, env, timeout: 60_000,
   })
   return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
 }
@@ -134,7 +165,7 @@ const finishWorking = (journal: Parameters<typeof create>[0], project: Project, 
     const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
     const assigned = (yield* startChild(journal, ready, key, session, 'Review')).state
     return (yield* submit(journal, {
-      ...line(key), read: assigned.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line(key), read: assigned.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, line(key))) }))).state
   })
 
@@ -200,7 +231,7 @@ test('a run refuses a pickup past its concurrency', () =>
     if (Result.isFailure(refused)) expect(refused.failure.code).toBe('NoCapacity')
   })))))
 
-test('a run refuses a pickup past its tokens, then the owner extends it from the CLI', () =>
+test('a run refuses a pickup past its tokens, then the owner extends it via a relayed AddBudget act', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -209,11 +240,14 @@ test('a run refuses a pickup past its tokens, then the owner extends it from the
     expect(raised.tasks.get(runKey)?.phase._tag).toBe('Raised')
     const phase = raised.tasks.get(runKey)!.phase
     if (phase._tag === 'Raised') expect(takeAsIsEligibility(phase)).toBe('WrongMove')
-    const empty = cli(['add-budget', runKey, '--on=' + raised.read, '--tokens=0', '--minutes=0'], dir, path, true)
+    const removed = cli(['add-budget', runKey, '--on=' + raised.read, '--tokens=5'], dir, path)
+    expect(removed.code).toBe(1)
+    expect(removed.err).toContain('InvalidInput')
+    const empty = relayAddBudget(dir, path, raised.read, 'act:budget-empty', {})
     expect(empty.code).not.toBe(0)
-    const unlimited = cli(['add-budget', runKey, '--on=' + raised.read, '--minutes=5'], dir, path, true)
+    const unlimited = relayAddBudget(dir, path, raised.read, 'act:budget-minutes', { minutes: 5 })
     expect(unlimited.code).not.toBe(0)
-    const added = cli(['add-budget', runKey, '--on=' + raised.read, '--tokens=5'], dir, path, true)
+    const added = relayAddBudget(dir, path, raised.read, 'act:budget-tokens', { tokens: 5 })
     expect(added.code, added.err + added.out).toBe(0)
     let project = yield* readOpenProject(journal)
     expect(project.tasks.get(runKey)?.phase._tag).toBe('Split')
@@ -349,7 +383,7 @@ const backdateRunOpen = (path: string, key: Of<typeof TaskKey>, minutes: number)
 
 // H2: wall time crosses the minute limit while parts are Sent. The staff's start is refused,
 // but the run root is committed as Raised(Budget) in the same attempt, never stalling. The
-// owner's wait shows the due add-budget step and the addition resumes the split.
+// owner's wait tells the host to decide and a relayed AddBudget resumes the split.
 test('a spent run raises Budget when wall time crosses while parts are Sent', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -365,10 +399,11 @@ test('a spent run raises Budget when wall time crosses while parts are Sent', ()
     const root = project.tasks.get(runKey)
     expect(root?.phase._tag).toBe('Raised')
     if (root?.phase._tag === 'Raised') expect(root.phase.cause._tag).toBe('Budget')
-    const waited = cli(['wait', '--on=' + project.read], dir, path, true)
+    const waited = cli(['wait', '--on=' + project.read], dir, path)
     expect(waited.code, waited.err).toBe(0)
-    expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + project.read)
-    const added = cli(['add-budget', runKey, '--on=' + project.read, '--minutes=5'], dir, path, true)
+    expect(waited.out).toContain(`${runKey} spent its run budget. Tell the host what you decide: add budget, drop the task.`)
+    expect(waited.out).not.toContain('work add-budget')
+    const added = relayAddBudget(dir, path, project.read, 'act:budget-h2', { minutes: 5 })
     expect(added.code, added.err + added.out).toBe(0)
     const resumed = yield* readOpenProject(journal)
     expect(resumed.tasks.get(runKey)?.phase._tag).toBe('Split')
@@ -377,9 +412,9 @@ test('a spent run raises Budget when wall time crosses while parts are Sent', ()
   })))))
 
 // D2: a spent run's wall time crosses while parts are Sent and NO direct pickup is attempted
-// (even while idle, with zero subsequent events): owner `work wait` still shows the due
-// `work add-budget` step, and `work add-budget` raises and extends it so work resumes.
-test('a spent minutes run never stalls when idle: work wait shows add-budget without any refused pickup', () =>
+// (even while idle, with zero subsequent events): owner `work wait` still reports the spent
+// budget telling the host, and a relayed AddBudget extends it so work resumes.
+test('a spent minutes run never stalls when idle: work wait reports the spent budget without any refused pickup', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -388,10 +423,11 @@ test('a spent minutes run never stalls when idle: work wait shows add-budget wit
     project = Result.getOrThrow(yield* openRun(journal, project, { budget: budget(undefined, 1), concurrency: 1 })).state
     backdateRunOpen(path, runKey, 5)
     // No pickup attempted at all: owner runs work wait directly.
-    const waited = cli(['wait', '--on=' + project.read], dir, path, true)
+    const waited = cli(['wait', '--on=' + project.read], dir, path)
     expect(waited.code, waited.err).toBe(0)
-    expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + project.read)
-    const added = cli(['add-budget', runKey, '--on=' + project.read, '--minutes=10'], dir, path, true)
+    expect(waited.out).toContain(`${runKey} spent its run budget. Tell the host what you decide: add budget, drop the task.`)
+    expect(waited.out).not.toContain('work add-budget')
+    const added = relayAddBudget(dir, path, project.read, 'act:budget-d2', { minutes: 10 })
     expect(added.code, added.err + added.out).toBe(0)
     const resumed = yield* readOpenProject(journal)
     expect(resumed.tasks.get(runKey)?.phase._tag).toBe('Split')
@@ -417,7 +453,8 @@ test('a spent minutes run raises automatically when another run writes an event'
     expect(Result.isSuccess(openedOther)).toBe(true)
     const after = yield* readOpenProject(journal)
     expect(after.tasks.get(runKey)?.phase._tag).toBe('Raised')
-    const waited = cli(['wait', '--on=' + after.read], dir, path, true)
+    const waited = cli(['wait', '--on=' + after.read], dir, path)
     expect(waited.code, waited.err).toBe(0)
-    expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + after.read)
+    expect(waited.out).toContain(`${runKey} spent its run budget. Tell the host what you decide: add budget, drop the task.`)
+    expect(waited.out).not.toContain('work add-budget')
   })))))

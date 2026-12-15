@@ -1,6 +1,6 @@
 import { DateTime, Effect, Result, Schema } from 'effect'
 import { mayAssignTaskReview } from '../derived/project/review.ts'
-import { Rationale, EventNumber, ReadPosition, StoredEvent, refuse, staffedIn, type LiveSession, type Project, type Refusal, type TaskKey, type Of, type TaskReviewFacts } from '../schema/project.ts'
+import { Rationale, EventNumber, ReadPosition, StoredEvent, refuse, staffedIn, type LiveSession, type Project, type Refusal, type TaskKey, type Of, type TaskReviewFindings } from '../schema/project.ts'
 import { journalGuidance, type Committed, type Journal, type Write } from '../services/project.ts'
 import { hostTaskGroups } from '../state/host-review.ts'
 import { continueFolded, foldWithHistory, readPosition } from '../state/project.ts'
@@ -83,5 +83,5 @@ export const assignTaskReviewGroup = (
 })
 
 export const reportTaskReview = (
-  journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, facts: TaskReviewFacts,
-): Effect.Effect<Committed, Refusal, Authority> => submit(journal, { read, line: 'Task', key, move: 'review', input: { facts } })
+  journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, findings: TaskReviewFindings,
+): Effect.Effect<Committed, Refusal, Authority> => submit(journal, { read, line: 'Task', key, move: 'review', input: { findings } })

@@ -53,11 +53,14 @@ test('the page draws onboarding and accepts owner submissions without crypto.ran
       // submission still reaches the journal through the same owner HTTP route.
       const currentProject = yield* readOpenProject(journal)
       const responsibility = {
-        _tag: 'Responsibility', role: currentProject.roles.host.key,
-        icon: 'https://example.test/icons/host-next.svg',
-        summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
-        introduction: 'The role owns its output.',
-        duties: ['Own the output.'],
+        _tag: 'Role',
+        change: {
+          _tag: 'Edited', role: currentProject.roles.host.key,
+          icon: 'https://example.test/icons/host-next.svg',
+          summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
+          introduction: 'The role owns its output.',
+          duties: ['Own the output.'],
+        },
       }
       const responsibilityKey = 'proposal:http-responsibility'
       const post = (body) => fetch(new URL('api/project/submissions', server.url), {
@@ -77,9 +80,12 @@ test('the page draws onboarding and accepts owner submissions without crypto.ran
       expect(sent.status).toBe(200)
       const roleProposal = (yield* readOpenProject(journal)).proposals.get(responsibilityKey)
       expect(roleProposal?.subject.value).toMatchObject({
-        _tag: 'Responsibility',
-        icon: 'https://example.test/icons/host-next.svg',
-        summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
+        _tag: 'Role',
+        change: {
+          _tag: 'Edited',
+          icon: 'https://example.test/icons/host-next.svg',
+          summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
+        },
       })
     } finally {
       yield* Effect.promise(() => browser.close())

@@ -249,9 +249,11 @@ export const fixtureFor = (project: ProjectType) => {
     key: 'role:review', name: 'Review', icon: 'https://example.test/roles/review.svg',
   }
   const reviewRoleValue = Schema.decodeUnknownSync(roleProposal)({
-    _tag: 'Role', name: 'Review', icon: reviewRole.icon,
-    summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
-    introduction: 'Check it', duties: ['Check output'],
+    _tag: 'Role', change: {
+      _tag: 'Added', name: 'Review', icon: reviewRole.icon,
+      summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
+      introduction: 'Check it', duties: ['Check output'],
+    },
   })
   const reviewStaff = {
     _tag: 'Staff', key: 'staff:review', name: 'Reviewer', model: 'test-model',

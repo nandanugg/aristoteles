@@ -35,9 +35,19 @@ export const admittedRoles = (project: Project): AdmittedRoles => {
   if (project.phase._tag === 'Onboarding') {
     for (const proposal of project.proposals.values()) {
       if (proposal.phase._tag === 'Removed' || proposal.subject.value._tag !== 'Role') continue
-      const key = roleKeyFor(proposal.key)
-      if (!work.has(key) && key !== project.roles.host.key && key !== project.roles.pipeline.key)
-        work.set(key, { key, name: proposal.subject.value.name })
+      const { change } = proposal.subject.value
+      switch (change._tag) {
+        case 'Added': {
+          const key = roleKeyFor(proposal.key)
+          if (!work.has(key) && key !== project.roles.host.key && key !== project.roles.pipeline.key)
+            work.set(key, { key, name: change.name })
+          break
+        }
+        case 'Edited':
+        case 'Removed':
+          break
+        default: { const never: never = change; return never }
+      }
     }
   }
   return { host: project.roles.host, pipeline: project.roles.pipeline, work }

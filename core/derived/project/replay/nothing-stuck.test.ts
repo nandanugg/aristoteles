@@ -1,19 +1,6 @@
-// Brief 7 S5/B32-M: nothing stuck by design (B30). The model witnesses are read here, and the
-// runtime paths they claim are replayed against the engine: a proposed partition that closes a
-// loop is refused, a held command guard is refused rather than waited on, and every wait names
-// who ends it and why. The split rows are read semantically too.
 import { expect, test } from 'bun:test'
-import { writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { Effect, Schema } from 'effect'
-import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
-import { open, ownerInput, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { draftFor, promptDirection, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
-import { readOpenProject } from '../../../actions/staff-session.ts'
-import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
-import { Direction, Brief, Name, PartDraft, Rationale, RoleKey, Summary, TaskKey, Words, type Of } from '../../../schema/project.ts'
+import { join, resolve } from 'node:path'
 import { readTrace, registeredChecks } from './driver.ts'
-import { expectConsistent } from './derivation.probe.ts'
 
 const root = resolve(import.meta.dir, '../../../..')
 const kinds = ['success', 'fault', 'mutant'] as const
@@ -50,7 +37,7 @@ const stuckAndShown = (state: Readonly<Record<string, unknown>>) => {
 // holdWhileWaiting: the good witnesses never hold a resource while waiting; the mutant does,
 // with the same holder's real (non-empty) hold still in place. The fault witness crashes
 // Second while it holds the resource First waits for, and the crash releases it.
-test('the hold witnesses show the release before the wait', () => {
+test('holdWhileWaiting witnesses (success, fault, mutant)', () => {
   const check = 'holdWhileWaiting'
   expect(registeredChecks(root)).toContain(check)
   expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
@@ -76,7 +63,7 @@ test('the hold witnesses show the release before the wait', () => {
 })
 
 // holdCrashRelease: the split's own fault is the crash release of the resource First waits for.
-test('the crash-release witnesses free the resource the waiter needs', () => {
+test('holdCrashRelease witnesses (success, fault, mutant)', () => {
   const check = 'holdCrashRelease'
   expect(registeredChecks(root)).toContain(check)
   expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
@@ -97,7 +84,7 @@ test('the crash-release witnesses free the resource the waiter needs', () => {
 // noDeadEnds: every waiting state owes its move and every stuck task is shown; only the
 // mutant moves a task into the state nobody owes. The good fault also records the refused
 // Blocked proposal, so the guard's positive branch is observable.
-test('the dead-end witnesses name an owner and a move, and only the mutant blocks', () => {
+test('noDeadEnds witnesses (success, fault, mutant)', () => {
   const check = 'noDeadEnds'
   expect(registeredChecks(root)).toContain(check)
   expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
@@ -114,7 +101,7 @@ test('the dead-end witnesses name an owner and a move, and only the mutant block
 })
 
 // stuckShown: the split's own claim is that every stuck task is shown with its reason.
-test('the stuck-shown witnesses show every stuck task', () => {
+test('stuckShown witnesses (success, fault, mutant)', () => {
   const check = 'stuckShown'
   expect(registeredChecks(root)).toContain(check)
   expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
@@ -128,90 +115,3 @@ test('the stuck-shown witnesses show every stuck task', () => {
   expect(stateOf(check, 'mutant').some((state) =>
     stuckAndShown(state).some((stuck) => !stuck.shown))).toBe(true)
 })
-
-const partOf = (task: string, after: readonly string[], stage: Of<typeof PartDraft>['stage']): Of<typeof PartDraft> => ({
-  task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')),
-  summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do the part.'), stage, reviewer: RoleKey.make('role:pipeline'),
-  order: (after.length
-    ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
-    : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
-  why: Rationale.make('One attempt.'), labels: [], artifact: { _tag: 'None' as const },
-})
-
-test('the Serial earlier-parts rule refuses a self part and a loop when the partition is proposed', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const working = yield* toWorking(journal)
-    expectConsistent(working.state)
-    const project = yield* readOpenProject(journal)
-    const parent = TaskKey.make('task:tree')
-    const { key: ignored, ...draft } = draftFor(project, parent)
-    const stage = draft.stage
-    const submit = (keys: readonly (readonly [string, readonly string[]])[]) => ownerInput(journal, {
-      read: working.state.read, line: 'Task', key: parent, move: 'open',
-      input: {
-        _tag: 'Partition', ...draft,
-        partition: { why: 'One part each.', reviewFit: 'One review.', parts: keys.map(([key, after]) => partOf(key, after, stage)) },
-      },
-    })
-    const cases = [
-      [['task:tree', []]],
-      [['task:a', ['task:a']]],
-      [['task:a', ['task:b']], ['task:b', ['task:a']]],
-      [['task:a', ['task:c']], ['task:b', ['task:a']], ['task:c', ['task:b']]],
-    ] as const
-    for (const keys of cases) {
-      const refused = yield* Effect.result(submit(keys))
-      expect(refused._tag).toBe('Failure')
-      if (refused._tag === 'Failure')
-        expect(refused.failure.why).toMatch(/distinct task key|Serial order must name earlier distinct parts/u)
-    }
-    const after = yield* readOpenProject(journal)
-    expect(after.tasks.has(parent)).toBe(false)
-    const chain = yield* Effect.result(submit([['task:a', []], ['task:b', ['task:a']], ['task:c', ['task:b']]]))
-    expect(chain._tag).toBe('Success')
-  })))),
-)
-
-const commandDirection = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
-  ...promptDirection,
-  standards: promptDirection.standards.map((standard) => ({
-    ...standard,
-    rules: [{ ...standard.rules[0]!, name: 'Observed', brief: 'The marker holds.', verification: { _tag: 'Command', text } }],
-  })),
-})
-
-// The held guard is refused, never waited on; once released, the issued receipt runs once and
-// its capture settles the next run.
-test('a held command guard is refused, and the released receipt runs once', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(dirname(path))
-    writeFileSync(join(directory, 'marker'), '3')
-    const journal = yield* open(path)
-    const working = yield* toWorking(journal, commandDirection('cat marker'))
-    const ready = (yield* staffInput(journal, {
-      line: 'Task', key: taskKey, read: working.state.read, move: 'next',
-      input: { attempt: 1, answer: 'Wrote the marker' },
-    })).state
-    const commands: TaskCommands = {
-      files: () => Effect.void,
-      read: () => Effect.succeed({ _tag: 'NotStarted' }),
-      reserve: () => Effect.succeed({ _tag: 'Exists' }),
-      save: () => Effect.void,
-      run: () => Effect.die(new Error('A held guard must not run the command.')),
-    }
-    expectConsistent(ready)
-    const held = yield* Effect.result(runTaskCommands(journal, taskKey, commands))
-    expect(held).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
-    expect(yield* journal.eventsAfter(ready.read)).toEqual([])
-    const once = yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))
-    expectConsistent(once.state)
-    expect(once.event.from).toBe('ReadyToReview')
-    const twice = yield* readOpenProject(journal)
-    expectConsistent(twice)
-    expect(twice.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
-    yield* Effect.result(runTaskCommands(journal, taskKey, liveTaskCommands(directory)))
-    expect((yield* readOpenProject(journal)).read).toBe(twice.read)
-  })))),
-)

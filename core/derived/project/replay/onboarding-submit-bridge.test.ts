@@ -155,7 +155,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () =>
               const assigned = yield* launchNextReview(dirname(dirname(workPath)), workJournal, provider)
               if (!assigned || !launched[0]) throw new Error('Expected a fresh child review to launch')
               expect(assigned.event).toMatchObject({ ...workLine, from: 'Reviewing', move: 'assign' })
-              const reviewMove = { ...workLine, move: 'review', input: { facts: evidence('Holds'), risk: majorRisk() } }
+              const reviewMove = { ...workLine, move: 'review', input: { findings: evidence('Holds'), risk: majorRisk() } }
               // A non-reviewer cannot supply the review facts.
               expect(yield* Effect.result(cliProposal(workJournal, assigned.state, reviewMove, staffAuthorityOf())))
                 .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongActor' } })

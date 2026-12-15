@@ -9,7 +9,7 @@ import { guidanceOfProject } from './staff.ts'
 import { settingsOf, type ProposalValue } from './proposal.ts'
 import {
   Brief, EventNumber, HostWait, Markdown, Name, ProposalKey, QuestionKey, Rationale, RelayedActKey,
-  RetryLimit, StaffSessionKey, Summary, TaskKey, type Of,
+  RetryLimit, StaffSessionKey, Summary, TaskKey, TokenCount, type Of,
 } from './values.ts'
 
 // Extending a run's budget is the owner's act on a Budget raise: each dimension is
@@ -32,6 +32,8 @@ export const ActMove = Schema.Union([
   Schema.TaggedStruct('Remove', { proposal: ProposalKey, why: Rationale }),
   Schema.TaggedStruct('Start', {}),
   Schema.TaggedStruct('Split', { task: TaskKey, partition: PartitionDraft }),
+  Schema.TaggedStruct('Usage', { session: StaffSessionKey, tokens: TokenCount }),
+  Schema.TaggedStruct('Activation', { step: Schema.Literals(['Resume', 'Relaunch', 'Rollback']) }),
 ])
 export type ActMove = Of<typeof ActMove>
 
@@ -64,7 +66,13 @@ export const actLine = line({
 export const moveTask = (move: ActMove) => {
   switch (move._tag) {
     case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split': case 'AddBudget': return move.task
-    default: return undefined
+    case 'Answer': case 'SendBack': case 'Accept': case 'Settings': case 'Remove': case 'Start':
+    case 'Usage': case 'Activation':
+      return undefined
+    default: {
+      const _: never = move
+      return _
+    }
   }
 }
 
@@ -85,7 +93,12 @@ export const moveChangedIn = (project: Project, move: ActMove): Of<typeof EventN
     case 'SendBack': case 'Accept': case 'Remove': return proposalOf(project, move)?.changedIn
     case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split': case 'AddBudget':
       return project.tasks.get(move.task)?.changedIn
-    case 'Start': case 'Settings': return project.changedIn
+    case 'Usage': return project.sessions.get(move.session)?.changedIn
+    case 'Start': case 'Settings': case 'Activation': return project.changedIn
+    default: {
+      const _: never = move
+      return _
+    }
   }
 }
 
@@ -198,6 +211,25 @@ export const moveProblem = (
         ? `The task is raised for ${raisedReason(task.phase)}; only TooBig or WrongTask can be split.`
         : `The task is ${task.phase._tag}; only a sent, split, or raised TooBig or WrongTask task can be split.`)
     }
-    default: return undefined
+    case 'Usage': {
+      const session = project.sessions.get(move.session)
+      if (!session) return invalid('That session does not exist.')
+      if (session._tag !== 'Paused' && session._tag !== 'Ended')
+        return invalid('Usage is recorded only for a Paused or Ended session.')
+      return undefined
+    }
+    case 'Activation': {
+      if (project.phase._tag === 'Onboarding')
+        return invalid('Activation has not started yet.')
+      if (move.step === 'Rollback' && project.phase._tag === 'Started')
+        return invalid('Activation already finished; rollback is only available during activation.')
+      return undefined
+    }
+    case 'Back': case 'TakeAsIs': case 'TryAgain':
+      return undefined
+    default: {
+      const _: never = move
+      return _
+    }
   }
 }

@@ -47,10 +47,24 @@ export const projectWithGuidance = (
   const removedIn = new Set<string>()
   for (const item of latestGuidanceItems(guidance, 'Role')) {
     const key = String(item.name)
-    if (item.value._tag === 'Role') {
-      active.set(key, { key: RoleKey.make(key), name: item.value.name, icon: item.value.icon })
-    } else if (item.value._tag === 'Removed') {
-      removedIn.add(key)
+    if (item.value._tag !== 'Role') continue
+    const { change } = item.value
+    switch (change._tag) {
+      case 'Added':
+        active.set(key, { key: RoleKey.make(key), name: change.name, icon: change.icon })
+        break
+      case 'Removed':
+        removedIn.add(key)
+        break
+      case 'Edited': {
+        const existing = roleOf(project.roles, change.role)
+        if (existing) active.set(key, { key: RoleKey.make(key), name: existing.name, icon: change.icon })
+        break
+      }
+      default: {
+        const _never: never = change
+        void _never
+      }
     }
   }
   const host = active.get(String(project.roles.host.key)) ?? project.roles.host
@@ -502,9 +516,9 @@ const sameStoredEvent = Schema.toEquivalence(StoredEvent)
 const taskKeyOf = (event: StoredEvent): Of<typeof TaskKey> | undefined =>
   event.line === 'Task' ? event.key : undefined
 
-// A report carries each member's facts. A recheck return is a different act on the same edge.
+// A report carries each member's findings. A recheck return is a different act on the same edge.
 const isReport = (event: StoredEvent): boolean =>
-  event.line === 'Task' && event.from === 'Reviewing' && 'facts' in event.input
+  event.line === 'Task' && event.from === 'Reviewing' && 'findings' in event.input
 
 export type Folded = Readonly<{ state: Projection; history: History }>
 

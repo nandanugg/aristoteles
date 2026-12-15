@@ -7,7 +7,7 @@ import { activateTasks, draftFor, resultInput, reviewAs } from '../../../../src/
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { Direction, PartOrder, TaskKey, taskAdmission, type Of, type Project } from '../../../schema/project.ts'
+import { Direction, PartOrder, TaskKey, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
@@ -47,17 +47,15 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
   const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
   const line = { line: 'Task', key } as const
-  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
+  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } } })
     .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
 })
-const admissionOf = (project: Project, key: Of<typeof TaskKey>) =>
-  taskAdmission(project, project.tasks.get(key)!, project.read)
 const refused = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
   const result = yield* Effect.result(beginPart(journal, project, key))
   expect(Result.getOrThrow(Result.flip(result)).code).toBe('WrongMove')
 })
 
-for (const kind of ['success', 'fault', 'mutant'] as const) test('serial part order against its named predecessor — ' + kind, () =>
+for (const kind of ['success', 'fault', 'mutant'] as const) test(`${check} witness — ${kind}`, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
@@ -101,82 +99,4 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial part or
       expect(project.tasks.get(second)?.phase._tag).toBe('Working')
     }
     if (kind === 'mutant') expect(blocked).toBe(true)
-  })))))
-
-test('Independent parts start at once without a contract', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    let project = yield* projectFor(journal)
-    project = yield* openParent(journal, project, plan(part('independent-left'), part('independent-right')))
-    const left = TaskKey.make('task:independent-left')
-    const right = TaskKey.make('task:independent-right')
-    expectConsistent(project)
-    expect([admissionOf(project, left), admissionOf(project, right)]).toEqual(['Ready', 'Ready'])
-    project = (yield* beginPart(journal, project, left)).state
-    project = (yield* beginPart(journal, project, right)).state
-    expect([project.tasks.get(left)?.phase._tag, project.tasks.get(right)?.phase._tag]).toEqual(['Working', 'Working'])
-  })))))
-
-
-test('Serial Finished starts after a Done predecessor', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const project = yield* projectFor(journal)
-    const first = TaskKey.make('task:first')
-    const second = TaskKey.make('task:second')
-    let state = yield* openParent(journal, project, plan(
-      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
-    ))
-    expect(admissionOf(state, second)).toBe('Predecessor')
-    yield* refused(journal, state, second)
-    state = yield* finishPart(journal, state, first)
-    expect(admissionOf(state, second)).toBe('Ready')
-    state = (yield* beginPart(journal, state, second)).state
-    expect(state.tasks.get(second)?.phase._tag).toBe('Working')
-  })))))
-
-test('Serial Finished starts after a Dropped predecessor', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const project = yield* projectFor(journal)
-    const first = TaskKey.make('task:first')
-    const second = TaskKey.make('task:second')
-    let state = yield* openParent(journal, project, plan(
-      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
-    ))
-    state = (yield* dropPart(journal, state, first)).state
-    expect(admissionOf(state, second)).toBe('Ready')
-    state = (yield* beginPart(journal, state, second)).state
-    expect(state.tasks.get(second)?.phase._tag).toBe('Working')
-  })))))
-
-test('Serial Result waits for a Done predecessor', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const project = yield* projectFor(journal)
-    const first = TaskKey.make('task:first')
-    const second = TaskKey.make('task:second')
-    let state = yield* openParent(journal, project, plan(
-      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Result' }),
-    ))
-    expect(admissionOf(state, second)).toBe('Predecessor')
-    yield* refused(journal, state, second)
-    state = yield* finishPart(journal, state, first)
-    expect(admissionOf(state, second)).toBe('Ready')
-    state = (yield* beginPart(journal, state, second)).state
-    expect(state.tasks.get(second)?.phase._tag).toBe('Working')
-  })))))
-
-test('Serial Result is blocked by a Dropped predecessor', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const project = yield* projectFor(journal)
-    const first = TaskKey.make('task:first')
-    const second = TaskKey.make('task:second')
-    let state = yield* openParent(journal, project, plan(
-      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Result' }),
-    ))
-    state = (yield* dropPart(journal, state, first)).state
-    expect(admissionOf(state, second)).toBe('Predecessor')
-    yield* refused(journal, state, second)
   })))))

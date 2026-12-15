@@ -1,5 +1,5 @@
 import {
-  BudgetMinutes, Name, VersionNumber, noBudget, runRoot, TokenCount, workSession,
+  BudgetMinutes, Name, VersionNumber, noBudget, proposalItem, runRoot, TokenCount, workSession,
   type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
   type ProposalValue, type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
   type Version,
@@ -103,14 +103,7 @@ export const initialVersions = (
   if (!project) return versions
   for (const proposal of project.proposals.values()) {
     if (proposal.phase._tag !== 'Accepted') continue
-    const value = proposal.subject.value
-    const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
-      : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
-        : value._tag === 'Removed' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
-        : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
-          : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
-            : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
-              : undefined
+    const item = proposalItem(proposal)
     if (!item) continue
     const key = Name.make(item.kind + '/' + item.name)
     const current = versions.get(key)

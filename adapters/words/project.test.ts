@@ -1,27 +1,35 @@
 import { describe, expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import {
-  Address, Brief, Direction, DutyText, Evidence, EventNumber, FilePath, Found, Introduction,
+  Address, Brief, CommandOutcome, ContractText, Direction, DutyText, Evidence, EventNumber, FilePath, Found, Introduction,
   LineNumber, Lines, Markdown, Name, Owner, PartDraft, PartitionDraft, PartOrder, Project, Proposal, ProposalEvent, ProposalKey,
   QuestionEvent, QuestionKey, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff, StaffSessionKey,
   Summary, Task, TaskEvent, TaskKey, Timestamp, TokenCount, Words,
-  type ActMove, type Of,
+  taskPromptCriteria, type ActMove, type Of,
 } from '../../core/schema/project.ts'
-import { journalGuidance } from '../../core/services/project.ts'
-import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { noHistory } from '../../core/state/history.ts'
+import { journalGuidance, type Journal } from '../../core/services/project.ts'
+import { Authority, submit } from '../../core/actions/project.ts'
+import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
+import { recordTaskCommands } from '../../core/actions/task.ts'
+import {
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startFixtureSession, withJournal,
+} from '../../src/store/project.probe.ts'
 import {
   actEffectLines, actMoveWords, backEffectLines, dropEffectLines, finishedTaskLineWords, finishedTimeWords,
   historyTimeWords, pipelineCardLabelWords,
   pipelineDiffFieldWords, pipelineDiffLabels, pipelineDiffMarkedWords, pipelineHeaderWords, pipelineRiskWords,
-  pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords,
+  pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords, projectTaskWords,
   recheckingWords, relayedActWords, sessionUpdateWords, sidebarAlertEventWords, sidebarHeadingWords,
   sidebarThemeOptions, staffInstructionLabel, staffInstructionWords, staffLivenessCardWords, taskEventWords,
   taskFixWords, taskProblemWords, taskRaisedWaitsWords,
   roleEffectLines, splitEffectLines, tellHostWords, withStaffBrief, workCanvasQueuedMoreWords, workCanvasRemovedRoleWords,
   workCanvasWaitsForWords, workCanvasWorkingStackWords,
 } from './project.ts'
-import { direction } from '../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, toWorking,
+} from '../../src/store/task.probe.ts'
 
 const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
   key: 'proposal:review', subject: { _tag: 'Onboarding', value: direction },
@@ -114,6 +122,211 @@ test('relayed act words name every new move and state the applied event without 
   expect(words).not.toContain('Risk')
   expect(words).not.toContain('Asked')
 })
+
+const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
+const reviewDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction, standards: [],
+  ...stagesAndRelations(direction, ['First', 'Second'].map((name) => ({ name, role: direction.stages[0]!.role }))),
+})
+const reviewPart = (key: string) => ({
+  task: TaskKey.make('task:' + key),
+  name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['It fits one attempt.'] },
+  brief: 'Complete the part.',
+  stage: 'First',
+  reviewer: 'role:pipeline',
+  order: { _tag: 'Independent' as const },
+  why: 'This part fits one attempt.',
+  labels: [],
+  artifact: { _tag: 'None' as const },
+})
+const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
+  const live = project.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+  const line = { line: 'Task' as const, key }
+  const working = (yield* staffInput(journal, { ...line, read: project.read, move: 'next', input: {} }, live)).state
+  const reported = (yield* staffInput(journal, {
+    ...line, read: working.read, move: 'next',
+    input: {
+      attempt: 1, answer: 'Result',
+      files: [{
+        path: String(key) + '.txt',
+        image: { _tag: 'Present' as const, contents: '7' },
+        changed: [{ first: 1, last: 1 }],
+      }],
+    },
+  }, live)).state
+  const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const review = (yield* startChild(journal, ready, key, live, 'Review')).state
+  return (yield* submit(journal, {
+    ...line, read: review.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
+  }).pipe(Effect.provideService(Authority, {
+    actor: Effect.succeed(reviewAs(review, line, live)),
+  }))).state
+})
+const parentReviewDrop = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  let project = yield* activateTasks(journal, opened.state, reviewDirection)
+  const parentKey = TaskKey.make('task:review-parent')
+  const { key, ...draft } = draftFor(project, parentKey, host, pipeline)
+  project = (yield* ownerInput(journal, {
+    read: project.read, line: 'Task', key, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft,
+      partition: {
+        why: 'Separate the work by purpose.',
+        reviewFit: 'The handoff can be reviewed in one pass.',
+        parts: [reviewPart('review-first'), reviewPart('review-second')],
+      },
+    },
+  })).state
+  project = yield* finishPart(journal, project, TaskKey.make('task:review-first'))
+  project = yield* finishPart(journal, project, TaskKey.make('task:review-second'))
+  const collected = project.tasks.get(parentKey)?.phase
+  if (collected?._tag !== 'Reviewing') throw new Error('Expected the collected parent review')
+  const live = project.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+  if (collected.assignment._tag !== 'Assigned')
+    project = (yield* startChild(journal, project, parentKey, live, 'Review')).state
+  const actor = reviewAs(project, { line: 'Task', key: parentKey }, live)
+  const before = project.read
+  const requested = (yield* ownerInput(journal, {
+    read: before, line: 'Task', key: parentKey, move: 'drop',
+    input: { why: 'The parent review is no longer needed.' },
+  })).state
+  const drop = (yield* journal.eventsAfter(before)).find((event) =>
+    event.line === 'Task' && event.key === parentKey && event.move === 'drop')
+  if (drop === undefined) throw new Error('Missing the parent drop event')
+  return { requested, live, parentKey, actor, drop }
+})
+
+test('sessionUpdateWords renders a parent Reviewing drop event as drop requested while the task is Requested', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { requested, live, drop } = yield* parentReviewDrop(journal)
+    const words = String(sessionUpdateWords(requested, live, drop))
+    expect(words).toContain('drop requested')
+    expect(words).not.toContain('drop recorded')
+  })))),
+)
+
+test('sessionUpdateWords renders a parent Reviewing drop event as drop requested after stopped confirmation lands Dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { requested, live, parentKey, actor, drop } = yield* parentReviewDrop(journal)
+    const stopped = (yield* submit(journal, {
+      read: requested.read, line: 'Task', key: parentKey, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: actor.queuedIn, found: finding('Finished') },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
+    const words = String(sessionUpdateWords(stopped, live, drop))
+    expect(words).toContain('drop requested')
+    expect(words).not.toContain('drop recorded')
+  })))),
+)
+
+test('sessionUpdateWords renders a leaf Reviewing drop event as drop recorded', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const live = working.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live, 'Review')).state
+    const before = assigned.read
+    const dropped = (yield* ownerInput(journal, {
+      line: 'Task', key: taskKey, read: before, move: 'drop',
+      input: { why: 'The leaf review is no longer needed.', found: finding('Finished') },
+    })).state
+    const drop = (yield* journal.eventsAfter(before)).find((event) =>
+      event.line === 'Task' && event.key === taskKey && event.move === 'drop')
+    if (drop === undefined) throw new Error('Missing the leaf drop event')
+    const words = String(sessionUpdateWords(dropped, live, drop))
+    expect(words).toContain('drop recorded')
+    expect(words).not.toContain('drop requested')
+  })))),
+)
+
+const observedRule = {
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
+  verification: { _tag: 'Command' as const, text: 'cat marker' },
+  knownBreaks: [],
+  examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+}
+const commandDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((value) => ({
+    ...value, rules: [{ ...value.rules[0]! }, observedRule],
+  })),
+})
+const passingCommandOutcome = Schema.decodeUnknownSync(CommandOutcome)({
+  _tag: 'Holds',
+  criterion: observedRule,
+  evidence: {
+    source: { _tag: 'None' },
+    observed: { _tag: 'CommandOutput', command: { _tag: 'Command', text: 'cat marker' }, exit: 0, stdout: 'ok', stderr: '' },
+  },
+})
+
+test('projectTaskWords formats a parent’s collected command outcomes with (source <partKey> at <changedIn>)', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    let project = yield* activateTasks(journal, opened.state, commandDirection)
+    const parentKey = TaskKey.make('task:command-parent')
+    const firstKey = TaskKey.make('task:command-first')
+    const secondKey = TaskKey.make('task:command-second')
+    const { key, ...draft } = draftFor(project, parentKey, host, pipeline)
+    project = (yield* ownerInput(journal, {
+      read: project.read, line: 'Task', key, move: 'open',
+      input: {
+        _tag: 'Partition', ...draft,
+        partition: {
+          why: 'Separate the work by purpose.',
+          reviewFit: 'The handoff can be reviewed in one pass.',
+          parts: [
+            { ...reviewPart('command-first'), task: firstKey, stage: 'Write' },
+            { ...reviewPart('command-second'), task: secondKey, stage: 'Write' },
+          ],
+        },
+      },
+    })).state
+    for (const partKey of [firstKey, secondKey] as const) {
+      const live = project.sessions.get(session.key)
+      if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+      const line = { line: 'Task' as const, key: partKey }
+      const working = (yield* staffInput(journal, { ...line, read: project.read, move: 'next', input: {} }, live)).state
+      const reported = (yield* staffInput(journal, {
+        ...line, read: working.read, move: 'next',
+        input: {
+          attempt: 1, answer: 'Result',
+          files: [{
+            path: `${partKey}.txt`,
+            image: { _tag: 'Present' as const, contents: '7' },
+            changed: [{ first: 1, last: 1 }],
+          }],
+        },
+      }, live)).state
+      const ready = (yield* recordTaskCommands(journal, partKey, reported.read, [passingCommandOutcome])).state
+      const review = (yield* startChild(journal, ready, partKey, live, 'Review')).state
+      project = (yield* submit(journal, {
+        ...line, read: review.read, move: 'review',
+        input: {
+          findings: {
+            outcomes: taskPromptCriteria(review, review.tasks.get(partKey)!).map((criterion) =>
+              ({ _tag: 'Holds' as const, criterion, evidence: passingCommandOutcome.evidence })),
+            notes: [],
+          },
+        },
+      }).pipe(Effect.provideService(Authority, {
+        actor: Effect.succeed(reviewAs(review, line, live)),
+      }))).state
+    }
+    const words = projectTaskWords(project, project.tasks.get(parentKey)!)
+    for (const partKey of [firstKey, secondKey] as const)
+      expect(words).toContain(`(source ${partKey} at ${project.tasks.get(partKey)!.changedIn})`)
+  })))),
+)
 
 test('pipeline words cover stage labels, header plurals, cards, risk and diff lines', () => {
   expect(pipelineStageWords('Drafting')).toBe('Drafting')
@@ -424,7 +637,7 @@ test('history words a review start as Review started', () => {
 test('history words a passed review as Done', () => {
   const event = taskEvent(5, {
     from: 'Reviewing', move: 'next',
-    input: { facts: { outcomes: [], findings: [] }, queuedIn: 3 },
+    input: { findings: { outcomes: [], notes: [] }, queuedIn: 3 },
   })
   expect(taskEventWords(event, 'Done')).toBe('Done · passed review')
 })
@@ -641,10 +854,13 @@ const applied = RelayedAct.make({
 describe('an accepted new role', () => {
   test('names the role and the duties the project accepts with it', () => {
     const text = roleEffectLines({
-      _tag: 'Role', name: Name.make('Writer'), icon: Address.Web.make('https://example.test/icons/writer.svg'),
-      summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
-      introduction: Introduction.make('Own the notes from draft to release.'),
-      duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
+      _tag: 'Role',
+      change: {
+        _tag: 'Added', name: Name.make('Writer'), icon: Address.Web.make('https://example.test/icons/writer.svg'),
+        summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
+        introduction: Introduction.make('Own the notes from draft to release.'),
+        duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
+      },
     }).join('\n')
 
     expect(text).toContain('Accept the role Writer')
@@ -688,4 +904,165 @@ describe('relayed acts that apply at once', () => {
     expect(actEffectLines(project, { _tag: 'Start' }).join('\n'))
       .toBe('Accept and activate the onboarding drafts.')
   })
+
+  test('actMoveWords names a Usage move with its token count and session', () => {
+    expect(actMoveWords({ _tag: 'Usage', session: relayer, tokens: TokenCount.make(250) }))
+      .toBe(`Record 250 tokens for session ${relayer}`)
+  })
+
+  test('actMoveWords names an Activation move with its step', () => {
+    expect(actMoveWords({ _tag: 'Activation', step: 'Resume' })).toBe('Resume activation')
+    expect(actMoveWords({ _tag: 'Activation', step: 'Relaunch' })).toBe('Relaunch activation')
+    expect(actMoveWords({ _tag: 'Activation', step: 'Rollback' })).toBe('Rollback activation')
+  })
+
+  test('actEffectLines names a Usage move with its token count and session', () => {
+    expect(actEffectLines(project, { _tag: 'Usage', session: relayer, tokens: TokenCount.make(250) }).join('\n'))
+      .toBe(`Record 250 tokens for session ${relayer}.`)
+  })
+
+  test('actEffectLines names an Activation move with its step', () => {
+    expect(actEffectLines(project, { _tag: 'Activation', step: 'Resume' }).join('\n'))
+      .toBe('Resume project activation.')
+    expect(actEffectLines(project, { _tag: 'Activation', step: 'Relaunch' }).join('\n'))
+      .toBe('Relaunch project activation.')
+    expect(actEffectLines(project, { _tag: 'Activation', step: 'Rollback' }).join('\n'))
+      .toBe('Rollback project activation.')
+  })
+})
+
+const returnedPreviousResult = {
+  _tag: 'Present' as const,
+  result: {
+    ...taskAttemptResult,
+    answer: 'Checked result',
+    files: [{
+      path: 'b.txt',
+      image: { _tag: 'Present' as const, contents: 'B1\nONLYINPRIORRESULT' },
+      changed: [{ first: 1, last: 1 }],
+    }],
+  },
+}
+
+const returnedPromises = [
+  ContractText.make('v1: the earlier part supplies its result to the later part before integration.'),
+  ContractText.make('v1: the later part reports the integrated change to the parent review.'),
+] as const
+
+const returnedBrokenPromiseFeedback = {
+  _tag: 'BrokenPromise' as const,
+  promises: returnedPromises.map((text) => ({ text, evidence: taskQuote })),
+}
+
+test('projectTaskWords includes a returned Sent task’s previous result file contents', () => {
+  const task = leaf(partKey, 'Returned part', {
+    ...taskSent, previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain('Previous result: Checked result')
+  expect(words).toContain('Previous b.txt:')
+  expect(words).toContain('ONLYINPRIORRESULT')
+})
+
+test('projectTaskWords keeps a returned task’s previous result file contents after pickup in Working', () => {
+  const task = leaf(partKey, 'Returned part', {
+    _tag: 'Working', attempt: taskAttempt, previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain('Previous result: Checked result')
+  expect(words).toContain('Previous b.txt:')
+  expect(words).toContain('ONLYINPRIORRESULT')
+})
+
+test('projectTaskWords lists every broken promise on a returned Sent task', () => {
+  const task = leaf(partKey, 'Returned part', {
+    ...taskSent, feedback: returnedBrokenPromiseFeedback, previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain(`Broken promise: ${returnedPromises[0]}`)
+  expect(words).toContain(`Broken promise: ${returnedPromises[1]}`)
+})
+
+test('projectTaskWords keeps every broken promise on a returned task after pickup in Working', () => {
+  const task = leaf(partKey, 'Returned part', {
+    _tag: 'Working',
+    attempt: { ...taskAttempt, feedback: returnedBrokenPromiseFeedback },
+    previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain(`Broken promise: ${returnedPromises[0]}`)
+  expect(words).toContain(`Broken promise: ${returnedPromises[1]}`)
+})
+
+test('projectTaskWords lists every broken promise on a Split parent returned for broken promises', () => {
+  const part = leaf(partKey, 'Returned part', taskSent)
+  const root = parent(workerKey, 'Returned parent', [partKey], {
+    _tag: 'Split', feedback: returnedBrokenPromiseFeedback, lastAttempt: { _tag: 'None' },
+  })
+  const words = projectTaskWords(projectOf([root, part]), root)
+  expect(words).toContain(`Broken promise: ${returnedPromises[0]}`)
+  expect(words).toContain(`Broken promise: ${returnedPromises[1]}`)
+})
+
+test('projectTaskWords shows the current owner’s rewritten quote on a returned Sent task without superseded text', () => {
+  const rewrittenEvidence = {
+    source: { _tag: 'Part' as const, task: partKey, doneIn: 5 },
+    observed: { _tag: 'Quote' as const, file: 'shared.txt', lines: { first: 1, last: 1 }, text: 'NEW-TEXT' },
+  }
+  const returned = leaf(partKey, 'Current owner', {
+    _tag: 'Sent',
+    feedback: {
+      _tag: 'Review',
+      breaks: [{
+        _tag: 'Breaks',
+        criterion: { _tag: 'Direction', name: taskDirection.name, brief: taskDirection.brief },
+        evidence: rewrittenEvidence,
+      }],
+    },
+    previous: {
+      _tag: 'Present',
+      result: {
+        ...taskAttemptResult,
+        files: [{
+          path: 'shared.txt',
+          image: { _tag: 'Present', contents: 'NEW-TEXT\nFACT' },
+          changed: [{ first: 1, last: 1 }],
+        }],
+      },
+    },
+    lastAttempt: { _tag: 'None' },
+  })
+  const prior = leaf('task:superseded', 'Superseded part', {
+    _tag: 'Done',
+    result: {
+      ...taskAttemptResult,
+      files: [{
+        path: 'shared.txt',
+        image: { _tag: 'Present', contents: 'OLD-TEXT\nFACT' },
+        changed: [{ first: 1, last: 1 }],
+      }],
+    },
+    outcomes: [],
+    accepted: { _tag: 'Reviewed' },
+  })
+  if (prior.phase._tag !== 'Done') throw new Error('Expected a Done superseded part')
+  const history = {
+    ...noHistory,
+    completed: new Map([[EventNumber.make(4), {
+      task: prior.key,
+      result: { result: prior.phase.result, outcomes: prior.phase.outcomes, accepted: prior.phase.accepted },
+    }]]),
+  }
+  const words = projectTaskWords(projectOf([prior, returned]), returned, null, history)
+  expect(words).toContain('shared.txt:1–1 NEW-TEXT (source task:part at 5)')
+  expect(words).not.toContain('OLD-TEXT')
+})
+
+test('sessionUpdateWords names every broken promise on a Done.back BrokenPromise event', () => {
+  const event = taskEvent(6, {
+    from: 'Done', move: 'back', input: returnedBrokenPromiseFeedback,
+  })
+  const words = String(sessionUpdateWords(projectOf([]), session, event))
+  expect(words).toContain(returnedPromises[0])
+  expect(words).toContain(returnedPromises[1])
 })

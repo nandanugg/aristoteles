@@ -22,34 +22,34 @@ export const PromptCriterion = Schema.Union([PromptRule, Criterion])
 export type PromptCriterion = Of<typeof PromptCriterion>
 export const TaskPromptOutcome = outcomeOf({ criterion: PromptCriterion, evidence: Evidence })
 export type TaskPromptOutcome = Of<typeof TaskPromptOutcome>
-// One fact set: an outcome per judged criterion and any uncovered finding. The evidence schema
+// One findings set: an outcome per judged criterion and any uncovered note. The evidence schema
 // is the only difference between a proposal review (a quote from the submitted draft) and a task
 // review (the task's own evidence or the part it cites).
-export const reviewFactsOf = <C extends Schema.Top, E extends Schema.Top>(
+export const reviewFindingsOf = <C extends Schema.Top, E extends Schema.Top>(
   criterion: C, evidence: E,
 ) => Schema.Struct({
   outcomes: Schema.Array(outcomeOf({ criterion, evidence })),
-  findings: Schema.Array(Schema.Struct({ text: Rationale, evidence })),
+  notes: Schema.Array(Schema.Struct({ text: Rationale, evidence })),
 })
-export const ReviewFacts = reviewFactsOf(PromptRule, Quote)
-export type ReviewFacts = Of<typeof ReviewFacts>
-export const TaskReviewFacts = reviewFactsOf(PromptCriterion, Evidence)
-export type TaskReviewFacts = Of<typeof TaskReviewFacts>
+export const ReviewFindings = reviewFindingsOf(PromptRule, Quote)
+export type ReviewFindings = Of<typeof ReviewFindings>
+export const TaskReviewFindings = reviewFindingsOf(PromptCriterion, Evidence)
+export type TaskReviewFindings = Of<typeof TaskReviewFindings>
 
-export const ReviewMember = Schema.Struct({ task: TaskKey, facts: TaskReviewFacts })
+export const ReviewMember = Schema.Struct({ task: TaskKey, findings: TaskReviewFindings })
 export type ReviewMember = Of<typeof ReviewMember>
 export const ReviewGroup = Schema.NonEmptyArray(ReviewMember).check(Schema.makeFilter(
   (members) => new Set(members.map(({ task }) => task)).size === members.length,
 ))
 export type ReviewGroup = Of<typeof ReviewGroup>
-// One submission carries one fact set per reviewed task; a single review is a group of one.
+// One submission carries one findings set per reviewed task; a single review is a group of one.
 export const ReviewSubmission = Schema.Struct({ members: ReviewGroup })
 export type ReviewSubmission = Of<typeof ReviewSubmission>
-export const reviewOutcome = (facts: ReviewFacts): 'Holds' | 'Breaks' =>
-  facts.findings.length === 0 && facts.outcomes.every((outcome) => outcome._tag === 'Holds') ? 'Holds' : 'Breaks'
+export const reviewOutcome = (findings: ReviewFindings): 'Holds' | 'Breaks' =>
+  findings.notes.length === 0 && findings.outcomes.every((outcome) => outcome._tag === 'Holds') ? 'Holds' : 'Breaks'
 
 const sameRule = Schema.toEquivalence(Rule)
-export const ruleCoverage = (rules: readonly Of<typeof Rule>[], outcomes: ReviewFacts['outcomes']): 'Complete' | 'Incomplete' => {
+export const ruleCoverage = (rules: readonly Of<typeof Rule>[], outcomes: ReviewFindings['outcomes']): 'Complete' | 'Incomplete' => {
   if (outcomes.length !== rules.length) return 'Incomplete'
   const unmatched = [...outcomes]
   for (const rule of rules) {

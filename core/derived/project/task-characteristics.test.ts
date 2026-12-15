@@ -220,7 +220,7 @@ test('the CLI review wait prints the exact folders for the reviewing child', () 
     try {
       const printed: string[] = []
       const status = yield* Effect.promise(() => runProjectCli(['wait', '--noguide'], {
-        cwd: dir, isTTY: true,
+        cwd: dir,
         env: { ...process.env, ARISTOTELES_TOKEN: token },
         out: (text) => printed.push(text), err: (text) => printed.push(text),
       }))

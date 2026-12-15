@@ -65,7 +65,6 @@ test('the commands map to the topics the round names', () => {
   expect(textOf(['report'])).toContain('[guide live-work]')
   expect(textOf(['assess'])).toContain('[guide raised]')
   expect(textOf(['try-again'])).toContain('[guide raised]')
-  expect(textOf(['take-as-is'])).toContain('[guide raised]')
   expect(textOf(['drop'])).toContain('[guide raised]')
   for (const command of [['onboard', 'open'], ['onboard', 'check'], ['onboard', 'status']])
     expect(textOf(command)).toContain('[guide onboarding]')

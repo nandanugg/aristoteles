@@ -96,9 +96,20 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   const moves: MoveInput[] = []
   const from = project.phase._tag
   const value = proposal.subject.value
-  if (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
-      value._tag === 'Removed' || value._tag === 'Settings')
-    moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
+  switch (value._tag) {
+    case 'Staffing':
+    case 'Role':
+    case 'Settings':
+      moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
+      break
+    case 'Direction':
+    case 'Contract':
+      break
+    default: {
+      const _never: never = value
+      void _never
+    }
+  }
   const applyDirection = directionApplyMove(project, history.guidance, proposal)
   if (applyDirection) moves.push(applyDirection)
   if (proposal.subject._tag === 'Fix')
@@ -647,17 +658,17 @@ const moveFor = (
         if (pending) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
       }
       // The cohort is derived from the state before the report, never from the submitted
-      // order: a group report is all or nothing, and every member's facts are required.
+      // order: a group report is all or nothing, and every member's findings are required.
       const cohort = reviewCohort(project, head.key)
       if (cohort[0]?.key !== head.key)
         return Result.fail(refuse('WrongMove', Rationale.make('Start a group report at the group’s head.')))
       if (cohort.length !== group.length || cohort.some((task) =>
         !group.some(({ task: key }) => key === task.key)))
         return Result.fail(refuse('InvalidEvidence', Rationale.make(
-          'Report one fact set for every member of this review group.')))
+          'Report one set of findings for every member of this review group.')))
       const moves: MoveInput[] = []
       for (const task of cohort) {
-        const facts = group.find(({ task: key }) => key === task.key)!.facts
+        const findings = group.find(({ task: key }) => key === task.key)!.findings
         const stopping = taskDropRequest(task)
         if (stopping) return Result.fail(refuse('WrongMove', Rationale.make(
           'The sender requested a stop. Confirm the stop before dropping the task.')))
@@ -665,8 +676,8 @@ const moveFor = (
         if (reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||
             reviewing.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-        const report = { queuedIn: authenticated.queuedIn, facts }
-        const reviewed = reviewTask(project, task, reviewing, facts, history)
+        const report = { queuedIn: authenticated.queuedIn, findings }
+        const reviewed = reviewTask(project, task, reviewing, findings, history)
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {
           case 'Raised': {
@@ -715,13 +726,30 @@ const moveFor = (
         if (current.retryLimit === value.retryLimit && current.hostWait === value.hostWait)
           return Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
       }
-      const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
-        : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
-          : value._tag === 'Removed' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
-          : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
-            : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
-              : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + request.key.slice('proposal:'.length)) }
-                : undefined
+      const item: { readonly kind: Version['kind']; readonly name: Of<typeof Name> } | undefined = (() => {
+        switch (value._tag) {
+          case 'Direction': return { kind: 'Direction', name: value.name }
+          case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
+          case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
+          case 'Role': {
+            const { change } = value
+            switch (change._tag) {
+              case 'Added': return { kind: 'Role', name: Name.make('role:' + request.key.slice('proposal:'.length)) }
+              case 'Edited':
+              case 'Removed': return { kind: 'Role', name: Name.make(String(change.role)) }
+              default: {
+                const _never: never = change
+                return _never
+              }
+            }
+          }
+          case 'Contract': return undefined
+          default: {
+            const _never: never = value
+            return _never
+          }
+        }
+      })()
       const latest = item ? latestGuidance(history.guidance, item.kind, item.name) : undefined
       const previous = latest && item
         ? { _tag: 'Version' as const, version: { ...item, number: latest.number } }
@@ -762,28 +790,28 @@ const moveFor = (
     }
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
     case 'review': {
-      const { line, key, input: { facts, risk } } = request
+      const { line, key, input: { findings, risk } } = request
       const phase = project.proposals.get(key)?.phase
       if (!current || authenticated._tag !== 'Review' || phase?._tag !== 'Reviewing' ||
           authenticated.line !== line || authenticated.key !== key ||
           phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== current.key ||
           phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-      const input = { queuedIn: authenticated.queuedIn, facts, risk }
-      return reviewOutcome(facts) === 'Holds'
+      const input = { queuedIn: authenticated.queuedIn, findings, risk }
+      return reviewOutcome(findings) === 'Holds'
         ? moved({ line, key, from: 'Reviewing', move: 'next', input })
         : moved({ line, key, from: 'Reviewing', move: 'sendBack', input })
     }
   }
 }
-// The submission input carries `members`; a single review's facts are a group of one.
+// The submission input carries `members`; a single review's findings are a group of one.
 const normalizeReview = (input: unknown): unknown => {
   if (typeof input !== 'object' || input === null) return input
   const record = input as Record<string, unknown>
   if (record.line !== 'Task' || record.move !== 'review') return input
   const value = record.input
   if (typeof value !== 'object' || value === null || 'members' in value) return input
-  if (!('facts' in value)) return input
-  return { ...record, input: { members: [{ task: record.key, facts: value.facts }] } }
+  if (!('findings' in value)) return input
+  return { ...record, input: { members: [{ task: record.key, findings: value.findings }] } }
 }
 
 export const submit = (
@@ -1016,12 +1044,19 @@ const openingDiffers = (
 ): string | undefined => {
   const roles = new Map<string, ProposalValue>()
   for (const { name, value } of latestGuidanceItems(guidance, 'Role'))
-    if (value._tag === 'Role') roles.set(String(name), value)
+    if (value._tag === 'Role' && value.change._tag === 'Added') roles.set(String(name), value)
   const openingRoles = [input.roles.host, input.roles.pipeline, ...input.roles.work.values()]
   if (openingRoles.length !== roles.size) return 'The opening roles differ from the folder guidance.'
   for (const role of openingRoles) {
-    const value: ProposalValue = { _tag: 'Role', name: role.name, icon: role.icon,
-      ...role.responsibility.value }
+    const value: ProposalValue = {
+      _tag: 'Role',
+      change: {
+        _tag: 'Added',
+        name: role.name,
+        icon: role.icon,
+        ...role.responsibility.value,
+      },
+    }
     const stored = roles.get(String(role.key))
     if (!stored || !sameGuidanceValue(stored, value))
       return 'The opening roles differ from the folder guidance.'

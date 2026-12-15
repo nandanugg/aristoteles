@@ -22,6 +22,7 @@ import {
 import { hostRole, capacity, staffedIn, projectStaff, taskRole, ShortAnswer, CommandOutcome, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, type Of, type Projection, type Submission } from '../../../schema/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { readTrace, registeredChecks, replayReportRace } from './driver.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 import { replayQuestionAnswer } from './question.ts'
 import { replayStaffCapacity, replayStaffReplacementObservations } from './staff.ts'
@@ -112,7 +113,8 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
   }))),
 ))
 
-for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((path) =>
+for (const kind of kinds) {
+  test('staff capacity — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const linked = yield* sharedStaffing(journal)
@@ -189,6 +191,7 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
         expect(Result.getOrThrow(receiveProjectPayload(page, await response.json()))).toEqual(current)
         const projected = page.current()
         if (!projected) throw new Error('Expected the page projection')
+        expectConsistent(current)
         const cards = projectStaff(projected).map((staff) => ({ staff, capacity: capacity(projected, staff) }))
         const first = cards[0]
         if (!first?.capacity) throw new Error('Expected the shared staff card')
@@ -209,7 +212,8 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
       },
     }))
   }))),
-))
+  ))
+}
 
 for (const kind of kinds) test('staff replacement observations — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

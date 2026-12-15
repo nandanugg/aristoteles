@@ -32,7 +32,7 @@ opening roles and staffing seed the first project's folder and a later project o
 straight to Started with no onboarding. Staff reference roles by key and subscriptions by key;
 sessions keep the assignments they started with.
 
-- A submitted proposal after onboarding goes to a fresh reviewer who reports facts
+- A submitted proposal after onboarding goes to a fresh reviewer who reports findings
   and a Minor or Major change-size judgement. A held Minor change is accepted by
   that review; a held Major change waits for the owner, who decides through the
   host's relayed `Accept`, `SendBack`, or `Remove` with their words. The page shows

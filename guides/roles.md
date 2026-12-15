@@ -26,11 +26,11 @@ instruction. A `brief` is the staff instruction on a task, stage, direction, sta
 artifact.
 
 Every role also carries its `icon`: an http or https URL the host finds. The owner sees that
-icon on the role, or a plain placeholder when the URL is unreachable. Role and Responsibility
-proposals both require `icon`; the host changes a role's icon through the normal role or
-responsibility proposal flow.
+icon on the role, or a plain placeholder when the URL is unreachable. Role proposals (`Added`
+and `Edited`) both require `icon`; the host changes a role's icon through the normal role
+proposal flow.
 
-A sharper responsibility belongs to a responsibility proposal. A staffing change belongs to
+A sharper responsibility belongs to a Role `Edited` proposal. A staffing change belongs to
 the staffing proposal. The owner decides between them after reviewing the evidence.
 
 Every role is served by AI staff; staffing admits no person. A task names a `stage`; its
@@ -41,23 +41,26 @@ proposals, not Task results. There is no identity, login, or invite for anyone e
 ## A role that is not there yet
 
 The assessment comes first. When its evidence shows work that no existing role owns, propose a
-new Work role. The proposal value is a Role: its name, its `icon`, and the same summary,
-introduction, and duties a responsibility proposal carries. The proposal key names the new role
-key, so `proposal:builder` adds `role:builder`. R1–R3 review the value like a responsibility.
+new Work role. The proposal value is a `Role` with `change._tag: Added`: its name, its `icon`,
+and the same summary, introduction, and duties a role edit carries. The proposal key names the
+new role key, so `proposal:builder` adds `role:builder`. R1–R3 review `Added` and `Edited` role
+changes.
 
-Accepting the Role adds one role to the project. A role addition is always Major: the fresh
-review records its facts and the owner decides through the host, which relays `Accept`,
+Accepting the Role addition adds one role to the project. A role addition is always Major: the
+fresh review records its findings and the owner decides through the host, which relays `Accept`,
 `SendBack`, or `Remove` with their words. The pipeline shows the waiting proposal as its
-change diff only. Accepting the Role never changes another role; an accepted Responsibility proposal edits
-a role. A work role is removed by a Role removal proposal: a `Removed` value with the role key
-and why. Removal is always Major, applies folder-wide through that role's shared guidance item,
-and keeps the role record for any work still finishing. Host and Pipeline cannot be removed.
+change diff only. Accepting an `Added` Role never changes another role; an accepted `Edited`
+Role proposal edits a role. A work role is removed by a `Role` proposal with
+`change._tag: Removed` carrying the role key and `why`. Removal is always Major, applies
+folder-wide through that role's shared guidance item, and keeps the role record for any work
+still finishing. Host and Pipeline cannot be removed.
 Work at a removed role may finish or be moved, and its staff keep serving it until that work
 ends; no new task, part or review may be sent to it, and a new Direction cannot name it. A
-removed role may be added back later by a new Role proposal. The new role is uncovered until a
-staffing proposal assigns it to staff. No task may be sent to a stage whose role has no staff.
+removed role may be added back later by a new `Role` (`Added`) proposal. The new role is
+uncovered until a staffing proposal assigns it to staff. No task may be sent to a stage whose
+role has no staff.
 
-## A complete responsibility proposal
+## A complete role edit proposal
 
 ```yaml
 # schema: ProposalSubmission
@@ -68,16 +71,18 @@ input:
   subject: { _tag: Onboarding }
   previous: { _tag: None }
   value:
-    _tag: Responsibility
-    role: role:builder
-    icon: https://example.com/icons/builder.svg
-    summary:
-      lead: Turns an accepted direction into its declared deliverable.
-      points:
-        - Builds the assigned artifact against the direction.
-        - Reports the files and evidence its result rests on.
-    introduction: Read the brief and the accepted direction.
-    duties: [Build the assigned deliverable against its artifacts.]
+    _tag: Role
+    change:
+      _tag: Edited
+      role: role:builder
+      icon: https://example.com/icons/builder.svg
+      summary:
+        lead: Turns an accepted direction into its declared deliverable.
+        points:
+          - Builds the assigned artifact against the direction.
+          - Reports the files and evidence its result rests on.
+      introduction: Read the brief and the accepted direction.
+      duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 ## A complete role proposal
@@ -95,15 +100,17 @@ input:
   previous: { _tag: None }
   value:
     _tag: Role
-    name: Builder
-    icon: https://example.com/icons/builder.svg
-    summary:
-      lead: Turns an accepted direction into its declared deliverable.
-      points:
-        - Builds the assigned artifact against the direction.
-        - Reports the files and evidence its result rests on.
-    introduction: Read the brief and the accepted direction.
-    duties: [Build the assigned deliverable against its artifacts.]
+    change:
+      _tag: Added
+      name: Builder
+      icon: https://example.com/icons/builder.svg
+      summary:
+        lead: Turns an accepted direction into its declared deliverable.
+        points:
+          - Builds the assigned artifact against the direction.
+          - Reports the files and evidence its result rests on.
+      introduction: Read the brief and the accepted direction.
+      duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 ## A complete role removal proposal
@@ -119,7 +126,9 @@ input:
   subject: { _tag: Onboarding }
   previous: { _tag: None }
   value:
-    _tag: Removed
-    role: role:builder
-    why: The work no longer needs this role.
+    _tag: Role
+    change:
+      _tag: Removed
+      role: role:builder
+      why: The work no longer needs this role.
 ```

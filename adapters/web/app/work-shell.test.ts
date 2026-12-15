@@ -806,13 +806,13 @@ function shellModalHistory() {
   const snapshot = new Map<Of<typeof Name>, ProposalValue>([
     [Name.make('Direction/Delivery@1'), shellDirection],
     [Name.make('Role/role:host@1'), Schema.decodeUnknownSync(ProposalValue)({
-      _tag: 'Role', name: 'Host', icon: shellRole.host.icon, ...shellResponsibility,
+      _tag: 'Role', change: { _tag: 'Added', name: 'Host', icon: shellRole.host.icon, ...shellResponsibility },
     })],
     [Name.make('Role/role:pipeline@1'), Schema.decodeUnknownSync(ProposalValue)({
-      _tag: 'Role', name: 'Pipeline', icon: shellRole.pipeline.icon, ...shellResponsibility,
+      _tag: 'Role', change: { _tag: 'Added', name: 'Pipeline', icon: shellRole.pipeline.icon, ...shellResponsibility },
     })],
     [Name.make('Role/role:worker@1'), Schema.decodeUnknownSync(ProposalValue)({
-      _tag: 'Role', name: 'Worker', icon: shellRole.worker.icon, ...shellResponsibility,
+      _tag: 'Role', change: { _tag: 'Added', name: 'Worker', icon: shellRole.worker.icon, ...shellResponsibility },
     })],
     [Name.make('Staffing/staffing@1'), {
       _tag: 'Staffing', staff: new Map([[shellStaff.key, shellStaff]]), subscriptions: new Map(),

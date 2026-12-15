@@ -180,7 +180,7 @@ const approveContract = (journal: Journal, directory: string, project: Project, 
       throw new Error('Expected assigned contract review for ' + key)
     const accepted = (yield* cliProposal(journal, assigned.state, {
       read: assigned.state.read, line: 'Proposal', key: proposal, move: 'review',
-      input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+      input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })).state
     // Retire the finished proposal review child so only active children stay live.
     yield* projectRuns(directory, journal, {}, undefined, withStaffBrief).review
@@ -200,7 +200,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   state = (yield* recordTaskCommands(journal, key, state.read, [])).state
   const child = yield* startChild(journal, state, key, session, 'Review')
   return (yield* submit(journal, {
-    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    line: 'Task', key, read: child.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })) }))).state
 })
 
@@ -216,7 +216,7 @@ const reviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
         observed: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 } },
       },
     })),
-    findings: [],
+    notes: [],
   }
 }
 
@@ -380,7 +380,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal
                 line: 'Proposal',
                 key: v3Key,
                 move: 'review',
-                input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+                input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
               }, v3Actor))
               expect(failed._tag).toBe('Failure')
             } finally {
@@ -442,7 +442,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal
               line: 'Proposal',
               key: v3Key,
               move: 'review',
-              input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+              input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
             }, v3Actor)
 
             expect(observeBootstrap(directory, activeChildKey)).not.toBe('live')
@@ -485,7 +485,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal
               line: 'Task',
               key: first,
               move: 'review',
-              input: { facts: reviewFacts(current, first) },
+              input: { findings: reviewFacts(current, first) },
             }, {
               _tag: 'Review',
               session,

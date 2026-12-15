@@ -14,12 +14,12 @@ const stale = (why = 'The act or its move changed after it was read.') =>
   Result.fail(refuse('Stale', Rationale.make(why)))
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 
-// The session a relay must come from. During onboarding the host staff's latest session may
-// relay while it is Live; every other phase keeps the bound host session that active work uses.
+// The session a relay must come from. Once Started, active work keeps the bound host session;
+// in Onboarding, Activating, and RollingBack the host staff's latest session may relay while Live.
 export const relayingHostSession = (
   project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ) => {
-  if (project.phase._tag !== 'Onboarding') return boundHostSession(project, guidance)
+  if (project.phase._tag === 'Started') return boundHostSession(project, guidance)
   const staff = staffOf(project, hostRole(project).key, guidance)
   const session = staff && latestSession(project, staff)
   return session?._tag === 'Live' ? session : undefined
@@ -40,7 +40,8 @@ const relaying = (
   if (changed === undefined) return wrongMove('The move record does not exist.')
   if (changed > read) return stale('The move changed before the host read it.')
   // The applied event is the last ordinary move this act relays in its batch: one move for
-  // every ordinary act, or the draft open and its accept for a Settings change.
+  // every ordinary act, the draft open and its accept for a Settings change, or this act's own
+  // event when it relays no following move (such as Activation).
   const ordinary = relayedMoves({ ...project, read: ReadPosition.make(number) }, move)
   const act: RelayedAct = {
     key, move, words, relayedBy: actor.key, askedIn: number,

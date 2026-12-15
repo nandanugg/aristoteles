@@ -84,18 +84,24 @@ const staffing = (over: Readonly<Record<string, unknown>> = {}) =>
 const directionWith = (name: string) => Schema.decodeUnknownSync(Direction)( { ...baseDirection, name })
 
 const roleValue = (name = 'Writer') => Schema.decodeUnknownSync(ProposalValue)( {
-  _tag: 'Role', name, icon: 'https://example.test/roles/writer.svg',
-  summary: summary('Write the release notes.'), introduction: 'Own the notes.',
-  duties: ['Draft the notes', 'Check the facts'],
+  _tag: 'Role',
+  change: {
+    _tag: 'Added', name, icon: 'https://example.test/roles/writer.svg',
+    summary: summary('Write the release notes.'), introduction: 'Own the notes.',
+    duties: ['Draft the notes', 'Check the facts'],
+  },
 })
 
-const responsibilityValue = (over: Readonly<Record<string, unknown>> = {}) =>
+const editedRoleValue = (over: Readonly<Record<string, unknown>> = {}) =>
   Schema.decodeUnknownSync(ProposalValue)( {
-    _tag: 'Responsibility', role: hostRole.key, icon: hostRole.icon,
-    summary: summary('Host the project work.'), introduction: 'Keep the work moving.',
-    duties: ['Open tasks'],
-    ...over,
-  }) as Extract<Of<typeof ProposalValue>, { readonly _tag: 'Responsibility' }>
+    _tag: 'Role',
+    change: {
+      _tag: 'Edited', role: hostRole.key, icon: hostRole.icon,
+      summary: summary('Host the project work.'), introduction: 'Keep the work moving.',
+      duties: ['Open tasks'],
+      ...over,
+    },
+  }) as Extract<Of<typeof ProposalValue>, { readonly _tag: 'Role' }>
 
 const settingsValue = () => Schema.decodeUnknownSync(ProposalValue)( {
   _tag: 'Settings', retryLimit: 1, hostWait: 10,
@@ -110,7 +116,7 @@ const liveSession = Schema.decodeUnknownSync(LiveSession)( {
   address: { _tag: 'Pane', id: '%1' },
 })
 
-const emptyFacts = { outcomes: [], findings: [] }
+const emptyFindings = { outcomes: [], notes: [] }
 
 const drafting = (feedback: unknown = { _tag: 'None' }) => ({ _tag: 'Drafting', feedback })
 const reviewing = () => ({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: 1 } })
@@ -172,7 +178,7 @@ const hasLine = (lines: readonly DiffLine[], kind: DiffLine['kind'], text: strin
 describe('pipeline selection', () => {
   test('keeps live guidance proposals including Staffing and Fix subjects, and drops the rest', () => {
     const proposals = [
-      proposal({ key: 'proposal:resp', value: responsibilityValue(), phase: drafting(), changedIn: 8 }),
+      proposal({ key: 'proposal:resp', value: editedRoleValue(), phase: drafting(), changedIn: 8 }),
       proposal({
         key: 'proposal:staffing', value: staffing(), phase: drafting(), changedIn: 3,
         subject: { _tag: 'Fix' },
@@ -230,7 +236,7 @@ describe('pipeline cards', () => {
       proposer: { _tag: 'Session', key: sessionKey },
     })
     const humanProposal = proposal({
-      key: 'proposal:human', value: responsibilityValue(), phase: drafting(), changedIn: 2,
+      key: 'proposal:human', value: editedRoleValue(), phase: drafting(), changedIn: 2,
     })
     const current = project([staffingProposal, humanProposal], { guidanceSession: true })
     const plan = staffing()
@@ -241,7 +247,7 @@ describe('pipeline cards', () => {
     expect(String(pipelineAuthor(current, humanProposal))).toBe('you')
     expect(String(pipelineTitle(current, directionWith('Direction name')))).toBe('Direction name')
     expect(String(pipelineTitle(current, roleValue('Writer')))).toBe('Writer')
-    expect(String(pipelineTitle(current, responsibilityValue()))).toBe('Host')
+    expect(String(pipelineTitle(current, editedRoleValue()))).toBe('Host')
     expect(String(pipelineTitle(current, plan))).toBe('Staffing')
 
     const columns = pipelineColumns(current, planGuidance)
@@ -254,23 +260,23 @@ describe('pipeline cards', () => {
   test('shows stored risk where it exists and structural Major where the helper indicates it', () => {
     const storedMajor = proposal({
       key: 'proposal:major', value: directionWith('Major direction'),
-      phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'Stored reason.' } }),
+      phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Major', why: 'Stored reason.' } }),
       changedIn: 1,
     })
     const storedMinor = proposal({
-      key: 'proposal:minor', value: responsibilityValue(),
-      phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Minor' } }), changedIn: 2,
+      key: 'proposal:minor', value: editedRoleValue(),
+      phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Minor' } }), changedIn: 2,
     })
     const draftMinor = proposal({
-      key: 'proposal:draft-minor', value: responsibilityValue(),
-      phase: drafting({ _tag: 'Review', facts: emptyFacts, risk: { _tag: 'Minor' } }), changedIn: 3,
+      key: 'proposal:draft-minor', value: editedRoleValue(),
+      phase: drafting({ _tag: 'Review', findings: emptyFindings, risk: { _tag: 'Minor' } }), changedIn: 3,
     })
     const draftOwner = proposal({
-      key: 'proposal:draft-owner', value: responsibilityValue(),
+      key: 'proposal:draft-owner', value: editedRoleValue(),
       phase: drafting({ _tag: 'Owner', why: 'Owner sent it back.' }), changedIn: 4,
     })
-    const reviewingResponsibility = proposal({
-      key: 'proposal:review-resp', value: responsibilityValue(), phase: reviewing(), changedIn: 5,
+    const reviewingRoleEdit = proposal({
+      key: 'proposal:review-resp', value: editedRoleValue(), phase: reviewing(), changedIn: 5,
     })
     const reviewingDirection = proposal({
       key: 'proposal:review-dir', value: directionWith('Review direction'), phase: reviewing(), changedIn: 6,
@@ -279,7 +285,7 @@ describe('pipeline cards', () => {
       key: 'proposal:forced', value: directionWith('Forced direction'), phase: waiting(), changedIn: 7,
     })
     const current = project([
-      storedMajor, storedMinor, draftMinor, draftOwner, reviewingResponsibility, reviewingDirection, forcedWaiting,
+      storedMajor, storedMinor, draftMinor, draftOwner, reviewingRoleEdit, reviewingDirection, forcedWaiting,
     ])
     const map = new Map<Of<typeof Name>, ProposalValue>()
 
@@ -289,7 +295,7 @@ describe('pipeline cards', () => {
     expect(pipelineRisk(current, map, storedMinor)).toEqual({ _tag: 'Minor' })
     expect(pipelineRisk(current, map, draftMinor)).toEqual({ _tag: 'Minor' })
     expect(pipelineRisk(current, map, draftOwner)).toBeUndefined()
-    expect(pipelineRisk(current, map, reviewingResponsibility)).toBeUndefined()
+    expect(pipelineRisk(current, map, reviewingRoleEdit)).toBeUndefined()
     const forcedReview = pipelineRisk(current, map, reviewingDirection)
     expect(forcedReview?._tag).toBe('Major')
     expect(forcedReview?._tag === 'Major' ? String(forcedReview.why) : '').toContain('direction')
@@ -378,7 +384,7 @@ describe('pipeline diffs', () => {
     expect(hasLine(lines, 'add', 'Stage: Security')).toBe(true)
   })
 
-  test('a Role diff adds every field, and a Responsibility diff shows changed fields only', () => {
+  test('a Role diff adds every field for Added, and shows changed fields only for Edited', () => {
     const newRole = proposal({ key: 'proposal:writer', value: roleValue(), phase: drafting() })
     const empty = project([newRole])
     const roleLines = pipelineDiff(empty, new Map(), newRole)
@@ -388,11 +394,14 @@ describe('pipeline diffs', () => {
     expect(roleLines.every((line) => line.kind === 'add')).toBe(true)
 
     const before = Schema.decodeUnknownSync(ProposalValue)( {
-      _tag: 'Role', name: 'Host', icon: hostRole.icon,
-      summary: summary('Old lead.', ['Old point.', 'Keep point.']),
-      introduction: 'Old introduction.', duties: ['Old duty', 'Keep duty'],
+      _tag: 'Role',
+      change: {
+        _tag: 'Added', name: 'Host', icon: hostRole.icon,
+        summary: summary('Old lead.', ['Old point.', 'Keep point.']),
+        introduction: 'Old introduction.', duties: ['Old duty', 'Keep duty'],
+      },
     })
-    const after = responsibilityValue({
+    const after = editedRoleValue({
       summary: summary('New lead.', ['Keep point.']),
       introduction: 'New introduction.',
       duties: ['Keep duty', 'New duty'],
@@ -583,17 +592,17 @@ const guideDirection = Schema.decodeUnknownSync(Direction)({
 const renderPipelineFixture = () => project([
   proposal({ key: 'proposal:base', value: baseDirection, phase: accepted(1), changedIn: 1 }),
   proposal({ key: 'proposal:writer', value: roleValue('Writer'), phase: drafting(), changedIn: 2 }),
-  proposal({ key: 'proposal:resp-draft', value: responsibilityValue(), phase: drafting(), changedIn: 3 }),
+  proposal({ key: 'proposal:resp-draft', value: editedRoleValue(), phase: drafting(), changedIn: 3 }),
   proposal({ key: 'proposal:staffing', value: staffing(), phase: reviewing(), changedIn: 4 }),
   proposal({
     key: 'proposal:major', value: guideDirection,
-    phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'The direction purpose changes' } }),
+    phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Major', why: 'The direction purpose changes' } }),
     basis: { _tag: 'Version', version: { kind: 'Direction', name: baseDirection.name, number: 1 } },
     changedIn: 5,
   }),
   proposal({
-    key: 'proposal:resp-wait', value: responsibilityValue(),
-    phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'The role responsibility changes' } }),
+    key: 'proposal:resp-wait', value: editedRoleValue(),
+    phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Major', why: 'The role responsibility changes' } }),
     changedIn: 6,
   }),
   proposal({ key: 'proposal:settings', value: settingsValue(), phase: waiting(), changedIn: 7 }),
@@ -634,7 +643,7 @@ describe('workPipeline rendering', () => {
     const labels = pipelineCardLabels(tree)
     expect(labels).toEqual(expect.arrayContaining([
       expect.stringContaining('Role · Writer · by you · Major — A role is added.'),
-      expect.stringContaining('Responsibility · Host · by you'),
+      expect.stringContaining('Role · Host · by you'),
       expect.stringContaining('Staffing · Staffing · by you'),
       expect.stringContaining('Direction · Guide the release · by you · Major — The direction purpose changes'),
     ]))
@@ -673,7 +682,7 @@ describe('workPipeline rendering', () => {
     const { render } = mountPipeline(pipelineProps())
     const stack = findVNodes(render(), (node) => node.props.class === 'cstack')[0]!
     expect(stack.props['aria-label']).toBe('2 changes in Drafting')
-    expect(stack.props.title).toBe('Writer · Role, by you\nHost · Responsibility, by you')
+    expect(stack.props.title).toBe('Writer · Role, by you\nHost · Role, by you')
     const more = findVNodes(stack.props.children, (node) => node.props.class === 'more')[0]!
     expect(textOf(more)).toBe('+1 more')
   })
@@ -689,7 +698,7 @@ describe('workPipeline rendering', () => {
     expect(items).toHaveLength(2)
     expect(items.map((item) => pipelineCardLabels(item.props.children))).toEqual([
       [expect.stringContaining('Role · Writer')],
-      [expect.stringContaining('Responsibility · Host')],
+      [expect.stringContaining('Role · Host')],
     ])
   })
 

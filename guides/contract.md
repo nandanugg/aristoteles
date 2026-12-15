@@ -27,7 +27,7 @@ A contract proposal is reviewed like every proposal: a fresh review records the 
 and the Minor/Major change-size judgement. A Minor contract is accepted by that review with no
 owner gate; a Major one waits for the owner, who decides through the host's relayed `Accept`,
 `SendBack`, or `Remove` with their words (work guide relay). A broken promise is a
-parent-review finding whose text is exactly one promise, and the parent's return carries
+parent-review note whose text is exactly one promise, and the parent's return carries
 every broken promise with its evidence. It raises the parent with `ContractWrong`, which you
 fix with a new `Contract` proposal through the same path. A partition change needs a new
 contract: the earlier accepted version no longer admits dependent starts. A task names a stage

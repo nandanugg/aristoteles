@@ -74,7 +74,7 @@ const reviewedOnboarding = (dir, db, worker) => Effect.runPromise(Effect.scoped(
     if (!proposal) throw new Error('Missing proposal ' + key)
     const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
     return (yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', kind), risk: majorRisk('Owner review required.') },
+      ...line, move: 'review', input: { findings: evidence('Holds', kind), risk: majorRisk('Owner review required.') },
     }, { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })).state
   })
 
@@ -94,7 +94,7 @@ const reviewedOnboarding = (dir, db, worker) => Effect.runPromise(Effect.scoped(
   return { read: (yield* journal.eventsAfter(ReadPosition.make(0))).at(-1).number, staffingKey, directionKey }
 })))
 
-test('the owner terminal accepts and sends back while the AI shell is refused', async () => {
+test('owner-terminal onboard commands are refused even in a PTY while a launched staff token submits proposals', async () => {
   const { scratch, dir, db } = project()
   const tokenFile = join(scratch, 'staff-token')
   const launch = join(scratch, 'staff-launch')
@@ -111,32 +111,14 @@ exec sleep 60
     const fixture = await reviewedOnboarding(dir, db, worker)
     expect((await events(dir, db)).at(-1).number).toBe(fixture.read)
 
-    const refused = run(['onboard', 'accept', fixture.staffingKey, '--on=' + fixture.read], { dir, db })
-    expect(refused.code).toBe(1)
-    expect(refused.err).toContain('WrongActor')
-    expect(refused.err).toContain('The owner’s terminal is required for this choice.')
+    const refusedAccept = run(['onboard', 'accept', fixture.staffingKey, '--on=' + fixture.read], { dir, db, tty: true })
+    expect(refusedAccept.code).toBe(1)
+    expect(refusedAccept.out + refusedAccept.err).toContain('InvalidInput')
+    const refusedSendBack = run(['onboard', 'send-back', fixture.directionKey,
+      '--why=The direction needs a narrower rule.', '--on=' + fixture.read], { dir, db, tty: true })
+    expect(refusedSendBack.code).toBe(1)
+    expect(refusedSendBack.out + refusedSendBack.err).toContain('InvalidInput')
     expect((await events(dir, db)).at(-1).number).toBe(fixture.read)
-
-    const accepted = run(['onboard', 'accept', fixture.staffingKey, '--on=' + fixture.read], { dir, db, tty: true })
-    expect(accepted.code).toBe(0)
-    expect(accepted.out).toContain('Committed event ' + (fixture.read + 1) + '.')
-    const afterAccept = await events(dir, db)
-    expect(afterAccept.find(({ number }) => number === fixture.read + 1)).toMatchObject({
-      line: 'Proposal', key: fixture.staffingKey, from: 'WaitingForOwner', move: 'accept', actor: { _tag: 'Human' },
-    })
-    expect(afterAccept.find(({ number }) => number === fixture.read + 2))
-      .toMatchObject({ line: 'Project', move: 'apply' })
-    const afterAcceptRead = afterAccept.at(-1).number
-
-    const sentBack = run(['onboard', 'send-back', fixture.directionKey,
-      '--why=The direction needs a narrower rule.', '--on=' + afterAcceptRead], { dir, db, tty: true })
-    expect(sentBack.code).toBe(0)
-    expect(sentBack.out).toContain('Committed event ' + (afterAcceptRead + 1) + '.')
-    const afterSendBack = await events(dir, db)
-    expect(afterSendBack.find(({ number }) => number === afterAcceptRead + 1)).toMatchObject({
-      line: 'Proposal', key: fixture.directionKey, from: 'WaitingForOwner', move: 'sendBack',
-      actor: { _tag: 'Human' }, input: { why: 'The direction needs a narrower rule.' },
-    })
 
     const launched = run(['session', 'launch', worker.key], { dir, db, env: { TMUX_PANE: '%1' } })
     expect(launched.code).toBe(0)
@@ -149,6 +131,16 @@ exec sleep 60
     expect(token).toMatch(/^run\.[a-f0-9]{32}\.[a-f0-9]{64}$/u)
 
     const current = (await events(dir, db)).at(-1).number
+    writeFileSync(join(dir, 'accept-staffing.yaml'), Bun.YAML.stringify({
+      key: 'act:accept-staffing',
+      words: 'The owner accepted the staffing proposal.',
+      move: { _tag: 'Accept', proposal: fixture.staffingKey },
+    }))
+    const staffRelay = run(['act', 'relay', '--on=' + current, '--file=accept-staffing.yaml'],
+      { dir, db, env: { ARISTOTELES_TOKEN: token } })
+    expect(staffRelay.code).toBe(1)
+    expect(staffRelay.err).toContain('WrongActor')
+
     writeFileSync(join(dir, 'token-direction.yaml'), Bun.YAML.stringify({
       line: 'Proposal', key: 'proposal:token-direction', move: 'open',
       input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction },

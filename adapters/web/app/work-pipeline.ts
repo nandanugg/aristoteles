@@ -1,4 +1,4 @@
-// The pipeline bar: the live guidance changes (Direction, Role, Responsibility and Staffing)
+// The pipeline bar: the live guidance changes (Direction, Role and Staffing)
 // moving through Drafting -> Reviewing -> Waits for you, with a diff modal for a Major change
 // waiting for the owner. The page is view-only: the owner tells the host what to decide.
 //
@@ -48,7 +48,7 @@ export const PIPELINE_STAGES = [
 }[]
 export type PipelineStage = (typeof PIPELINE_STAGES)[number]['stage']
 
-const PIPELINE_KINDS = ['Direction', 'Role', 'Responsibility', 'Removed', 'Staffing'] as const
+const PIPELINE_KINDS = ['Direction', 'Role', 'Staffing'] as const
 export type PipelineKind = (typeof PIPELINE_KINDS)[number]
 const isPipelineKind = (tag: string): tag is PipelineKind =>
   (PIPELINE_KINDS as readonly string[]).includes(tag)
@@ -113,10 +113,29 @@ export const pipelineAuthor = (
 // The card title is the existing proposal title wording; the kind is the proposal value tag.
 export const pipelineTitle = (project: Project, value: ProposalValue): Of<typeof Words> =>
   Words.make(proposalTitle(project, value))
-export const pipelineSummary = (value: ProposalValue): Summary | undefined =>
-  value._tag === 'Direction' || value._tag === 'Role' || value._tag === 'Responsibility'
-    ? value.summary
-    : undefined
+export const pipelineSummary = (value: ProposalValue): Summary | undefined => {
+  switch (value._tag) {
+    case 'Direction': return value.summary
+    case 'Role': {
+      switch (value.change._tag) {
+        case 'Added':
+        case 'Edited': return value.change.summary
+        case 'Removed': return undefined
+        default: {
+          const exhaustive: never = value.change
+          return exhaustive
+        }
+      }
+    }
+    case 'Staffing':
+    case 'Settings':
+    case 'Contract': return undefined
+    default: {
+      const exhaustive: never = value
+      return exhaustive
+    }
+  }
+}
 
 interface PipelineCard {
   readonly key: Proposal['key']
@@ -314,9 +333,22 @@ const diffDirection = (
   }
 }
 
-type RoleLike = Extract<ProposalValue, { readonly _tag: 'Role' | 'Responsibility' }>
-const roleLikeOf = (value: ProposalValue | undefined): RoleLike | undefined =>
-  value?._tag === 'Role' || value?._tag === 'Responsibility' ? value : undefined
+type RoleLike = Extract<
+  Extract<ProposalValue, { readonly _tag: 'Role' }>['change'],
+  { readonly _tag: 'Added' | 'Edited' }
+>
+const roleLikeOf = (value: ProposalValue | undefined): RoleLike | undefined => {
+  if (value?._tag !== 'Role') return undefined
+  switch (value.change._tag) {
+    case 'Added':
+    case 'Edited': return value.change
+    case 'Removed': return undefined
+    default: {
+      const exhaustive: never = value.change
+      return exhaustive
+    }
+  }
+}
 
 const diffRole = (
   lines: PipelineDiffLine[], project: Project, beforeValue: ProposalValue | undefined, after: RoleLike,
@@ -454,20 +486,44 @@ export const pipelineDiff = (
   proposal: Proposal,
 ): readonly PipelineDiffLine[] => {
   const value = proposal.subject.value
-  if (!isPipelineKind(value._tag)) return []
-  const before = previousAcceptedValue(project, guidance, proposal)
-  const lines: PipelineDiffLine[] = []
   switch (value._tag) {
-    case 'Direction': diffDirection(lines, project, before, value); break
-    case 'Role':
-    case 'Responsibility': diffRole(lines, project, before, value); break
-    case 'Removed':
-      diffText(lines, pipelineDiffLabels.role, pipelineRoleNameWords(project, value.role), undefined)
-      diffText(lines, pipelineDiffLabels.why, undefined, String(value.why))
-      break
-    case 'Staffing': diffStaffing(lines, project, before, value); break
+    case 'Settings':
+    case 'Contract': return []
+    case 'Direction': {
+      const before = previousAcceptedValue(project, guidance, proposal)
+      const lines: PipelineDiffLine[] = []
+      diffDirection(lines, project, before, value)
+      return lines
+    }
+    case 'Role': {
+      const before = previousAcceptedValue(project, guidance, proposal)
+      const lines: PipelineDiffLine[] = []
+      switch (value.change._tag) {
+        case 'Added':
+        case 'Edited':
+          diffRole(lines, project, before, value.change)
+          return lines
+        case 'Removed':
+          diffText(lines, pipelineDiffLabels.role, pipelineRoleNameWords(project, value.change.role), undefined)
+          diffText(lines, pipelineDiffLabels.why, undefined, String(value.change.why))
+          return lines
+        default: {
+          const exhaustive: never = value.change
+          return exhaustive
+        }
+      }
+    }
+    case 'Staffing': {
+      const before = previousAcceptedValue(project, guidance, proposal)
+      const lines: PipelineDiffLine[] = []
+      diffStaffing(lines, project, before, value)
+      return lines
+    }
+    default: {
+      const exhaustive: never = value
+      return exhaustive
+    }
   }
-  return lines
 }
 
 const canOpenDiff = (card: PipelineCard): boolean =>

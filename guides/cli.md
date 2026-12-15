@@ -88,8 +88,8 @@ work brief "$ARISTOTELES_TOKEN" task:example
 work send "$ARISTOTELES_TOKEN" --on=<read> --file=task.yaml
 work report "$ARISTOTELES_TOKEN" task:example --on=<read> --file=report.yaml
 work track "$ARISTOTELES_TOKEN" task:example --on=<read> --file=operation.yaml
-work review "$ARISTOTELES_TOKEN" task:example --on=<read> --file=facts.yaml
-work review "$ARISTOTELES_TOKEN" proposal:direction --on=<read> --file=facts.yaml
+work review "$ARISTOTELES_TOKEN" task:example --on=<read> --file=findings.yaml
+work review "$ARISTOTELES_TOKEN" proposal:direction --on=<read> --file=findings.yaml
 work split "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
 work join-parts "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
 work redistribute "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
@@ -137,7 +137,7 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `report.yaml` | `work report` | `work guide task` (WorkResult) |
 | `operation.yaml` | `work track` | `work guide task` (Operation) |
 | `brief.yaml` | `work send-back` | `work guide split` (Correction) |
-| `facts.yaml` | `work review` | `work guide review` (TaskReviewFacts; a proposal review carries `{ facts, risk }`) |
+| `findings.yaml` | `work review` | `work guide review` (TaskReviewFindings; a proposal review carries `{ findings, risk }`) |
 | `assessment.yaml` | `work assess` | `work guide raised` (Assessment) |
 | `found.yaml` | `work drop/stopped` | `work guide raised` (Found) |
 | `question.yaml` | `work question` | `work guide live-work` (Question) |
@@ -232,7 +232,7 @@ found: { _tag: None }
 A complete fresh-review file:
 
 ```yaml
-# schema: TaskReviewFacts
+# schema: TaskReviewFindings
 outcomes:
   - _tag: Holds
     criterion:
@@ -247,18 +247,18 @@ outcomes:
     evidence:
       source: { _tag: Artifact, name: billing-service }
       observed: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1 }
-findings: []
+notes: []
 ```
 
-A grouped review wraps one facts set per task:
+A grouped review wraps one findings set per task:
 
 ```yaml
 # schema: ReviewSubmission
 members:
   - task: task:billing-fix
-    facts: { outcomes: [], findings: [] }
+    findings: { outcomes: [], notes: [] }
   - task: task:billing-check
-    facts: { outcomes: [], findings: [] }
+    findings: { outcomes: [], notes: [] }
 ```
 
 A complete assessment, finding, question, answer, and correction:

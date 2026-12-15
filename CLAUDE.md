@@ -73,11 +73,11 @@ declined act.
 
 ### The flows to reuse
 
-- **Approval.** A proposal (Direction, Staffing, Role including a role removal, Settings, Contract or Fix) is drafted and
+- **Approval.** A proposal (Direction, Staffing, Role with `change: Added | Edited | Removed`, Settings, Contract or Fix) is drafted and
   submitted. Onboarding drafts wait for the owner behind one acceptance: the page's one control,
   **Accept and activate**, or a host-relayed `Start {}` recording the owner's words, accepts
   every waiting onboarding draft and activates in one transaction, with artifacts and
-  instruction files approved implicitly. After activation a fresh reviewer reports facts and a
+  instruction files approved implicitly. After activation a fresh reviewer reports findings and a
   Minor or Major change-size judgement for every reviewed proposal, except a Settings change,
   which is the owner's own `accept` of its draft through a relayed `Settings` with no submit or
   review. A held Minor proposal is accepted on its review; a held Major proposal waits for the
@@ -89,14 +89,14 @@ declined act.
   project follows the folder's latest versions: the active artifact set is those declared by
   the latest accepted directions. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
-- **Role removal.** A `Removed` Role proposal value (`{ role, why }`) is always Major and is the
+- **Role removal.** A `Role` proposal with `change: Removed { role, why }` is always Major and is the
   next version of that role's shared guidance item, so it applies folder-wide. Host and Pipeline
   cannot be removed. Removal is allowed while work runs: existing tasks at the removed role still
   finish, move and review, with `roleOf` resolving active work, then removed work, then
   Host/Pipeline, and `rolesOf` listing active roles only. `Roles.removed` keeps the removed role
   record; admitted roles and new sends (root task, part, stage or reviewer) exclude it with
   `InvalidInput`, and a new Direction cannot name it. Staff keep serving the removed role until
-  its current work ends, and a later Role proposal may add the same role key back.
+  its current work ends, and a later Role proposal (`change: Added`) may add the same role key back.
 - **A person confirming.** This is a proposal waiting for the owner (a Major change, or an
   onboarding draft behind activation): the owner reviews guidance, never Task results. A task
   names its stage for its worker role and stores the reviewer role the sender chooses (any
@@ -105,7 +105,7 @@ declined act.
   takes no owner decision after onboarding, only browser-local display preferences (theme,
   animation, and sound on alerts); owner steps go through the host's relayed acts (`Answer`,
   `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`, `SendBack`, `Back`, `TryAgain`,
-  `Settings`, `Split`) and apply at once.
+  `Settings`, `Split`, `Usage`, `Activation`) and apply at once, with no separate owner terminal.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
   waits are listed in `core/derived/project/owner-waits.ts`; the page shows them on the project
   cards and raised task cards, read-only; the owner answers through the host.

@@ -50,7 +50,7 @@ export const readyProject = (
   if (proposal.phase._tag === 'Reviewing') {
     const reviewing = yield* assignProposalReview(journal, proposal, onboarding, submitted.state.read)
     const reviewed = yield* cliProposal(journal, reviewing.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds'), risk: { _tag: 'Major', why: Rationale.make('The direction changes.') } },
+      ...line, move: 'review', input: { findings: evidence('Holds'), risk: { _tag: 'Major', why: Rationale.make('The direction changes.') } },
     }, { _tag: 'Review', session: onboarding, ...line, queuedIn: proposal.changedIn })
     current = reviewed.state
   }
