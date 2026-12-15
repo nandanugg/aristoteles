@@ -1,5 +1,5 @@
 import {
-  capacity, latestSession, projectStaff, projectStaffing, rolesOf, staffOf, subscriptionOf,
+  capacity, latestSession, projectStaff, projectStaffing, rolesOf, staffByKey, staffOf, subscriptionOf,
   type Of, type Project, type Role, type Staff, type StaffCheck, type StaffKey, type StaffSession,
   type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
@@ -60,14 +60,15 @@ export const subscriptionsInUse = (project: Project): readonly Subscription[] =>
 
 // The five staff checks in their ruled order. A staff member is ready only when all five
 // facts are recorded; a partial staff shows the recorded count, never a zero state. The facts
-// are derived from the journal's Session check events on that staff's sessions.
+// are the staff's stored trial/opening checks unioned with the journal's Session check events
+// on that staff's sessions.
 const checkOrder: readonly Of<typeof StaffCheck>[] = [
   { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
 ]
 const recordedChecks = (
   project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
 ): ReadonlySet<Of<typeof StaffCheck>['_tag']> => {
-  const recorded = new Set<Of<typeof StaffCheck>['_tag']>()
+  const recorded = new Set((staffByKey(project, staff)?.checks ?? []).map(({ _tag }) => _tag))
   for (const event of events) {
     if (event.line !== 'Session' || event.move !== 'check') continue
     if (project.sessions.get(event.key)?.staff !== staff) continue

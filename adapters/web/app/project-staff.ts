@@ -22,8 +22,9 @@ export const sessionStatus = (props: Parameters<typeof SessionStatus>[0], key?: 
   html`<${SessionStatus} ...${props} key=${key} />`
 
 // A staff member's check status as a pill: green Ready only when all five check facts are
-// recorded, yellow with the recorded count otherwise, including a staff with no facts yet. The
-// open checks are named on hover; there is no red state.
+// recorded, yellow with the recorded count otherwise. The facts are the stored trial/opening
+// checks unioned with the staff's Session check events; staff always have at least one check,
+// so there is no zero state. The open checks are named on hover; there is no red state.
 function StaffCheckPill({ project, events, staff }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
