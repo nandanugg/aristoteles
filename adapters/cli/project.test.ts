@@ -14,7 +14,7 @@ import {
 } from '../../core/schema/project.ts'
 import { digest, journalGuidance, type Journal } from '../../core/services/project.ts'
 import { hostTaskGroups, nextHostReview } from '../../core/state/host-review.ts'
-import { fold } from '../../core/state/project.ts'
+import { fold, foldWithHistory } from '../../core/state/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
@@ -27,7 +27,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
-import { runProjectCli } from './project.ts'
+import { runProjectCli, taskReviewWaitText } from './project.ts'
 
 const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
@@ -480,3 +480,131 @@ test('work stopped on a review group head returns the peer to the queue at the g
     expect(stoppedEvents[0]?.actor._tag).toBe('Session')
     expect(stoppedEvents[1]?.actor).toEqual({ _tag: 'Human' })
   })))), 60_000)
+
+const historyStages = ['Plan the change', 'Make the change', 'Check the result'] as const
+const historyPart = (key: string) => ({
+  task: TaskKey.make('task:' + key),
+  name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.',
+  reviewer: 'role:pipeline',
+  labels: [],
+  artifact: { _tag: 'None' as const },
+  stage: 'Plan the change',
+  order: { _tag: 'Parallel' as const },
+  why: 'This part runs beside its sibling under the parent’s contract.',
+})
+const historyPromises = (version: string) => [
+  ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
+  ContractText.make('The later part reports the integrated change to the parent review.'),
+]
+const quotedContractOutcomes = (criteria: readonly { readonly _tag: string }[], file: string) => criteria
+  .filter(({ _tag }) => _tag === 'Contract')
+  .map((criterion) => ({
+    _tag: 'Holds' as const, criterion,
+    evidence: { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 } } },
+  }))
+const acceptHistoryContract = (
+  journal: Journal, project: Project, proposal: Of<typeof ProposalKey>, version: string,
+) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key: proposal } as const
+  const value = { _tag: 'Contract', promises: historyPromises(version), basis: { _tag: 'None' } }
+  const subject = { _tag: 'Contract', parent: parentKey } as const
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
+  }, { _tag: 'Staff', session })
+  const submitted = yield* cliProposal(journal, drafted.state, {
+    ...line, move: 'submit', input: { value },
+  }, { _tag: 'Staff', session })
+  const proposalRecord = submitted.state.proposals.get(proposal)
+  if (!proposalRecord) throw new Error('Missing contract proposal')
+  const assigned = yield* assignProposalReview(journal, proposalRecord, session, submitted.state.read)
+  const phase = assigned.state.proposals.get(proposal)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
+  return (yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
+})
+const finishHistoryPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
+  Effect.gen(function* () {
+    const working = project.tasks.get(key)?.phase._tag === 'Sent'
+      ? (yield* staffInput(journal, { line: 'Task', key, move: 'next', read: project.read, input: {} })).state
+      : project
+    const reported = yield* staffInput(journal, {
+      line: 'Task', key, read: working.read, move: 'next',
+      input: {
+        attempt: 1, answer: 'Checked result',
+        files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    })
+    const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
+    const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
+    const line = { line: 'Task', key } as const
+    return (yield* submit(journal, {
+      ...line, read: reviewer.state.read, move: 'review',
+      input: { facts: { outcomes: quotedContractOutcomes(taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(key)!), file), findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
+  })
+const reviewedParentWaitText = (journal: Journal) => Effect.gen(function* () {
+  const staged = Schema.decodeUnknownSync(Direction)({
+    ...direction,
+    standards: [],
+    ...stagesAndRelations(direction, historyStages.map((name) => ({ name, role: direction.stages[0]!.role }))),
+  })
+  const opened = yield* create(journal)
+  let state = yield* activateTasks(journal, opened.state, staged)
+  const firstPart = TaskKey.make('task:check-first')
+  const secondPart = TaskKey.make('task:check-second')
+  const { key: draftKey, ...draft } = draftFor(state, parentKey)
+  state = (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: state.read, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft,
+      partition: {
+        why: 'Run the independent parts together.',
+        reviewFit: 'The handoff fits one review.',
+        parts: [historyPart('check-first'), historyPart('check-second')],
+      },
+    },
+  })).state
+  state = yield* acceptHistoryContract(journal, state, ProposalKey.make('proposal:page-v1'), 'v1')
+  state = yield* finishHistoryPart(journal, state, firstPart, 'first.txt')
+  state = yield* acceptHistoryContract(journal, state, ProposalKey.make('proposal:page-v2'), 'v2')
+  const ready = yield* recordTaskCommands(journal, firstPart, state.read, [])
+  const assigned = yield* startChild(journal, ready.state, firstPart, session, 'Review')
+  const line = { line: 'Task', key: firstPart } as const
+  state = (yield* submit(journal, {
+    ...line, read: assigned.state.read, move: 'review',
+    input: {
+      facts: {
+        outcomes: quotedContractOutcomes(taskReviewCriteria(assigned.state, assigned.state.tasks.get(firstPart)!), 'first.txt'),
+        findings: [],
+      },
+    },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
+  state = yield* finishHistoryPart(journal, state, secondPart, 'second.txt')
+  const parent = state.tasks.get(parentKey)!
+  if (parent.phase._tag !== 'Reviewing') throw new Error('Expected parent to enter Reviewing')
+  const events = yield* journal.eventsAfter(ReadPosition.make(0))
+  const { history } = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot()))
+  return String(taskReviewWaitText(state, history, events, [parent], parentKey, state.read))
+})
+
+test('taskReviewWaitText lists only current contract criteria under Criteria this review checks', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const words = yield* reviewedParentWaitText(journal)
+    const [current] = words.split('Earlier execution contracts (history):')
+    expect(current).toContain('Criteria this review checks:')
+    expect(current).toContain(historyPromises('v2')[0]!)
+    expect(current).not.toContain(historyPromises('v1')[0]!)
+  })))))
+
+test('taskReviewWaitText labels an earlier part execution contract under Earlier execution contracts (history)', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const words = yield* reviewedParentWaitText(journal)
+    const [, earlier] = words.split('Earlier execution contracts (history):')
+    expect(earlier).toBeDefined()
+    expect(earlier).toContain(historyPromises('v1')[0]!)
+  })))))

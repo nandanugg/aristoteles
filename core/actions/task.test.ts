@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { sessionUpdates } from '../derived/project/session-read.ts'
 import { projectIntroductionWords, sessionUpdateWords } from '../../adapters/words/project.ts'
 import { acceptedDirections } from '../derived/project/next-step.ts'
+import { recheckUnaffected } from '../derived/project/guidance-changes.ts'
 import { Database } from 'bun:sqlite'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -11,11 +12,12 @@ import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { projectSubmission } from '../../adapters/web/project.ts'
 import { agree, readyActivation } from '../../src/store/project-activation.probe.ts'
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk, minorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, artifactQuote, boundHost, draftFor, resultInput, reviewAs, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Artifact, ContextValue, Direction, DirectionVersion, Label, Named, Brief, Name, PartOrder, ProposalKey, ReadPosition, acceptedVersion, boundHostSession, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskPromptCriteria, taskReviewer, taskRole, taskStandards, type Of, type Project } from '../schema/project.ts'
+import { Artifact, ContextValue, ContractText, Direction, DirectionVersion, Label, Named, Brief, Name, PartOrder, ProposalKey, ReadPosition, acceptedVersion, boundHostSession, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskPromptCriteria, taskReviewCriteria, taskReviewer, taskRole, taskStandards, type Of, type Project } from '../schema/project.ts'
+import { fold } from '../state/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { Authority, submit, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -847,4 +849,184 @@ test('Owner dropping a Raised task transitions it to Dropped', () =>
       input: { why: 'Artifact was removed.', found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
     })
     expect(dropped.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+  })))))
+
+const contractParentKey = TaskKey.make('task:sample')
+const contractPart = (key: string) => ({
+  task: TaskKey.make('task:' + key),
+  name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.',
+  reviewer: 'role:pipeline',
+  labels: [],
+  artifact: { _tag: 'None' as const },
+  stage: 'Plan the change',
+  order: { _tag: 'Parallel' as const },
+  why: 'This part runs beside its sibling under the parent’s contract.',
+})
+const contractPlan = (...parts: readonly ReturnType<typeof contractPart>[]) => ({
+  why: 'Run the independent parts together.',
+  reviewFit: 'The handoff fits one review.',
+  parts,
+})
+const openContractParent = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, partition: ReturnType<typeof contractPlan>,
+) => Effect.gen(function* () {
+  const { key: draftKey, ...draft } = draftFor(project, key)
+  return (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: project.read, move: 'open',
+    input: { _tag: 'Partition', ...draft, partition },
+  })).state
+})
+const contractPromises = (version: string) => [
+  ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
+  ContractText.make('The later part reports the integrated change to the parent review.'),
+]
+const acceptContractVersion = (
+  journal: Journal, project: Project, parent: Of<typeof TaskKey>, proposal: Of<typeof ProposalKey>, version: string,
+) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key: proposal } as const
+  const value = { _tag: 'Contract', promises: contractPromises(version), basis: { _tag: 'None' } }
+  const subject = { _tag: 'Contract', parent } as const
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
+  }, { _tag: 'Staff', session })
+  const submitted = yield* cliProposal(journal, drafted.state, {
+    ...line, move: 'submit', input: { value },
+  }, { _tag: 'Staff', session })
+  const proposalRecord = submitted.state.proposals.get(proposal)
+  if (!proposalRecord) throw new Error('Missing contract proposal')
+  const assigned = yield* assignProposalReview(journal, proposalRecord, session, submitted.state.read)
+  const phase = assigned.state.proposals.get(proposal)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
+  return (yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
+})
+const quotedContractOutcomes = (criteria: readonly { readonly _tag: string }[], file: string) => criteria
+  .filter(({ _tag }) => _tag === 'Contract')
+  .map((criterion) => ({
+    _tag: 'Holds' as const, criterion,
+    evidence: { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 } } },
+  }))
+const finishContractPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
+  Effect.gen(function* () {
+    const working = project.tasks.get(key)?.phase._tag === 'Sent'
+      ? (yield* beginPart(journal, project, key)).state : project
+    const reported = yield* staffInput(journal, {
+      line: 'Task', key, read: working.read, move: 'next',
+      input: {
+        attempt: 1, answer: 'Checked result',
+        files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    })
+    const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
+    const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
+    const line = { line: 'Task', key } as const
+    return (yield* submit(journal, {
+      ...line, read: reviewer.state.read, move: 'review',
+      input: { facts: { outcomes: quotedContractOutcomes(taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(key)!), file), findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
+  })
+const recheckAfterPartialContractRewrite = (journal: Journal) => Effect.gen(function* () {
+  let state = yield* partOrderProject(journal)
+  const first = TaskKey.make('task:stable-first')
+  state = yield* openContractParent(journal, state, contractParentKey, contractPlan(contractPart('stable-first'), contractPart('stable-second')))
+  state = yield* acceptContractVersion(journal, state, contractParentKey, ProposalKey.make('proposal:stable-v1'), 'v1')
+  state = yield* finishContractPart(journal, state, first, 'first.txt')
+  state = yield* acceptContractVersion(journal, state, contractParentKey, ProposalKey.make('proposal:stable-v2'), 'v2')
+  const ready = yield* recordTaskCommands(journal, first, state.read, [])
+  const assigned = yield* startChild(journal, ready.state, first, session, 'Review')
+  const line = { line: 'Task', key: first } as const
+  const criteria = taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!)
+  state = (yield* submit(journal, {
+    ...line, read: assigned.state.read, move: 'review',
+    input: { facts: { outcomes: quotedContractOutcomes(criteria, 'first.txt'), findings: [] } },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
+  state = yield* acceptContractVersion(journal, state, contractParentKey, ProposalKey.make('proposal:stable-v3'), 'v3')
+  return { state, first }
+})
+const reviewedParentWithEarlierContract = (journal: Journal) => Effect.gen(function* () {
+  let state = yield* partOrderProject(journal)
+  const first = TaskKey.make('task:check-first')
+  const second = TaskKey.make('task:check-second')
+  state = yield* openContractParent(journal, state, contractParentKey, contractPlan(contractPart('check-first'), contractPart('check-second')))
+  state = yield* acceptContractVersion(journal, state, contractParentKey, ProposalKey.make('proposal:page-v1'), 'v1')
+  state = yield* finishContractPart(journal, state, first, 'first.txt')
+  state = yield* acceptContractVersion(journal, state, contractParentKey, ProposalKey.make('proposal:page-v2'), 'v2')
+  const ready = yield* recordTaskCommands(journal, first, state.read, [])
+  const assigned = yield* startChild(journal, ready.state, first, session, 'Review')
+  const line = { line: 'Task', key: first } as const
+  state = (yield* submit(journal, {
+    ...line, read: assigned.state.read, move: 'review',
+    input: {
+      facts: {
+        outcomes: quotedContractOutcomes(taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!), 'first.txt'),
+        findings: [],
+      },
+    },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
+  return yield* finishContractPart(journal, state, second, 'second.txt')
+})
+
+test('Accepting a revised contract excludes an unchanged promise from the Recheck diff', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, first } = yield* recheckAfterPartialContractRewrite(journal)
+    const rechecked = state.tasks.get(first)?.phase
+    if (rechecked?._tag !== 'ReadyToReview' || rechecked.basis._tag !== 'Recheck') throw new Error('No recheck')
+    expect(rechecked.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([contractPromises('v3')[0]!])
+    expect(rechecked.basis.removed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([contractPromises('v2')[0]!])
+  })))))
+
+test('recheckUnaffected retains the prior outcome for a contract promise unchanged across versions', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, first } = yield* recheckAfterPartialContractRewrite(journal)
+    const rechecked = state.tasks.get(first)?.phase
+    if (rechecked?._tag !== 'ReadyToReview' || rechecked.basis._tag !== 'Recheck') throw new Error('No recheck')
+    expect(recheckUnaffected(state, state.tasks.get(first)!, rechecked.basis).flatMap((outcome) =>
+      'criterion' in outcome && outcome.criterion._tag === 'Contract' ? [outcome.criterion.text] : []))
+      .toEqual([contractPromises('v2')[1]!])
+  })))))
+
+test('taskReviewCriteria on a contract recheck asks only for the rewritten promise', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, first } = yield* recheckAfterPartialContractRewrite(journal)
+    const recheckReady = yield* recordTaskCommands(journal, first, state.read, [])
+    const recheckAssigned = yield* startChild(journal, recheckReady.state, first, session, 'Review')
+    const current = taskReviewCriteria(recheckAssigned.state, recheckAssigned.state.tasks.get(first)!)
+    expect(current.filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : ''))
+      .toEqual([contractPromises('v3')[0]!])
+  })))))
+
+test('Submitting a contract recheck review with only the rewritten promise completes the task to Done with the carried unchanged outcome', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, first } = yield* recheckAfterPartialContractRewrite(journal)
+    const recheckReady = yield* recordTaskCommands(journal, first, state.read, [])
+    const recheckAssigned = yield* startChild(journal, recheckReady.state, first, session, 'Review')
+    const line = { line: 'Task', key: first } as const
+    const current = taskReviewCriteria(recheckAssigned.state, recheckAssigned.state.tasks.get(first)!)
+    const done = (yield* submit(journal, {
+      ...line, read: recheckAssigned.state.read, move: 'review',
+      input: { facts: { outcomes: quotedContractOutcomes(current, 'first.txt'), findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(recheckAssigned.state, line)) }))).state
+    const phase = done.tasks.get(first)?.phase
+    if (phase?._tag !== 'Done') throw new Error('Expected the recheck to complete')
+    expect(phase.outcomes.flatMap((outcome) =>
+      'criterion' in outcome && outcome.criterion._tag === 'Contract' ? [outcome.criterion.text] : []))
+      .toEqual([contractPromises('v2')[1]!, contractPromises('v3')[0]!])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
+  })))))
+
+test('taskReviewCriteria on a Reviewing parent includes only the current contract promises', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = yield* reviewedParentWithEarlierContract(journal)
+    const parent = state.tasks.get(contractParentKey)!
+    expect(parent.phase._tag).toBe('Reviewing')
+    expect(taskReviewCriteria(state, parent).filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : ''))
+      .toEqual([...contractPromises('v2')])
   })))))
