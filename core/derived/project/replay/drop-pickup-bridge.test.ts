@@ -260,8 +260,7 @@ for (const kind of kinds) test('dropPickup witness — ' + kind, () =>
     expectConsistent(current)
     expect(yield* observe()).toEqual(initial)
 
-    for (let index = 1; index < trace.states.length; index++) {
-      const step = trace.states[index]!
+    for (const step of trace.states.slice(1)) {
       const expected = decodeShot(step.state)
       const before = yield* observe()
       const beforeRead = current.read

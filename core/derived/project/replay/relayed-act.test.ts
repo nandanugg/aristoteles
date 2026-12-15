@@ -13,6 +13,7 @@ import { create, open, ownerInput, session, staffInput, withJournal } from '../.
 import { acceptSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, artifactQuote, promptDirection, reportReview, send } from '../../../../src/store/task.probe.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked, type Plain } from './itf.probe.ts'
 
 const check = 'relayedAct'
@@ -134,22 +135,22 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
       forged: flags.forged, duplicate: flags.duplicate, stale: flags.stale, refused: flags.refused,
     })
     expect(observe()).toEqual(traceState(trace.states[0]!.state))
-    let step = 0
-    for (const state of trace.states.slice(1)) {
-      step += 1
-      const expected = traceState(state.state)
-      switch (state.action) {
+    let stepIndex = 0
+    for (const step of trace.states.slice(1)) {
+      stepIndex += 1
+      const expected = traceState(step.state)
+      switch (step.action) {
         case '': break
         case 'applyMove': {
-          const modelKey = String(picked(state.picks.key))
-          const recorded = String(picked(state.picks.recorded)) as Move
+          const modelKey = String(picked(step.picks.key))
+          const recorded = String(picked(step.picks.recorded)) as Move
           if ((modelKey !== 'K1' && modelKey !== 'K2') || !['TakeAsIs', 'Drop', 'Split'].includes(recorded))
             throw new Error('Unexpected applyMove picks')
           const made = recorded === 'Split'
-            ? yield* raisedForSplit(journal, current, 'split-' + step)
-            : yield* raisedForTake(journal, current, 'take-' + step)
+            ? yield* raisedForSplit(journal, current, 'split-' + stepIndex)
+            : yield* raisedForTake(journal, current, 'take-' + stepIndex)
           current = made.state
-          const move = moveFor(recorded, made.key, step)
+          const move = moveFor(recorded, made.key, stepIndex)
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act',
             key: prodKey(modelKey), move: 'relay', input: { words: words('The owner said so.'), move } }))
           expect(Result.isSuccess(result)).toBe(true)
@@ -167,16 +168,16 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           break
         }
         case 'infeasibleRelay': {
-          const move: Of<typeof ActMove> = { _tag: 'Drop', task: taskFrom('missing-' + step), why: why('Stop it.'), found: foundNow }
+          const move: Of<typeof ActMove> = { _tag: 'Drop', task: taskFrom('missing-' + stepIndex), why: why('Stop it.'), found: foundNow }
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act',
-            key: actKey('missing-' + step), move: 'relay', input: { words: words('The owner said so.'), move } }))
+            key: actKey('missing-' + stepIndex), move: 'relay', input: { words: words('The owner said so.'), move } }))
           expect(refused(result)).toBe(true)
           expect(Result.isFailure(result) && result.failure.code).toBe('InvalidInput')
           flags.refused = true
           break
         }
         case 'moveChanges': {
-          const made = yield* raisedForTake(journal, current, 'move-' + step)
+          const made = yield* raisedForTake(journal, current, 'move-' + stepIndex)
           if (made.state.tasks.get(made.key)?.phase._tag !== 'Raised')
             throw new Error('Expected the raised task to change')
           staleRead = made.state.read
@@ -192,7 +193,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           if (!staleRead || !movingKey) throw new Error('A late relay needs a changed move basis')
           const move: Of<typeof ActMove> = { _tag: 'Drop', task: movingKey, why: why('Stop it.'), found: foundNow }
           const result = yield* Effect.result(hostIn(journal, current, { read: staleRead, line: 'Act',
-            key: actKey('late-' + step), move: 'relay', input: { words: words('Again.'), move } }))
+            key: actKey('late-' + stepIndex), move: 'relay', input: { words: words('Again.'), move } }))
           expect(refused(result)).toBe(true)
           expect(Result.isFailure(result) && result.failure.code).toBe('Stale')
           flags.stale = true
@@ -202,14 +203,14 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           const move: Of<typeof ActMove> = { _tag: 'Drop', task: taskFrom('forged-target'),
             why: why('Stop it.'), found: foundNow }
           const result = yield* Effect.result(ownerInput(journal, { read: current.read, line: 'Act',
-            key: actKey('forged-' + step), move: 'relay', input: { words: words('I said so.'), move } }))
+            key: actKey('forged-' + stepIndex), move: 'relay', input: { words: words('I said so.'), move } }))
           expect(refused(result)).toBe(true)
           expect(Result.isFailure(result) && result.failure.code).toBe('WrongActor')
           flags.forged = true
           break
         }
         case 'duplicateRelay': {
-          const modelKey = String(picked(state.picks.key))
+          const modelKey = String(picked(step.picks.key))
           if (modelKey !== 'K1' && modelKey !== 'K2') throw new Error('Unexpected duplicate key')
           const existing = current.acts.get(prodKey(modelKey))
           if (!existing) throw new Error('A duplicate relay needs an applied act')
@@ -220,8 +221,9 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           flags.duplicate = true
           break
         }
-        default: throw new Error('Unexpected relayed act action: ' + state.action)
+        default: throw new Error('Unexpected relayed act action: ' + step.action)
       }
+      expectConsistent(current)
       if (guardedFault) break
       expect(observe()).toEqual(expected)
     }
