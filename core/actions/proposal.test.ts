@@ -9,18 +9,19 @@ import { launchNextReview, type Reviews } from '../../adapters/live/proposal.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { ownerProposals } from '../derived/project/review.ts'
-import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { activateTasks } from '../../src/store/task.probe.ts'
+import { startSession, create, open, ownerInput, session, staff, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { activateTasks, draftFor, reviewAs } from '../../src/store/task.probe.ts'
 import { initialStaffing, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
-import { cliProposal, direction, evidence, majorRisk, proposeStaffing, settingsValue } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk, minorRisk, proposeStaffing, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { applyProposalMove } from '../state/proposal.ts'
-import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, TaskKey, Rule, changeSizeReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, Words, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
+import { hostRole, boundHostSession, ContractText, ContractValue, Direction, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, TaskKey, Rule, acceptedContract, applicableContract, changeSizeReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, proposalText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, taskReviewCriteria, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, Words, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
-import { Authority, type AuthenticatedActor } from './project.ts'
-import { journalGuidance } from '../services/project.ts'
+import { Authority, submit, type AuthenticatedActor } from './project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
 import { assignProposalReview } from './proposal.ts'
-import { observeSession, readOpenProject, readProjectWithHistory, recordStaffCheck } from './staff-session.ts'
+import { observeSession, readOpenProject, readProjectWithHistory, recordStaffCheck, startChild } from './staff-session.ts'
+import { recordTaskCommands } from './task.ts'
 
 const first = { line: 'Proposal', key: ProposalKey.make('proposal:first') } as const
 const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { actor: Effect.succeed(actor) })
@@ -648,3 +649,210 @@ test('Resubmitting an onboarding proposal after the owner sends it back moves it
     })
   }))),
 ), 30_000)
+
+const contractParentKey = TaskKey.make('task:contract-action-parent')
+const contractStages = ['Plan the change', 'Make the change', 'Check the result'] as const
+
+const parallelPart = (key: string) => ({
+  task: TaskKey.make('task:' + key),
+  name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.',
+  reviewer: 'role:pipeline',
+  labels: [] as const,
+  artifact: { _tag: 'None' as const },
+  stage: 'Plan the change',
+  order: { _tag: 'Parallel' as const },
+  why: 'This part runs beside its sibling under the parent’s contract.',
+})
+
+const contractProject = (journal: Journal) => Effect.gen(function* () {
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction, standards: [],
+    ...stagesAndRelations(direction, contractStages.map((name) => ({ name, role: direction.stages[0]!.role }))),
+  })
+  const opened = yield* create(journal)
+  return yield* activateTasks(journal, opened.state, selected)
+})
+
+const openContractParent = (journal: Journal, project: Project, prefix: string) => Effect.gen(function* () {
+  const { key: draftKey, ...draft } = draftFor(project, contractParentKey)
+  return (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: project.read, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft,
+      partition: {
+        why: 'Run the parallel parts together.',
+        reviewFit: 'The handoff fits one review.',
+        parts: [parallelPart(prefix + '-first'), parallelPart(prefix + '-second')],
+      },
+    },
+  })).state
+})
+
+const contractPromises = (version: string) => [
+  ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
+  ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
+]
+
+const acceptParentContract = (
+  journal: Journal, project: Project, key: Of<typeof ProposalKey>, version: string,
+) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key } as const
+  const value = { _tag: 'Contract', promises: contractPromises(version), basis: { _tag: 'None' } }
+  const subject = { _tag: 'Contract', parent: contractParentKey } as const
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
+  }, staffAuthorityOf())
+  const submitted = yield* cliProposal(journal, drafted.state, {
+    ...line, move: 'submit', input: { value },
+  }, staffAuthorityOf())
+  const record = submitted.state.proposals.get(key)
+  if (!record) throw new Error('Missing contract proposal')
+  const assigned = yield* assignProposalReview(journal, record, session, submitted.state.read)
+  const phase = assigned.state.proposals.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
+  return (yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
+})
+
+const finishContractPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
+  Effect.gen(function* () {
+    const working = project.tasks.get(key)?.phase._tag === 'Sent'
+      ? (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
+      : project
+    const reported = yield* staffInput(journal, {
+      line: 'Task', key, read: working.read, move: 'next',
+      input: {
+        attempt: 1, answer: 'Checked result',
+        files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    })
+    const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
+    const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
+    const line = { line: 'Task', key } as const
+    return (yield* submit(journal, {
+      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    }).pipe(auth(reviewAs(reviewer.state, line)))).state
+  })
+
+const collectedContractParent = (journal: Journal, prefix: string) => Effect.gen(function* () {
+  let project = yield* contractProject(journal)
+  project = yield* openContractParent(journal, project, prefix)
+  project = yield* acceptParentContract(journal, project, ProposalKey.make('proposal:contract-' + prefix), prefix)
+  const accepted = acceptedContract(project, contractParentKey)
+  if (!accepted) throw new Error('Missing accepted contract')
+  const firstPart = TaskKey.make('task:' + prefix + '-first')
+  const secondPart = TaskKey.make('task:' + prefix + '-second')
+  project = yield* finishContractPart(journal, project, firstPart, prefix + '-first.txt')
+  project = yield* finishContractPart(journal, project, secondPart, prefix + '-second.txt')
+  return { project, accepted, firstPart, secondPart }
+})
+
+test('accepting a first contract proposal records its exact reviewed promises as version 1', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* contractProject(journal)
+    project = yield* openContractParent(journal, project, 'promise-v1')
+    project = yield* acceptParentContract(journal, project, ProposalKey.make('proposal:contract-v1'), 'v1')
+    expect(JSON.stringify(acceptedContract(project, contractParentKey)?.value.promises))
+      .toBe(JSON.stringify(contractPromises('v1')))
+    expect(Number(acceptedContract(project, contractParentKey)?.number)).toBe(1)
+  })))))
+
+test('accepting a second contract proposal advances the parent’s applicable contract to version 2 with the exact reviewed promises', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* contractProject(journal)
+    project = yield* openContractParent(journal, project, 'promise-v2')
+    project = yield* acceptParentContract(journal, project, ProposalKey.make('proposal:contract-v1'), 'v1')
+    project = yield* acceptParentContract(journal, project, ProposalKey.make('proposal:contract-v2'), 'v2')
+    expect(JSON.stringify(acceptedContract(project, contractParentKey)?.value.promises))
+      .toBe(JSON.stringify(contractPromises('v2')))
+    expect(Number(acceptedContract(project, contractParentKey)?.number)).toBe(2)
+    expect(JSON.stringify(applicableContract(project, project.tasks.get(contractParentKey)!, project.read)?.value.promises))
+      .toBe(JSON.stringify(contractPromises('v2')))
+  })))))
+
+test('opening a contract draft pins the parent’s current partition acceptedIn in its basis', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* contractProject(journal)
+    project = yield* openContractParent(journal, project, 'basis')
+    const line = { line: 'Proposal', key: ProposalKey.make('proposal:contract-basis') } as const
+    const value = { _tag: 'Contract', promises: contractPromises('basis'), basis: { _tag: 'None' } } as const
+    const draft = yield* cliProposal(journal, project, {
+      ...line, move: 'open', input: { subject: { _tag: 'Contract', parent: contractParentKey }, previous: { _tag: 'None' }, value },
+    }, staffAuthorityOf())
+    const pinned = draft.state.proposals.get(line.key)
+    const parent = draft.state.tasks.get(contractParentKey)
+    if (parent?.work._tag !== 'Parent' || pinned?.subject.value._tag !== 'Contract')
+      throw new Error('The contract draft must pin its basis')
+    expect(pinned.subject.value.basis).toEqual({ _tag: 'Present', partition: parent.work.acceptedIn })
+  })))))
+
+test('proposalText for a pinned contract draft includes its partition basis', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* contractProject(journal)
+    project = yield* openContractParent(journal, project, 'basis-text')
+    const line = { line: 'Proposal', key: ProposalKey.make('proposal:contract-basis-text') } as const
+    const value = { _tag: 'Contract', promises: contractPromises('basis-text'), basis: { _tag: 'None' } } as const
+    const draft = yield* cliProposal(journal, project, {
+      ...line, move: 'open', input: { subject: { _tag: 'Contract', parent: contractParentKey }, previous: { _tag: 'None' }, value },
+    }, staffAuthorityOf())
+    const pinned = draft.state.proposals.get(line.key)
+    const parent = draft.state.tasks.get(contractParentKey)
+    if (parent?.work._tag !== 'Parent' || pinned?.subject.value._tag !== 'Contract')
+      throw new Error('The contract draft must pin its basis')
+    expect(proposalText(pinned.subject.value)).toContain('"partition"')
+    expect(proposalText(pinned.subject.value)).toContain(String(Number(parent.work.acceptedIn)))
+  })))))
+
+test('a finished dependent part retains the accepted contract pinned at start in its Done attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, accepted, secondPart } = yield* collectedContractParent(journal, 'pinned')
+    const second = project.tasks.get(secondPart)
+    if (second?.phase._tag !== 'Done' || second.phase.result._tag !== 'Attempt')
+      throw new Error('Expected the dependent part result')
+    expect(second.phase.result.attempt.contract).toMatchObject({
+      _tag: 'Present', version: { acceptedIn: accepted.acceptedIn },
+    })
+  })))))
+
+test('a parent review omitting contract promise outcomes is refused with InvalidEvidence', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* collectedContractParent(journal, 'omit')
+    const reviewer = yield* startChild(journal, project, contractParentKey, session, 'Review')
+    const parentLine = { line: 'Task', key: contractParentKey } as const
+    const refused = yield* Effect.result(submit(journal, {
+      ...parentLine, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    }).pipe(auth(reviewAs(reviewer.state, parentLine))))
+    expect(refused).toMatchObject(missing('InvalidEvidence'))
+    expect(reviewer.state.tasks.get(contractParentKey)?.phase._tag).toBe('Reviewing')
+  })))))
+
+test('a parent review reporting Holds for every contract promise moves the parent to Done', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project } = yield* collectedContractParent(journal, 'holds')
+    const reviewer = yield* startChild(journal, project, contractParentKey, session, 'Review')
+    const parentLine = { line: 'Task', key: contractParentKey } as const
+    const quote = {
+      source: { _tag: 'None' as const },
+      observed: { _tag: 'Quote' as const, file: 'holds-second.txt', lines: { first: 1, last: 1 }, text: '7' },
+    }
+    const closed = yield* submit(journal, {
+      ...parentLine, read: reviewer.state.read, move: 'review', input: {
+        facts: {
+          outcomes: taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(contractParentKey)!).map((criterion) =>
+            ({ _tag: 'Holds' as const, criterion, evidence: quote })),
+          findings: [],
+        },
+      },
+    }).pipe(auth(reviewAs(reviewer.state, parentLine)))
+    expect(closed.state.tasks.get(contractParentKey)?.phase._tag).toBe('Done')
+  })))))
