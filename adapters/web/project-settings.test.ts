@@ -1,16 +1,15 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
-import { Authority } from '../../core/actions/project.ts'
+import { Authority, submit } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  ProposalKey, Refusal, settingsVersion, type Submission,
+  Markdown, ProposalKey, Rationale, Refusal, RelayedActKey, settingsVersion, type Submission,
 } from '../../core/schema/project.ts'
 import { journalGuidance, type Journal } from '../../core/services/project.ts'
-import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, settingsValue } from '../../src/store/proposal.probe.ts'
-import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
+import { create, open, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { settingsValue } from '../../src/store/proposal.probe.ts'
+import { ownerAuthority } from '../../src/store/question.probe.ts'
 import { projectSubmission } from './project.ts'
-import { settingsDraft, settingsRemove } from './app/project-gear.ts'
 
 // The page's own submission: the checked HTTP handler under the owner's authority.
 const postProject = (journal: Journal, input: Submission) => Effect.gen(function* () {
@@ -21,10 +20,8 @@ const postProject = (journal: Journal, input: Submission) => Effect.gen(function
   if (response.ok) return Result.succeed(yield* readOpenProject(journal))
   return Result.fail(Schema.decodeUnknownSync(Refusal)(body))
 })
-const pageSubmit = (journal: Journal) => (input: Submission) =>
-  Effect.runPromise(postProject(journal, input))
 
-test('a Settings proposal opened during onboarding keeps its owner submission path', () => withJournal((path) =>
+test('a Settings proposal opened and submitted during onboarding waits for the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -36,7 +33,7 @@ test('a Settings proposal opened during onboarding keeps its owner submission pa
     expect(Result.isSuccess(draft)).toBe(true)
     if (Result.isFailure(draft)) return
     const submitted = yield* postProject(journal, { read: draft.success.read, line: 'Proposal', key,
-      _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      _tag: 'submit', move: 'submit', input: { value } })
     expect(Result.isSuccess(submitted)).toBe(true)
     const reviewed = yield* readOpenProject(journal)
     expect(reviewed.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
@@ -44,29 +41,36 @@ test('a Settings proposal opened during onboarding keeps its owner submission pa
   }))),
 ))
 
-// The host has no relayed remove act; the owner removes a staff's unsubmitted Settings draft
-// with the existing checked Proposal remove through the page's owner submission path.
-test('the owner removes a staff Settings draft with the checked Proposal remove move', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+// The page has no settings-draft remove control: the owner decides at the host, which relays
+// Remove with the owner's words. A waiting Settings proposal ends Removed.
+test('the host removes a waiting Settings proposal with the relayed Remove and the owner’s words', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const live = yield* startFixtureSession(journal, opened.state)
-    const key = ProposalKey.make('proposal:settings-staff-draft')
-    const line = { line: 'Proposal', key } as const
-    const staffAuth = staffAuthorityOf(session)
-    yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
-      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
-    } }, staffAuth)
-    const blocked = yield* readOpenProject(journal)
-    expect(blocked.proposals.get(key)?.phase._tag).toBe('Drafting')
-    expect(blocked.proposals.get(key)?.proposer._tag).toBe('Session')
-    expect(settingsDraft(blocked)?.key).toBe(key)
-    const refused = yield* Effect.result(cliProposal(journal, blocked, { ...line, move: 'remove', input: {} }, staffAuth))
-    expect(Result.isFailure(refused) && refused.failure.code).toBe('WrongActor')
-    const failure = yield* Effect.promise(() => settingsRemove(blocked, pageSubmit(journal)))
-    expect(failure).toBeNull()
-    const removed = yield* readOpenProject(journal)
-    expect(removed.proposals.get(key)?.phase._tag).toBe('Removed')
-    expect(settingsDraft(removed)).toBeUndefined()
+    const key = ProposalKey.make('proposal:settings-remove')
+    const value = settingsValue(2, 5)
+    const draft = yield* postProject(journal, { read: live.state.read, line: 'Proposal', key, _tag: 'open', move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
+    expect(Result.isSuccess(draft)).toBe(true)
+    if (Result.isFailure(draft)) return
+    const submitted = yield* postProject(journal, { read: draft.success.read, line: 'Proposal', key,
+      _tag: 'submit', move: 'submit', input: { value } })
+    expect(Result.isSuccess(submitted)).toBe(true)
+    if (Result.isFailure(submitted)) return
+    const waiting = yield* readOpenProject(journal)
+    const host = [...waiting.sessions.values()].find((held) => held._tag === 'Live')
+    expect(host).toBeDefined()
+    if (!host) return
+    const words = Markdown.make('Remove that settings draft.')
+    const actKey = RelayedActKey.make('act:settings-remove')
+    const committed = yield* submit(journal, {
+      read: waiting.read, line: 'Act', key: actKey, move: 'relay',
+      input: { words, move: { _tag: 'Remove', proposal: key, why: Rationale.make('The owner does not want this change.') } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: host } as const) }))
+    expect(committed.event).toMatchObject({ line: 'Act', key: actKey, from: null, move: 'relay' })
+    expect(committed.state.acts.get(actKey)?.words).toBe(words)
+    expect(committed.state.proposals.get(key)?.phase._tag).toBe('Removed')
+    expect(settingsVersion(committed.state, journalGuidance(journal).snapshot())).toBeUndefined()
   }))),
 ))

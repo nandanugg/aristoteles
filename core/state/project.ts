@@ -358,16 +358,15 @@ const applyQuestionMove = (
   }
 }
 
-// The relay and the owner's yes run the move's own guard against the acting read
-// before they commit. The following move event checks it again as defense in depth.
+// The relay runs the move's own guard against the acting read before it commits. The
+// following move event checks it again as defense in depth.
 const precheckActMove = (
   project: Project, event: StoredEvent, history: History,
 ): Result.Result<Project, Refusal> => {
-  if (event.line !== 'Act' || (event.from !== null && event.move !== 'accept')) return Result.succeed(project)
+  if (event.line !== 'Act') return Result.succeed(project)
   const act = project.acts.get(event.key)
   if (!act) return Result.succeed(project)
-  // A direct move is applied at once, so its guard runs against the host's read.
-  // An asked move is checked when the owner says yes, not when the host relays it.
+  // Every relayed move is applied at once, so its guard runs against the host's read.
   if (act.phase._tag !== 'Applied') return Result.succeed(project)
   // The move and every companion it opens in this batch are checked in order; a Settings
   // act opens its draft and accepts it as two events.

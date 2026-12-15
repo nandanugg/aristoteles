@@ -3,10 +3,10 @@
 ## A fresh review
 
 A reported result, or a proposal submitted outside onboarding, goes to a fresh child of the
-staff that serves the reviewer's role. An onboarding proposal has no fresh child: the owner
-reviews it on the page or in the conversation. Run the command printed by `work wait` for your
-fresh child. A review judges one deliverable against the artifact it names; the direction
-declares both.
+staff that serves the reviewer's role. An onboarding proposal has no fresh child: the drafts
+wait for the owner behind the single **Accept and activate** step, or a relayed `Start`. Run
+the command printed by `work wait` for your fresh child. A review judges one deliverable
+against the artifact it names; the direction declares both.
 
 A task names a `stage` for its worker role and the sender chooses its `reviewer` role (any
 role, including the worker's own for self-review), served by AI staff. A pass moves the task to
@@ -94,10 +94,36 @@ journal order.
 
 ## A proposal review
 
-Give one outcome for each built-in rule printed by wait. Copy the complete `criterion` into each
-outcome, and quote the submitted `proposal.json` at the stated lines. A proposal review's quote is
-a plain Quote: unlike task evidence it carries no `source` field. The owner decides whether to
-accept the exact reviewed version.
+A fresh proposal review judges every reviewed proposal kind except a Settings change. Give one
+outcome for each built-in rule printed by wait, including the F1 change-size rule, copy the
+complete `criterion` into each outcome, and quote the submitted `proposal.json` at the stated
+lines. A proposal review's quote is a plain Quote: unlike task evidence it carries no `source`
+field. The proposal review file carries `{ facts, risk }`, where `facts` is the fact set and
+`risk` is the fresh reviewer's change-size judgement: `{ _tag: Minor }` or
+`{ _tag: Major, why }`.
+
+The change-size rule:
+
+> A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or
+> role is added or removed, a stage changes role, a staff member is added, removed or changes
+> model, or an artifact is removed; every other change is Minor.
+
+So standards, rules, scopes, brief and summary-point wording, an added artifact, a contract
+between parts, and a fix within those are Minor; a changed direction purpose, an added, removed
+or renamed stage (remove plus add), an added or removed relation or role, a stage changing
+role, an added or removed staff member or changed model, or a removed artifact is Major. The
+engine refuses a Minor judgement when the submitted values show a Major change (for example a
+changed summary lead, a removed stage, a stage changing role, a staffing model change, or a
+removed artifact).
+
+When the review holds a Minor proposal, that review accepts it: the proposal moves to
+`Accepted` with no owner step. When the review holds a Major proposal, it moves to
+`WaitingForOwner` with the review facts and the Major reason. The page shows a proposal waiting
+for the owner as its change only, with no accept, send-back or remove control. The owner decides
+in conversation with the host, which relays `Accept`, `SendBack` with their words, or `Remove`
+with their words (work guide relay). A broken review sends a revised draft back to its proposer; a
+changed version goes through fresh review again. Settings stays the owner's own act through a
+relayed `Settings` after activation.
 
 Every built-in proposal rule names the practice file it enforces in its source. Its text names
 the guide to reread, and the feedback on a break repeats that guide.

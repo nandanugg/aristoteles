@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
   actorFor, type ReadPosition, activeRunCount, currentQuestion, parentOf, runConcurrency, runRoot, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt, workSession,
-  contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent, type Timestamp,
+  contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type Task, type StoredEvent, type Timestamp,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -15,7 +15,7 @@ export type Selection =
   | {
       readonly _tag: 'Available'
       readonly subject: { readonly _tag: 'Task'; readonly task: Task } | { readonly _tag: 'Question'; readonly question: Question; readonly owner: QuestionEvent['owner'] }
-        | { readonly _tag: 'Proposal'; readonly proposal: Proposal } | { readonly _tag: 'Act'; readonly act: RelayedAct }
+        | { readonly _tag: 'Proposal'; readonly proposal: Proposal }
       readonly for: 'Report' | 'Answer' | 'Choose' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
       readonly read: Of<typeof ReadPosition>
     }
@@ -147,20 +147,17 @@ export const availableSteps = (
     // step, never as per-proposal owner choices.
     if (project.phase._tag === 'Onboarding' && proposal.subject._tag === 'Onboarding') continue
     const duty = proposalLine[proposal.phase._tag].owes
-    // The owner owes every WaitingForOwner proposal. A Risky fix waits after its review; a
-    // Direct fix only reaches here when its acceptance was refused and the owner must decide.
+    // The owner owes every WaitingForOwner proposal: a Major change waits after its review
+    // (and onboarding drafts wait behind the single activation step).
     const owner = duty === 'Owner' && actor?._tag === 'Human'
     const proposer = actorFor(project, proposal.proposer)
     const proposing = duty === 'Proposer' && actor && proposer && sameActor(proposer, actor)
     if (owner || (proposing && proposal.subject._tag !== 'Fix')) due.push({ _tag: 'Available', subject: { _tag: 'Proposal', proposal },
       for: actor?._tag === 'Human' ? 'Choose' : 'Report', read: project.read })
   }
-  if (authority._tag === 'Human')
-    for (const act of project.acts.values())
-      if (act.phase._tag === 'Asked') due.push({ _tag: 'Available', subject: { _tag: 'Act', act }, for: 'Choose', read: project.read })
   const since = ({ subject }: AvailableStep) =>
     (subject._tag === 'Task' ? subject.task : subject._tag === 'Question' ? subject.question
-      : subject._tag === 'Act' ? subject.act : subject.proposal).changedIn
+      : subject.proposal).changedIn
   return due.sort((left, right) => since(left) - since(right))
 }
 

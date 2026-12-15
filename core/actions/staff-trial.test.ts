@@ -64,7 +64,7 @@ const proposeOpen = (key: Of<typeof ProposalKey>, plan: StaffingPlan) => ({
 })
 const proposeDraftSubmit = (key: Of<typeof ProposalKey>, plan: StaffingPlan) => ({
   line: 'Proposal', key, move: 'submit',
-  input: { value: staffingValue(plan), risk: { _tag: 'None' as const } },
+  input: { value: staffingValue(plan) },
 })
 
 test('project opening stores observed host checks and refuses an unobserved host', () =>
@@ -419,7 +419,6 @@ test('a Fix staffing submit trials changed non-host staff and stores the passed 
     const committed = yield* onboardWith(journal, probe.probe, assessed.read, {
       line: 'Proposal', key, move: 'submit', input: {
         subject: { _tag: 'Fix', task: taskKey },
-        risk: { _tag: 'Risky', why: Rationale.make('The stronger model fixes the staff miss.') },
         value: staffingValue(changedPlan),
       },
     }, staffAuthorityOf(session))

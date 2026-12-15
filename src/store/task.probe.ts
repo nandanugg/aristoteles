@@ -29,19 +29,21 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   const drafted = yield* cliProposal(journal, current, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: previous ? { _tag: 'Version', version: 'value' in previous ? {
     kind: 'Direction', name: previous.value.name, number: previous.number,
   } : previous } : { _tag: 'None' } } })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing direction to approve')
   // Onboarding directions wait for the owner directly; a later version still has its review.
   let available = submitted.state
   if (proposal.phase._tag === 'Reviewing') {
     const reviewing = yield* assignProposalReview(journal, proposal, active, submitted.state.read)
-    const reviewed = yield* cliProposal(journal, reviewing.state, { ...line, move: 'review', input: { facts: evidence('Holds') } },
-      { _tag: 'Review', session: active, ...line, queuedIn: proposal.changedIn })
+    const reviewed = yield* cliProposal(journal, reviewing.state, {
+      ...line, move: 'review', input: { facts: evidence('Holds'), risk: { _tag: 'Major', why: Rationale.make('The direction changes.') } },
+    }, { _tag: 'Review', session: active, ...line, queuedIn: proposal.changedIn })
     available = reviewed.state
   }
-  const accepted = yield* cliProposal(journal, available, { ...line, move: 'accept', input: {} })
-  return existing ? accepted.state : (yield* observeSession(journal, accepted.state, key, 'Ended')).state
+  const acceptedState = available.proposals.get(proposalKey)?.phase._tag === 'Accepted' ? available
+    : (yield* cliProposal(journal, available, { ...line, move: 'accept', input: {} })).state
+  return existing ? acceptedState : (yield* observeSession(journal, acceptedState, key, 'Ended')).state
 })
 
 const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])

@@ -4,8 +4,8 @@ The sender judges what fits the assignee's staff and model. For a root task, the
 sender. For a part, the staff serving the parent task's stage role is the sender. The owner is
 the only person who can access the project, and staffing is AI staff only.
 
-To send a root with parts, use `work send --on=<read> --file=split.yaml` from the owner's
-terminal. Include `partition` in the normal brief, along with the parent task's `stage`. For a
+To send a root with parts, use `work send --on=<read> --file=split.yaml` from the bound host
+session. Include `partition` in the normal brief, along with the parent task's `stage`. For a
 sent, raised, or already split task, use
 `work split [<token>] <task-key> --on=<read> --file=split.yaml` with the partition as the
 file's top-level record.

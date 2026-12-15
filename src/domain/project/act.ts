@@ -3,15 +3,21 @@ import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
 import { PartitionDraft, taskDropDisposition, taskMembership } from './task-tree.ts'
 import { FoundField, attemptToDrop, raisedReason, unsettledAttempt } from './task.ts'
-import { line, Risk } from './lines.ts'
+import { line } from './lines.ts'
+import { Budget } from './direction.ts'
+import { guidanceOfProject } from './staff.ts'
+import { settingsOf, type ProposalValue } from './proposal.ts'
 import {
-  Brief, EventNumber, HostWait, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
-  RetryLimit, StaffSessionKey, StoredActor, Summary, TaskKey, type Of,
+  Brief, EventNumber, HostWait, Markdown, Name, ProposalKey, QuestionKey, Rationale, RelayedActKey,
+  RetryLimit, StaffSessionKey, Summary, TaskKey, type Of,
 } from './values.ts'
 
+// Extending a run's budget is the owner's act on a Budget raise: each dimension is
+// Unlimited (unchanged) or Limited with max >= 1, and at least one dimension is Limited.
+export const addBudgetInput = Schema.Struct({ value: Budget })
+
 // The finite ActMove is one existing line action, with its checked input; Settings opens
-// and accepts the Settings draft on the owner's behalf. Only the judged split move carries
-// the host's risk judgement; every other move's destination and risk follow its bucket (B24).
+// and accepts the Settings draft on the owner's behalf. A relayed act applies at once.
 export const ActMove = Schema.Union([
   Schema.TaggedStruct('Answer', { owner: QuestionOwner, key: QuestionKey, answer: Answer }),
   Schema.TaggedStruct('SendBack', { proposal: ProposalKey, why: Rationale }),
@@ -22,16 +28,14 @@ export const ActMove = Schema.Union([
   Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
   // The owner's settings change: its values and the owner's reason.
   Schema.TaggedStruct('Settings', { retryLimit: RetryLimit, hostWait: HostWait, why: Rationale }),
-  Schema.TaggedStruct('Split', { task: TaskKey, partition: PartitionDraft, risk: Risk }),
+  Schema.TaggedStruct('AddBudget', { task: TaskKey, ...addBudgetInput.fields }),
+  Schema.TaggedStruct('Remove', { proposal: ProposalKey, why: Rationale }),
+  Schema.TaggedStruct('Start', {}),
+  Schema.TaggedStruct('Split', { task: TaskKey, partition: PartitionDraft }),
 ])
 export type ActMove = Of<typeof ActMove>
 
-export const ActPhase = Schema.Union([
-  Schema.TaggedStruct('Asked', {}),
-  Schema.TaggedStruct('Applied', { in: EventNumber }),
-  // `by` keeps the owner's decline distinct from the host's withdrawal of its own ask.
-  Schema.TaggedStruct('Declined', { why: Rationale, by: StoredActor }),
-])
+export const ActPhase = Schema.TaggedStruct('Applied', { in: EventNumber })
 export type ActPhase = Of<typeof ActPhase>
 
 export const RelayedAct = Schema.Struct({
@@ -45,52 +49,21 @@ export const RelayedAct = Schema.Struct({
 })
 export type RelayedAct = Of<typeof RelayedAct>
 
-const empty = Schema.Record(Schema.String, Schema.Never)
 const relayed = Schema.Struct({ words: Markdown, move: ActMove })
 export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields })
 export type RelayedActDraft = Of<typeof RelayedActDraft>
-const why = Schema.Struct({ why: Rationale })
 
-// One act line: the host relays the owner's words, and a wide act waits for the owner.
+// One act line: the host relays the owner's words, and the act applies on relay.
 export const actLine = line({
   null: { from: Schema.Null, owes: 'Host', moves: {
-    relay: { to: ['Asked', 'Applied'], input: relayed, submission: { move: 'relay', input: relayed } },
-  } },
-  Asked: { from: Schema.Literal('Asked'), owes: 'Owner', moves: {
-    accept: { to: ['Applied'], input: empty, submission: { move: 'accept', input: empty } },
-    decline: { to: ['Declined'], input: why, submission: { move: 'decline', input: why } },
-    withdraw: { to: ['Declined'], input: why, owes: 'Host', submission: { move: 'withdraw', input: why } },
+    relay: { to: ['Applied'], input: relayed, submission: { move: 'relay', input: relayed } },
   } },
   Applied: { from: Schema.Literal('Applied'), owes: 'None', moves: {} },
-  Declined: { from: Schema.Literal('Declined'), owes: 'None', moves: {} },
 })
-
-export type Bucket = 'Direct' | 'Ask' | 'Judged'
-export const moveBucket = (move: ActMove): Bucket => {
-  switch (move._tag) {
-    case 'Answer': case 'SendBack': case 'Back': case 'TakeAsIs': case 'TryAgain':
-    case 'Settings':
-      return 'Direct'
-    case 'Drop': case 'Accept': return 'Ask'
-    case 'Split': return 'Judged'
-  }
-}
-
-const askedWhy = Rationale.make('This move waits for the owner’s yes.')
-
-// The destination and its risk follow the move's ruling-5 bucket, never the host. Only the
-// judged split move carries the host's own risk judgement, so it is part of that move.
-export const relayedRisk = (move: ActMove): Risk => {
-  switch (moveBucket(move)) {
-    case 'Direct': return { _tag: 'Direct' }
-    case 'Ask': return { _tag: 'Risky', why: askedWhy }
-    case 'Judged': return move._tag === 'Split' ? move.risk : { _tag: 'Direct' }
-  }
-}
 
 export const moveTask = (move: ActMove) => {
   switch (move._tag) {
-    case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split': return move.task
+    case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split': case 'AddBudget': return move.task
     default: return undefined
   }
 }
@@ -102,24 +75,19 @@ const questionOf = (project: Project, move: Extract<ActMove, { _tag: 'Answer' }>
     case 'Proposal': return project.proposals.get(move.owner.key)?.questions.get(move.key)
   }
 }
-const proposalOf = (project: Project, move: Extract<ActMove, { _tag: 'SendBack' | 'Accept' }>) =>
+const proposalOf = (project: Project, move: Extract<ActMove, { _tag: 'SendBack' | 'Accept' | 'Remove' }>) =>
   project.proposals.get(move.proposal)
 
-// The move's latest change, the basis the relay and the yes are checked against.
+// The move's latest change, the basis the relay is checked against.
 export const moveChangedIn = (project: Project, move: ActMove): Of<typeof EventNumber> | undefined => {
   switch (move._tag) {
     case 'Answer': return questionOf(project, move)?.changedIn
-    case 'SendBack': case 'Accept': return proposalOf(project, move)?.changedIn
-    case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split':
+    case 'SendBack': case 'Accept': case 'Remove': return proposalOf(project, move)?.changedIn
+    case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split': case 'AddBudget':
       return project.tasks.get(move.task)?.changedIn
-    case 'Settings': return project.changedIn
+    case 'Start': case 'Settings': return project.changedIn
   }
 }
-
-const sameMove = Schema.toEquivalence(ActMove)
-
-export const openAskFor = (project: Project, move: ActMove): RelayedAct | undefined =>
-  [...project.acts.values()].find((act) => act.phase._tag === 'Asked' && sameMove(act.move, move))
 
 // The single link from a move event back to its act. Only a stored Applied act
 // whose exact move event this is can widen an authority branch.
@@ -131,7 +99,9 @@ export const relayedMove = (
 
 // The finite move's own subject and phase constraints. The move's ordinary
 // guard still decides feasibility.
-export const moveProblem = (project: Project, move: ActMove): Of<typeof Rationale> | undefined => {
+export const moveProblem = (
+  project: Project, move: ActMove, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = guidanceOfProject(project),
+): Of<typeof Rationale> | undefined => {
   const invalid = (why: string) => Rationale.make(why)
   switch (move._tag) {
     case 'Answer': {
@@ -148,6 +118,14 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be sent back.`)
       return undefined
     }
+    case 'Remove': {
+      const proposal = proposalOf(project, move)
+      if (!proposal) return invalid('The proposal does not exist.')
+      if (proposal.phase._tag === 'WaitingForOwner') return undefined
+      // The owner may discard a staff's unsubmitted Settings draft.
+      if (proposal.phase._tag === 'Drafting' && proposal.subject.value._tag === 'Settings') return undefined
+      return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner or a Settings draft can be removed.`)
+    }
     case 'Accept': {
       const proposal = proposalOf(project, move)
       if (!proposal) return invalid('The proposal does not exist.')
@@ -159,9 +137,27 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
       return undefined
     }
-    case 'Settings':
-      return project.phase._tag === 'Started'
-        ? undefined : invalid('A relayed settings change applies only after activation.')
+    case 'Start': {
+      if (project.phase._tag !== 'Onboarding')
+        return invalid('A relayed start applies only during onboarding.')
+      const onboarding = [...project.proposals.values()].filter((proposal) => proposal.subject._tag === 'Onboarding')
+      if (onboarding.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing'))
+        return invalid('Every onboarding draft must be submitted before activation.')
+      if (onboarding.some(({ questions }) => [...questions.values()].some((question) => question.state._tag === 'Open')))
+        return invalid('Answer the onboarding questions before activation.')
+      const live = onboarding.filter(({ phase }) => phase._tag !== 'Removed')
+      if (!live.some(({ subject }) => subject.value._tag === 'Direction'))
+        return invalid('Draft a direction before activation.')
+      return undefined
+    }
+    case 'Settings': {
+      if (project.phase._tag !== 'Started')
+        return invalid('A relayed settings change applies only after activation.')
+      const current = settingsOf(project, guidance)
+      if (current.retryLimit === move.retryLimit && current.hostWait === move.hostWait)
+        return invalid('Change at least one setting.')
+      return undefined
+    }
     case 'Drop': {
       const task = project.tasks.get(move.task)
       if (!task) return invalid('The task does not exist.')
@@ -182,6 +178,13 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
           move.found._tag === 'None')
         return invalid('Report what the active attempt found before dropping it.')
       return undefined
+    }
+    case 'AddBudget': {
+      const task = project.tasks.get(move.task)
+      if (!task) return invalid('The task does not exist.')
+      if (task.phase._tag === 'Sent' || task.phase._tag === 'Working' ||
+          task.phase._tag === 'Split' || task.phase._tag === 'Raised') return undefined
+      return invalid(`The task is ${task.phase._tag}; add budget only to a sent, working, split or raised run root.`)
     }
     case 'Split': {
       const task = project.tasks.get(move.task)

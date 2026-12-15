@@ -233,6 +233,8 @@ exec sleep 900
         await card.locator('.task-open').click()
       return card
     }
+    const detailControls = (card) => card.locator('.task-detail')
+      .locator('form, input, select, textarea, button').count()
     const boardText = () => page.evaluate(() => document.querySelector('.board-page')?.innerText ?? '')
     const waitsText = () => page.evaluate(() => document.querySelector('section[aria-label="Waits for you"]')?.innerText ?? '')
     const actText = (key) => page.evaluate((wanted) => document.getElementById(wanted)?.innerText ?? '', key)
@@ -253,6 +255,10 @@ exec sleep 900
       const payload = await response.json()
       await browser.read(payload.events.at(-1).number)
       return payload
+    }
+    const relay = async (key, move, words) => {
+      put('act.yaml', { key, words, move })
+      return apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, key)
     }
     const acceptOnPage = async (key) => {
       await submitOnPage({ line: 'Proposal', key, move: 'accept', input: {} })
@@ -276,7 +282,7 @@ exec sleep 900
     }
     // An onboarding draft waits for the owner directly: submit is the whole review.
     const submitProposal = async (key, value, token = hostToken) => {
-      put('draft.yaml', { line: 'Proposal', key, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      put('draft.yaml', { line: 'Proposal', key, move: 'submit', input: { value } })
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], token, key + ' submit')
       return { submitted }
     }
@@ -448,8 +454,8 @@ exec sleep 900
 
     await browser.step('W13 direction-send-back', async () => {
       const column = await directionColumn()
-      // The page offers no Send back for an onboarding draft: the revision comes through the
-      // owner submission route as the host relays it.
+      // The page offers no Send back for an onboarding draft; the owner's send back reaches the
+      // journal as the checked submission.
       const beforeSendBack = (await state()).read
       await submitOnPage({ line: 'Proposal', key: 'proposal:direction', move: 'sendBack',
         input: { why: 'Mention the local file.' } })
@@ -564,7 +570,7 @@ exec sleep 900
       await submitOnPage({ line: 'Proposal', key: 'proposal:responsibility', move: 'open',
         input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: responsibility } })
       await submitOnPage({ line: 'Proposal', key: 'proposal:responsibility', move: 'submit',
-        input: { value: responsibility, risk: { _tag: 'None' } } })
+        input: { value: responsibility } })
       let proposal
       const proposalDeadline = Date.now() + 5000
       do {
@@ -626,11 +632,14 @@ exec sleep 900
       // An open proposal question sits above the stepper on whatever step is current.
       const askedSection = screen.onboarding.locator('section.onboarding-questions')
       await askedSection.waitFor()
-      const card = askedSection.getByRole('form', { name: question, exact: true })
+      const card = askedSection.getByRole('article', { name: question, exact: true })
       await card.getByText('Proposal · Staffing', { exact: true }).waitFor()
-      await card.getByLabel('Answer').fill('Use the local model.')
-      await card.getByText('Proposal · Staffing', { exact: true }).waitFor()
-      await card.getByRole('button', { name: 'Answer', exact: true }).click({ force: true })
+      await card.getByText('To answer, tell the host.', { exact: true }).waitFor()
+      expect(await card.locator('fieldset[disabled]').count()).toBe(1)
+      expect(await card.locator('form, input, select, textarea, button').count()).toBe(0)
+      await submitOnPage({ line: 'Question', _tag: 'answer', owner: { _tag: 'Proposal', key: 'proposal:staffing' },
+        key: 'question:staffing', move: 'answer',
+        input: { answer: { _tag: 'ShortAnswer', text: 'Use the local model.' } } })
       await card.waitFor({ state: 'hidden' })
       const reply = await ok(['wait', '--on=' + asked.number, '--noguide'], hostToken)
       expect(reply).toContain('Answer to proposal:staffing/question:staffing')
@@ -816,15 +825,21 @@ exec sleep 900
         text: question, expects: { _tag: 'ShortAnswer' } })
       const asked = await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'task question')
       await browser.read((await state()).read)
-      const card = screen.board.getByRole('form', { name: question, exact: true })
+      const card = screen.board.getByRole('article', { name: question, exact: true })
       await card.getByText('Task · Local first result', { exact: true }).waitFor()
+      await card.getByText('To answer, tell the host.', { exact: true }).waitFor()
+      expect(await card.locator('fieldset[disabled]').count()).toBe(1)
+      expect(await card.locator('form, input, select, textarea, button').count()).toBe(0)
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
       await screen.waits.getByText('on task Local first result', { exact: true }).waitFor()
       await screen.waits.getByText('question', { exact: true }).waitFor()
+      await screen.waits.getByRole('article', { name: question, exact: true })
+        .getByText('To answer, tell the host.', { exact: true }).waitFor()
       await browser.go('board', screen.board)
-      await card.getByLabel('Answer').fill('Use the local wording.')
-      await card.getByRole('button', { name: 'Answer', exact: true }).click()
+      await relay('act:answer-first', { _tag: 'Answer', owner: { _tag: 'Task', key: 'task:first' },
+        key: 'question:first', answer: { _tag: 'ShortAnswer', text: 'Use the local wording.' } },
+        'The owner chooses the local wording.')
       await card.waitFor({ state: 'hidden' })
       const reply = await ok(['wait', '--on=' + asked.number, '--noguide'], hostToken)
       expect(reply).toContain('Answer to task:first/question:first')
@@ -916,27 +931,32 @@ exec sleep 900
       await report({ key: 'task:take' }, { attempt: 1, reason: 'WrongTask',
         evidence: [taskEvidence('Local first result')] }, 'take raise')
       await phase('Take the wrong task', writer.name, 'Raised')
-      await openTaskCard('Take the wrong task')
+      const card = await openTaskCard('Take the wrong task')
       const text = await cardText('Take the wrong task')
       expect(text.toLowerCase()).toContain('raised · wrongtask')
       expect(text).toContain('Reported by the work with its evidence.')
+      expect(text).toContain('Tell the host what you decide about this raise: drop the task.')
+      expect(await detailControls(card)).toBe(0)
       expect(await buttonShown('Take the wrong task', 'Take as is')).toBe(false)
+      expect(await buttonShown('Take the wrong task', 'Drop task')).toBe(false)
     }, { timeout: 15000 })
 
     await browser.step('W35 drop-with-found', async () => {
-      const card = await openTaskCard('Take the wrong task')
-      await card.getByRole('textbox', { name: 'Why drop this task?', exact: true }).fill('The sender will prepare a different brief.')
-      await card.getByRole('combobox', { name: 'What did this attempt find?', exact: true }).selectOption('Partly')
-      await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('sample.md')
-      await card.getByRole('textbox', { name: 'First line', exact: true }).fill('1')
-      await card.getByRole('textbox', { name: 'Last line', exact: true }).fill('1')
-      await card.getByRole('textbox', { name: 'What it showed', exact: true }).fill('Local first result')
-      await card.getByRole('button', { name: 'Drop task', exact: true }).click()
+      const before = await openTaskCard('Take the wrong task')
+      expect(await detailControls(before)).toBe(0)
+      expect(await screen.board.getByRole('textbox', { name: 'Why drop this task?', exact: true }).count()).toBe(0)
+      await relay('act:drop-take', { _tag: 'Drop', task: 'task:take',
+        why: 'The sender will prepare a different brief.',
+        found: { _tag: 'Partly', evidence: [taskEvidence('Local first result')] } },
+        'The owner drops this task; the sender will prepare a different brief.')
       await phase('Take the wrong task', writer.name, 'Dropped')
+      const card = await openTaskCard('Take the wrong task')
       const text = await cardText('Take the wrong task')
       expect(text).toContain('The sender will prepare a different brief.')
       expect(text).toContain('Found: Partly')
       expect(text).toContain('Local first result')
+      await card.locator('details[aria-label="Relayed acts on this task"] summary').click()
+      await card.locator('[id="act:drop-take"]').getByText('Relayed act act:drop-take · Applied', { exact: true }).waitFor()
     }, { timeout: 15000 })
 
     await browser.step('W36a task-as-is-raise', async () => {
@@ -961,7 +981,10 @@ exec sleep 900
       const text = await cardText('Finished import')
       expect(text.toLowerCase()).toContain('raised · misses')
       expect(text.toLowerCase()).toContain('retained result · attempt 1')
-      expect(await buttonShown('Finished import', 'Take as is')).toBe(true)
+      expect(text).toContain('Tell the host what you decide about this raise: take the result as is, drop the task.')
+      const raisedCard = page.getByRole('article', { name: 'Finished import', exact: true })
+      expect(await detailControls(raisedCard)).toBe(0)
+      expect(await buttonShown('Finished import', 'Take as is')).toBe(false)
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
       const waits = await waitsText()
@@ -972,11 +995,15 @@ exec sleep 900
 
     await browser.step('W36b task-as-is', async () => {
       const card = await openTaskCard('Finished import')
-      await card.getByRole('textbox', { name: 'Why accept the finished result?', exact: true })
-        .fill('The finished example serves the current purpose.')
-      await card.getByRole('button', { name: 'Take as is', exact: true }).click()
+      expect(await detailControls(card)).toBe(0)
+      await relay('act:take-as-is', { _tag: 'TakeAsIs', task: 'task:as-is',
+        why: 'The finished example serves the current purpose.' },
+        'The owner takes the finished result as is.')
       await phase('Finished import', writer.name, 'Done')
+      const done = await openTaskCard('Finished import')
       expect(await cardText('Finished import')).toContain('Taken as is · The finished example serves the current purpose.')
+      await done.locator('details[aria-label="Relayed acts on this task"] summary').click()
+      await done.locator('[id="act:take-as-is"]').getByText('Relayed act act:take-as-is · Applied', { exact: true }).waitFor()
     })
 
     await browser.step('W37a task-again-raise', async () => {
@@ -1044,42 +1071,37 @@ exec sleep 900
       await phase('Relay the result', writer.name, 'Raised')
     }, { timeout: 15000 })
 
-    await browser.step('W38b relay-ask', async () => {
-      put('act.yaml', { key: 'act:relay-drop', words: 'The owner stops this task; the sample is enough.',
-        move: { _tag: 'Drop', task: 'task:relay', why: 'The owner prefers the local sample.',
-          found: { _tag: 'Partly', evidence: [taskEvidence('Local first result')] } } })
-      await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay drop')
-      await browser.read((await state()).read)
+    await browser.step('W38b relay-drop', async () => {
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
-      await screen.waits.getByText('relay to confirm', { exact: true }).waitFor()
-      const act = page.locator('[id="act:relay-drop"]')
-      await act.getByText('Words: The owner stops this task; the sample is enough.', { exact: true }).waitFor()
-      await act.getByRole('button', { name: 'Yes', exact: true }).waitFor()
-      await act.getByRole('button', { name: 'No', exact: true }).waitFor()
-      await browser.go('board', screen.board)
-      // D9: the older raise is the one card; the relay waits behind it, not in the list.
-      await screen.board.getByText('1 of 2 waiting', { exact: true }).waitFor()
-      const turn = page.locator('section[aria-label="Your turn"]')
-      expect(await turn.locator('.turn-list > li').count()).toBe(1)
-      await turn.getByText('The result missed the rule again · Relay the result', { exact: true }).waitFor()
-      expect(await page.locator('[id="act:relay-drop"]').count()).toBe(0)
-      await browser.go('waits', screen.waits)
-    }, { timeout: 15000 })
-
-    await browser.step('W38c relay-yes', async () => {
-      const act = page.locator('[id="act:relay-drop"]')
-      await act.getByRole('button', { name: 'Yes', exact: true }).click()
-      await browser.read((await state()).read)
+      const row = screen.waits.locator('ol.waits-list > li').filter({ hasText: 'Relay the result' })
+      await row.getByText('Tell the host what you decide: take the result as is, drop the task.', { exact: true }).waitFor()
+      expect(await row.locator('form, input, select, textarea, button:has-text("Yes"), button:has-text("No")').count()).toBe(0)
+      expect(await screen.waits.getByRole('button', { name: 'Yes', exact: true }).count()).toBe(0)
+      expect(await screen.waits.getByRole('button', { name: 'No', exact: true }).count()).toBe(0)
+      await relay('act:relay-drop', { _tag: 'Drop', task: 'task:relay',
+        why: 'The owner prefers the local sample.',
+        found: { _tag: 'Partly', evidence: [taskEvidence('Local first result')] } },
+        'The owner stops this task; the sample is enough.')
       await browser.go('board', screen.board)
       await phase('Relay the result', writer.name, 'Dropped')
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
+      expect(await page.locator('[id="act:relay-drop"]').count()).toBe(0)
+    }, { timeout: 15000 })
+
+    await browser.step('W38c relay-applied', async () => {
+      await browser.go('board', screen.board)
       const card = await openTaskCard('Relay the result')
       await card.getByText('Found: Partly', { exact: true }).waitFor()
+      expect(await detailControls(card)).toBe(0)
       await card.locator('details[aria-label="Relayed acts on this task"] summary').click()
-      await card.locator('[id="act:relay-drop"]').getByText('Relayed act act:relay-drop · Applied', { exact: true }).waitFor()
-      await browser.go('waits', screen.waits)
-      const waits = screen.waits
-      expect(await waits.getByText('relay to confirm', { exact: true }).count()).toBe(0)
+      const act = card.locator('[id="act:relay-drop"]')
+      await act.getByText('Relayed act act:relay-drop · Applied', { exact: true }).waitFor()
+      await act.getByText('Words: The owner stops this task; the sample is enough.', { exact: true }).waitFor()
+      await act.getByText('Move: Drop task task:relay', { exact: true }).waitFor()
+      expect(await act.getByRole('button').count()).toBe(0)
     }, { timeout: 15000 })
 
     await browser.step('W40 split', async () => {
@@ -1174,19 +1196,22 @@ exec sleep 900
       await phase('Waits evidence', writer.name, 'Raised')
       await browser.go('board', screen.board)
       const card = await openTaskCard('Waits evidence')
-      await card.getByRole('textbox', { name: 'Why drop this task?', exact: true }).fill('The interference is enough.')
-      await card.getByRole('combobox', { name: 'What did this attempt find?', exact: true }).selectOption('Partly')
-      await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('sample.md')
-      await card.getByRole('textbox', { name: 'First line', exact: true }).fill('1')
-      await card.getByRole('textbox', { name: 'Last line', exact: true }).fill('1')
-      await card.getByRole('textbox', { name: 'What it showed', exact: true }).fill('Local first result')
-      await card.getByRole('button', { name: 'Drop task', exact: true }).click()
+      const cardBody = await cardText('Waits evidence')
+      expect(cardBody).toContain('Tell the host what you decide about this raise')
+      expect(await detailControls(card)).toBe(0)
+      await relay('act:drop-waits', { _tag: 'Drop', task: 'task:waits',
+        why: 'The interference is enough.',
+        found: { _tag: 'Partly', evidence: [taskEvidence('Local first result')] } },
+        'The owner drops the waiting task; the interference is enough.')
       await phase('Waits evidence', writer.name, 'Dropped')
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
-      const question = screen.waits.getByRole('form', { name: 'Which local result should the owner keep?', exact: true })
-      await question.getByLabel('Answer').fill('Keep the local result.')
-      await question.getByRole('button', { name: 'Answer', exact: true }).click()
+      const question = screen.waits.getByRole('article', { name: 'Which local result should the owner keep?', exact: true })
+      await question.getByText('To answer, tell the host.', { exact: true }).waitFor()
+      expect(await question.locator('form, input, select, textarea, button').count()).toBe(0)
+      await relay('act:answer-waits', { _tag: 'Answer', owner: { _tag: 'Project' },
+        key: 'question:waits', answer: { _tag: 'ShortAnswer', text: 'Keep the local result.' } },
+        'The owner keeps the local result.')
       await question.waitFor({ state: 'hidden' })
       await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
       const sidebar = page.getByRole('button', { name: /Waits for you/u })
@@ -1203,8 +1228,12 @@ exec sleep 900
       await browser.visit('Terminal', dialog)
       await dialog.getByText(/pane %/u).waitFor()
       await dialog.getByText(/runs · open/u).waitFor({ timeout: 5000 })
-      await dialog.getByRole('button', { name: 'Page up', exact: true }).waitFor()
-      await dialog.getByRole('button', { name: 'Page down', exact: true }).waitFor()
+      expect(await dialog.getByRole('button', { name: 'Page up', exact: true }).count()).toBe(0)
+      expect(await dialog.getByRole('button', { name: 'Page down', exact: true }).count()).toBe(0)
+      expect(await dialog.locator('.term-scroll').count()).toBe(0)
+      expect(await dialog.locator('form, input, select').count()).toBe(0)
+      expect(await dialog.locator('textarea').evaluateAll((nodes) =>
+        nodes.filter((node) => !node.disabled && !node.readOnly).length)).toBe(0)
       await dialog.getByRole('button', { name: 'Fit to box', exact: true }).click()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       await dialog.waitFor({ state: 'hidden' })
@@ -1292,12 +1321,15 @@ exec sleep 900
       env.WORK_PORT = url.port
       await ok(['start', '--detach'])
       webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
+      trackPageServer(db, dir)
       await page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
       await browser.read(number)
       expect(await browser.readNow()).toBeGreaterThanOrEqual(number)
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
-      await screen.waits.getByText(externalQuestion, { exact: true }).waitFor()
+      const externalCard = screen.waits.getByRole('article', { name: externalQuestion, exact: true })
+      await externalCard.getByText('To answer, tell the host.', { exact: true }).waitFor()
+      expect(await externalCard.locator('form, input, select, textarea, button').count()).toBe(0)
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
     }, { timeout: 15000, allow: [
       // Only the page's event poll may fail while the server is down. A failed snapshot request
@@ -1310,9 +1342,12 @@ exec sleep 900
     ] })
 
     await browser.step('W55 live-update', async () => {
-      const external = screen.waits.getByRole('form', { name: 'Which result did the disconnected owner keep?', exact: true })
-      await external.getByLabel('Answer').fill('Keep the reconnected result.')
-      await external.getByRole('button', { name: 'Answer', exact: true }).click()
+      const external = screen.waits.getByRole('article', { name: 'Which result did the disconnected owner keep?', exact: true })
+      await external.getByText('To answer, tell the host.', { exact: true }).waitFor()
+      expect(await external.locator('form, input, select, textarea, button').count()).toBe(0)
+      await relay('act:answer-reconnect', { _tag: 'Answer', owner: { _tag: 'Project' },
+        key: 'question:reconnect', answer: { _tag: 'ShortAnswer', text: 'Keep the reconnected result.' } },
+        'The owner keeps the reconnected result.')
       await external.waitFor({ state: 'hidden' })
       const question = 'Which result appears live on the waits screen?'
       put('question.yaml', { key: 'question:live', owner: { _tag: 'Project' }, text: question,
@@ -1332,41 +1367,58 @@ exec sleep 900
     await browser.step('W57 stale-refusal', async () => {
       let held
       let release
+      let heldFinished
       const released = new Promise((resolve) => { release = resolve })
+      const heldDone = new Promise((resolve) => { heldFinished = resolve })
       const continueRoute = async (route) => {
         try { await route.continue() } catch { /* the page or the unroute already handled it */ }
       }
       await page.route(/\/api\/project\/events\?/u, async (route) => {
         if (held !== undefined) return continueRoute(route)
         held = route
-        await released
-        return continueRoute(route)
+        try {
+          await released
+        } finally {
+          await continueRoute(route)
+          heldFinished()
+        }
       })
       try {
         await until(() => held !== undefined, 'held page poll')
         const before = await browser.readNow()
-        put('answer.yaml', { _tag: 'ShortAnswer', text: 'The owner answered first.' })
-        const answered = await ok(['answer', 'project/question:live', '--on=' + before, '--file=answer.yaml'])
+        const question = screen.waits.getByRole('article', { name: 'Which result appears live on the waits screen?', exact: true })
+        await question.getByText('To answer, tell the host.', { exact: true }).waitFor()
+        expect(await question.locator('form, input, select, textarea, button').count()).toBe(0)
+        put('act.yaml', { key: 'act:answer-live-first', words: 'The owner answers first.',
+          move: { _tag: 'Answer', owner: { _tag: 'Project' }, key: 'question:live',
+            answer: { _tag: 'ShortAnswer', text: 'The owner answered first.' } } })
+        const answered = await ok(['act', 'relay', '--on=' + before, '--file=act.yaml'], hostToken)
         expect(answered).toContain('Committed event')
-        const form = screen.waits.getByRole('form', { name: 'Which result appears live on the waits screen?', exact: true })
-        await form.getByLabel('Answer').fill('The page answered second.')
-        await form.getByRole('button', { name: 'Answer', exact: true }).click()
-        const banner = page.locator('#page-refusal')
-        await banner.waitFor({ state: 'visible' })
-        const refusal = (await page.locator('[data-page-refusal-text]').innerText()).trim()
-        expect(refusal).toMatch(/^(WrongMove|Stale) · /u)
-        expect(await browser.readNow()).toBeGreaterThanOrEqual(before)
+        // A stale page submission is refused and the page stays on its held read until the poll
+        // resumes; the submission route still allows only Chromium's own 409 console line.
+        const stale = await page.evaluate(async ({ endpoint, body }) => {
+          const response = await fetch(endpoint, {
+            method: 'POST', headers: { origin: location.origin, 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          const payload = await response.json()
+          return { status: response.status, code: payload.code }
+        }, { endpoint: new URL('api/project/submissions', url).href, body: {
+          read: before, line: 'Question', owner: { _tag: 'Project' }, key: 'question:live', move: 'answer',
+          input: { answer: { _tag: 'ShortAnswer', text: 'The page answered second.' } },
+        } })
+        expect(stale.status).toBe(409)
+        expect(['WrongMove', 'Stale']).toContain(stale.code)
+        await question.getByText('To answer, tell the host.', { exact: true }).waitFor()
+        expect(await browser.readNow()).toBe(before)
         release()
         const answeredRead = (await state()).read
         await browser.read(answeredRead)
-        await banner.waitFor({ state: 'visible' })
-        await page.locator('[data-page-refusal-dismiss]').click()
-        await banner.waitFor({ state: 'hidden' })
-        expect(await page.locator('[data-page-refusal-text]').innerText()).toBe('')
-        await form.waitFor({ state: 'hidden' })
+        await question.waitFor({ state: 'hidden' })
         await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
       } finally {
         release()
+        if (held !== undefined) await heldDone
         await page.unroute(/\/api\/project\/events\?/u).catch(() => {})
       }
     }, { timeout: 15000, allow: [submissionConflict] })
@@ -1396,10 +1448,25 @@ exec sleep 900
       await browser.assertClean()
     })
   } finally {
-    await browser?.close().catch(() => {})
-    iconServer?.stop(true)
-    stopPageServer(db, dir)
-    Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-server'])
-    rmSync(scratch, { recursive: true, force: true })
+    // Detach the walkthrough listeners and start closing the browser before anything else, but
+    // stop the page server independently of the browser teardown: a stuck browser close must
+    // never leave a page server behind.
+    const closing = browser?.close().catch(() => {}) ?? Promise.resolve()
+    let cleanupError
+    try {
+      stopPageServer(db, dir)
+    } catch (error) {
+      cleanupError = error
+    } finally {
+      try { iconServer?.stop(true) } catch (error) { cleanupError ??= error }
+      try {
+        Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-server'])
+      } catch (error) {
+        cleanupError ??= error
+      }
+      await closing
+      try { rmSync(scratch, { recursive: true, force: true }) } catch (error) { cleanupError ??= error }
+    }
+    if (cleanupError) throw cleanupError
   }
 }, 180_000)

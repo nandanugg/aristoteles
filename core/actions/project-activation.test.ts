@@ -6,8 +6,9 @@ import { Effect, Result, Schema } from 'effect'
 import { nameOfDatabase, readProjectSessionFile } from '../services/project.ts'
 import { hostSessionCredentials } from '../../adapters/live/host-session.ts'
 import { runProjectCli } from '../../adapters/cli/project.ts'
-import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/bootstrap.ts'
+import { bootstrapPane, briefedProjectBootstrap, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/bootstrap.ts'
 import { liveProjectBootstrap, projectActivationFiles, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../../adapters/live/activation.ts'
+import { withStaffBrief } from '../../adapters/words/project.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { agree, approvedText, hostKey, newerText, readyActivation, readyProject } from '../../src/store/project-activation.probe.ts'
 import { create, open, ownerInput, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
@@ -73,7 +74,7 @@ test('accept and activate accepts every waiting onboarding draft and activates i
       const opened = yield* cliProposal(journal, current, { ...line, move: 'open', input: {
         subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
       } })
-      const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
       expect(submitted.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
       current = submitted.state
     }
@@ -207,7 +208,7 @@ test('rollback is repeatable, preserves later edits and keeps accepted proposals
 test('activation opens a real marked tmux host and retires credential delivery on use', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyProject(path, { ...staff, launch: LaunchText.make('sleep 30 # {session}') }, projectDirectoryAt(dirname(dirname(path))))
-    const provider = liveProjectBootstrap(f.directory, f.journal.directory)
+    const provider = briefedProjectBootstrap(f.directory, f.journal.directory, liveProjectBootstrap(f.directory), withStaffBrief)
     const operations = projectActivationOperations(f.directory, f.journal, provider)
     const credentials = hostSessionCredentials(f.directory, f.journal, provider)
     yield* agree(f.journal, f.project, f.files)

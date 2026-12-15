@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
-import { acceptStaffing, cliProposal, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, acceptStaffing, cliProposal, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
@@ -414,7 +414,7 @@ const draftContract = (journal: Journal, project: Project, line: ReturnType<type
   input: { subject: { _tag: 'Contract', parent }, previous: { _tag: 'None' }, value: contractValue(text) },
 }, { _tag: 'Staff', session: live })
 const submitContract = (journal: Journal, project: Project, line: ReturnType<typeof contractLine>, text: string, live: LiveSession) =>
-  cliProposal(journal, project, { ...line, move: 'submit', input: { value: contractValue(text), risk: { _tag: 'None' } } }, { _tag: 'Staff', session: live })
+  cliProposal(journal, project, { ...line, move: 'submit', input: { value: contractValue(text) } }, { _tag: 'Staff', session: live })
 
 test('an earlier contract review blocks a later task review in the shared host FIFO', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -442,7 +442,7 @@ test('an earlier contract review blocks a later task review in the shared host F
     const phase = assigned.state.proposals.get(contract.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...contract, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...contract, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session: live, ...contract, queuedIn: phase.assignment.queuedIn })
     const taskAssigned = yield* assignTaskReview(journal, reviewed.state, task, live)
     expect(taskAssigned.state.tasks.get(task)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })

@@ -12,10 +12,10 @@ project's files to guess an input shape.
   position. Do not retry with the old number.
 - **`WrongMove`** — the task or proposal is not in a phase where that move applies. Read the brief
   or proposal again; the phase and the owed party change what is legal.
-- **`WrongActor`** — you are not the party that owes the move. The owner's choices are given on
-  the page, in the owner's terminal, or in the conversation when the host relays her words;
-  staff moves need the assigned staff session; sender moves need the sender; a fresh review
-  needs its own credential.
+- **`WrongActor`** — you are not the party that owes the move. The owner decides in
+  conversation with the host, which relays their words as their Act; during onboarding the page's
+  Accept and activate button is also theirs. Staff moves need the assigned staff session; sender
+  moves need the sender; a fresh review needs its own credential.
 - **`InvalidInput`** — the YAML or flag does not match the checked shape. Open the topic named
   by the command guide and copy the complete example. Check `_tag` values, required fields, and
   that every file path names an existing file.
@@ -32,7 +32,7 @@ project's files to guess an input shape.
   `work guide staffing` and the current accepted planning.
 - **`Unavailable`** — the command is valid but the subject cannot do it now, for example a
   task that is not raised or a question that is already answered.
-- **`InvalidInput · The file is not a format 73 project journal`** — the database file belongs
+- **`InvalidInput · The file is not a format 82 project journal`** — the database file belongs
   to another format or another application. Use a fresh file or the current project's journal.
   Do not edit the database by hand.
 
@@ -43,8 +43,9 @@ project's files to guess an input shape.
 - **An operation is still `Running`** and the attempt died — the next attempt's `found` must
   state what happened to it: `Finished`, `NotStarted`, or `Partly` with the observation.
 - **The run raises with cause `Budget`** — the run spent its `run` budget (`tokens`, `minutes`).
-  The owner extends it with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; a
-  staff session or non-owner gets `WrongActor`.
+  The owner tells the host, which relays `AddBudget` with the added `value: { tokens, minutes }`
+  (work guide relay); the page shows the wait read-only and says to tell the host. A staff
+  session or non-owner gets `WrongActor`.
 - **A task keeps coming back** — check `retryLimit` in the accepted Settings: it is the number
   of send-backs before the next break raises `Tries`. A running attempt keeps the limit it began
   under, so an accepted change applies to the next attempt.

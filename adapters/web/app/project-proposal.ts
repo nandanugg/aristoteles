@@ -1,20 +1,15 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { reviewEvidence } from './project-evidence.ts'
-import { reviewInput } from './review-input.ts'
-import { Result } from 'effect'
 import {
-  Rationale, Name, guidanceFixReviewRule, proposalArtifactDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
-  type ProposalKey, type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal,
-  type ReviewCriterion, type ReviewFacts, type Submission,
+  Name, proposalArtifactDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
+  type ProposalKey, type ProposalValue, type ReviewCriterion, type ReviewFacts,
 } from '../../../core/schema/project.ts'
-import { proposalMoves } from '../../../core/derived/project/review.ts'
 import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import { guidanceDiff, latestDirection } from '../../../core/derived/project/guidance-changes.ts'
 import { staffingView } from './project-staffing.ts'
 import { modal } from './modal.ts'
-import type { ProposalReply } from './project-api.ts'
-import { contractBasisWords, taskCriterionWords } from '../../words/project.ts'
+import { contractBasisWords, taskCriterionWords, tellHostWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
 
 const nameIn = (value: object): string | undefined => {
@@ -83,60 +78,29 @@ export const artifactChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =
       </div>`
     : null
 
-// A proposal card reads the proposal the journal folded. The moves it offers are the proposal
-// line's own submissions for the current phase; a direction keeps its summary and opens the
-// shared full-width modal, and the review facts are shown with the evidence that proves them.
-// A draft is shown too: the host's review facts stay readable and its proposer can send it again,
-// so a review that breaks loses neither its findings nor the owner's way back to the host.
-// The owner's decision on one guidance fix: the board shows the Pipeline's judgement and the
-// reviewer's facts without opening the whole direction, and the modal shows what the fix changes
-// against the guidance the project has now. A Risky fix always waits here; a Direct fix arrives
-// only when its acceptance was refused, and carries that reason. The fix moves are the proposal
-// line's own; the page never invents an action.
-function FixReview({ proposal, project, guidance, read, submit }: {
+export const riskWords = (risk: { readonly _tag: 'Minor' } | { readonly _tag: 'Major'; readonly why: string }): string =>
+  risk._tag === 'Major' ? `Major — ${risk.why}` : 'Minor'
+
+// The owner's decision on one guidance fix: the board shows the reviewer's judgement and facts
+// without opening the whole direction, and the modal shows what the fix changes against the
+// guidance the project has now. The page is read-only: the owner tells the host what to decide.
+function FixReview({ proposal, project, guidance }: {
   readonly proposal: ProjectProposal
   readonly project: Project
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly read: Of<typeof ReadPosition>
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
 }) {
   const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const subject = proposal.subject
   const phase = proposal.phase
   if (subject._tag !== 'Fix' || phase._tag !== 'WaitingForOwner') return null
   const task = project.tasks.get(subject.task)
-  const risk = subject.risk
-  const refused = phase.review._tag === 'Refused' ? phase.review : undefined
   const reviewed = phase.review._tag === 'Reviewed' ? phase.review : undefined
-  // F1 belongs to a Direct fix. A Risky review's facts are the guidance's own criteria, even
-  // if an older record still carries the Direct criterion.
-  const reviewedFacts = reviewed === undefined ? undefined
-    : risk._tag === 'Risky'
-      ? { ...reviewed.facts,
-          outcomes: reviewed.facts.outcomes.filter(({ criterion }) =>
-            JSON.stringify(criterion) !== JSON.stringify(guidanceFixReviewRule)) }
-      : reviewed.facts
   const before = task === undefined ? undefined : latestDirection(project, guidance, task.direction, proposal.key)
   const change = task === undefined || before === undefined || subject.value._tag !== 'Direction'
     ? undefined : guidanceDiff(project, task, before, { ...before, value: subject.value })
-  const actions = proposalMoves(project, proposal)
-  const may = (move: string) => actions.some((action) => action.move === move)
-  type OwnerMove = Extract<Submission, { line: 'Proposal'; move: 'accept' | 'remove' | 'sendBack' }>
-  type Choice<M> = M extends OwnerMove ? Pick<M, '_tag' | 'move' | 'input'> : never
-  const choose = async (choice: Choice<OwnerMove>) => {
-    if (busy) return
-    setBusy(true)
-    try {
-      const result = await submit({ ...choice, read, line: 'Proposal', key: proposal.key })
-      if (Result.isFailure(result)) { setFailure(result.failure); return }
-      setOpen(false)
-    } finally { setBusy(false) }
-  }
-  const judgement = risk._tag === 'Risky'
-    ? `Guidance fix · Risky — ${risk.why}`
-    : `Guidance fix · Direct — ${refused === undefined ? 'the review held it as a small addition.' : `Review refused: ${refused.why}`}`
+  const judgement = reviewed === undefined
+    ? 'Guidance fix · waiting for you'
+    : `Guidance fix · ${riskWords(reviewed.risk)}`
   // A rewrite is one change, not an addition beside a removal. The paired sides stay in the
   // engine's diff for its recheck; here they are shown once as was/now.
   const rewrittenNow = new Set(change?.rewritten.map(({ now }) => JSON.stringify(now)) ?? [])
@@ -172,6 +136,7 @@ function FixReview({ proposal, project, guidance, read, submit }: {
       <p class="muted" title=${task?.key ?? subject.task}>on ${task?.name ?? 'the raised task'}</p>
       ${task ? taskProblemWords(task).slice(1).map((words, at) =>
         html`<p key=${at} class="muted">${words}</p>`) : null}
+      <p class="muted tell-host">${tellHostWords('decide')}</p>
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => setOpen(true)}>Review the fix</button></div>
     ${open ? modal({
@@ -182,63 +147,25 @@ function FixReview({ proposal, project, guidance, read, submit }: {
             ${taskProblemWords(task).map((words, at) => html`<p key=${at}>${words}</p>`)}</section>` : null}
         ${changeBody}
         ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
-        ${reviewedFacts ? reviewFactsView({ facts: reviewedFacts }) : null}
-        ${refused ? html`<p role="alert">Review refused: ${refused.why}</p>
-          ${risk._tag === 'Direct' ? html`<section aria-label="Refused review facts">
-            <p><strong>${guidanceFixReviewRule.name} · Holds</strong></p>
-            <p class="muted">${guidanceFixReviewRule.brief}</p></section>` : null}` : null}
-        <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
-          ${may('accept') ? html`<button class="btn primary" disabled=${busy}
-            onClick=${() => void choose({ _tag: 'accept', move: 'accept', input: {} })}>Accept</button>` : null}
-          ${may('remove') ? html`<button class="btn" disabled=${busy}
-            onClick=${() => void choose({ _tag: 'remove', move: 'remove', input: {} })}>Remove</button>` : null}
-          ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
-            onSubmit: (why: string) => choose({ _tag: 'sendBack', move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
-        </div>
-        ${failure ? html`<p role="alert">${failure.why}</p>` : null}`,
+        ${reviewed ? reviewFactsView({ facts: reviewed.facts }) : null}
+        <p class="muted tell-host">${tellHostWords('decide')}</p>`,
     }) : null}
   </div>`
 }
 export const fixReview = (props: Parameters<typeof FixReview>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${FixReview} ...${props} key=${key} />`
 
-function ProposalCard({ proposal, project, guidance, read, submit, openDirection, stateWords }: {
+function ProposalCard({ proposal, project, guidance, openDirection, stateWords }: {
   readonly proposal: ProjectProposal
   readonly project: Project
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly read: Of<typeof ReadPosition>
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly openDirection: (key: Of<typeof ProposalKey>) => void
   readonly stateWords?: (proposal: ProjectProposal) => string
 }): ReturnType<typeof html> | null {
   const { phase } = proposal
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted' && phase._tag !== 'Drafting') return null
   const value = proposal.subject.value
-  const actions = proposalMoves(project, proposal)
-  const may = (move: string) => actions.some((action) => action.move === move)
   const title = proposalTitle(project, value)
-  type OwnerMove = Extract<Submission, { line: 'Proposal'; move: 'accept' | 'remove' | 'sendBack' }>
-  type Choice<M> = M extends OwnerMove ? Pick<M, '_tag' | 'move' | 'input'> : never
-  const choose = async (choice: Choice<OwnerMove>) => {
-    if (busy) return
-    setBusy(true)
-    try {
-      const result = await submit({ ...choice, read, line: 'Proposal', key: proposal.key })
-      setFailure(Result.isFailure(result) ? result.failure : null)
-    } finally { setBusy(false) }
-  }
-  // A draft is the proposer's to send again. The page is the owner, so a Human proposer is the
-  // only draft whose submit it may offer; the engine checks the same actor on the fold.
-  const retry = async () => {
-    if (busy || phase._tag !== 'Drafting') return
-    setBusy(true)
-    try {
-      const result = await submit({ read, line: 'Proposal', key: proposal.key, _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
-      setFailure(Result.isFailure(result) ? result.failure : null)
-    } finally { setBusy(false) }
-  }
   return html`<article class="review-stage" id=${proposal.key}>
     <div class="review-card-top"><h3>${title}</h3>
       <span class="chip">${stateWords ? stateWords(proposal) : chipWords(phase)}</span></div>
@@ -258,28 +185,17 @@ function ProposalCard({ proposal, project, guidance, read, submit, openDirection
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
             : html`<div>${summaryView({ summary: value.summary })}</div><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
-      <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
-        ${may('accept') ? html`<button class="btn primary" disabled=${busy}
-          onClick=${() => void choose({ _tag: 'accept', move: 'accept', input: {} })}>Accept</button>` : null}
-        ${may('remove') && (proposal.subject._tag === 'Onboarding' || proposal.subject._tag === 'Fix')
-          ? html`<button class="btn" disabled=${busy}
-            onClick=${() => void choose({ _tag: 'remove', move: 'remove', input: {} })}>Remove</button>` : null}
-        ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
-          onSubmit: (why: string) => choose({ _tag: 'sendBack', move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
-      </div>
-      ${phase.review._tag === 'Reviewed' ? reviewFactsView({ facts: phase.review.facts })
-        : phase.review._tag === 'Refused' ? html`<p role="alert">${phase.review.why}</p>` : null}` : null}
+      ${phase.review._tag === 'Reviewed' ? html`
+        <p class="muted review-judgement">Reviewed · ${riskWords(phase.review.risk)}</p>
+        ${reviewFactsView({ facts: phase.review.facts })}` : null}
+      <p class="muted tell-host">${tellHostWords('decide')}</p>` : null}
     ${phase._tag === 'Drafting' ? html`
       ${phase.feedback._tag === 'Review' ? html`
-        <p class="muted">The host sent this back. Read the findings, change the draft and send it again.</p>
+        <p class="muted">The host sent this back.</p>
+        <p class="muted review-judgement">Reviewed · ${riskWords(phase.feedback.risk)}</p>
         ${reviewFactsView({ facts: phase.feedback.facts })}` : null}
       ${phase.feedback._tag === 'Owner' ? html`<p class="muted">You sent this back: ${phase.feedback.why}</p>` : null}
-      <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
-        ${may('submit') && proposal.proposer._tag === 'Human' ? html`<button class="btn primary" disabled=${busy}
-          onClick=${() => void retry()}>Send the revised draft</button>`
-          : html`<p class="muted">The proposer sends the revised draft.</p>`}
-      </div>` : null}
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+      <p class="muted tell-host">${tellHostWords('change')}</p>` : null}
   </article>`
 }
 export const proposalCard = (props: Parameters<typeof ProposalCard>[0], key?: string | number): ReturnType<typeof html> =>

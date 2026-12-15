@@ -12,7 +12,7 @@ import { digest, type Journal } from '../../core/services/project.ts'
 import { runProjectCli } from '../cli/project.ts'
 import { staffSessionOperations } from './staff-session.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
-import { staffCheckStatusWords } from '../words/project.ts'
+import { staffCheckStatusWords, withStaffBrief } from '../words/project.ts'
 import { bootstrapSocket } from './bootstrap.ts'
 import { projectRuns } from './project-runs.ts'
 
@@ -126,7 +126,7 @@ test('a live pane session records Watched and a real message round trip for Answ
         key: session.key, staff: other,
         address: { _tag: 'Pane', id: Address.Pane.make(pane) }, staffedIn: staffedIn(project),
       })
-      const runs = projectRuns(dir, journal, {})
+      const runs = projectRuns(dir, journal, {}, undefined, withStaffBrief)
       yield* runs.sessions.check(session.key)
       expect(yield* factsOf(journal, other)).toEqual(['Started', 'Answered', 'Watched'])
       expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString())
@@ -205,7 +205,7 @@ const fakeCheck = (mode: FakePaneMode) => withFakePane(mode, (log) => withJourna
     key: session.key, staff: other,
     address: { _tag: 'Pane', id: Address.Pane.make('%3') }, staffedIn: staffedIn(project),
   })
-  const runs = projectRuns(dir, journal, {})
+  const runs = projectRuns(dir, journal, {}, undefined, withStaffBrief)
   yield* runs.sessions.check(session.key)
   return { facts: yield* factsOf(journal, other), calls: readFileSync(log, 'utf8') }
 })))))
@@ -245,7 +245,7 @@ test('a live shell prompt records neither Watched nor Answered', async () => {
         key: session.key, staff: other,
         address: { _tag: 'Pane', id: Address.Pane.make(pane) }, staffedIn: staffedIn(project),
       })
-      const runs = projectRuns(dir, journal, {})
+      const runs = projectRuns(dir, journal, {}, undefined, withStaffBrief)
       yield* runs.sessions.check(session.key)
       expect(yield* factsOf(journal, other)).toEqual(['Started'])
     } finally {
@@ -353,7 +353,7 @@ for (const [mode, expected] of [
     yield* startSession(journal, project, {
       key: session.key, staff: other, address, staffedIn: staffedIn(project),
     })
-    const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home })
+    const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home }, undefined, withStaffBrief)
     yield* runs.sessions.check(session.key)
     expect(yield* factsOf(journal, other)).toEqual([...expected])
     const calls = readFileSync(log, 'utf8')
@@ -388,7 +388,7 @@ test('the host session is watched but never answer-probed', () => withJournal((p
       },
       staffedIn: staffedIn(opened.state),
     })
-    const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home })
+    const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home }, undefined, withStaffBrief)
     yield* runs.sessions.check(session.key)
     expect(yield* factsOf(journal, staff.key)).toEqual(['Started', 'Watched'])
     expect(existsSync(log) ? readFileSync(log, 'utf8') : '').not.toContain('thread send')

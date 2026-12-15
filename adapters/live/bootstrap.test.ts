@@ -10,7 +10,9 @@ import { create, open, staff as fixtureStaff, subscription, staffInput, startSes
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
 import { initialStaffing, maker } from '../../src/store/staff-session.probe.ts'
 import { activateTasks, begin, boundHost, commandOutcomes, promptDirection, resultInput, send, taskKey } from '../../src/store/task.probe.ts'
-import { observeBootstrap, paneObserved, spawnProjectBootstrap, stopBootstrap } from './bootstrap.ts'
+import { LaunchNonce } from '../../core/services/project.ts'
+import { liveProjectBootstrap } from './activation.ts'
+import { briefedProjectBootstrap, observeBootstrap, paneObserved, spawnProjectBootstrap, stopBootstrap } from './bootstrap.ts'
 import { launchOpening } from './markers.ts'
 import { projectRuns } from './project-runs.ts'
 import { withStaffBrief } from '../words/project.ts'
@@ -153,6 +155,32 @@ test('the host bootstrap prompt carries a Present staff brief and leaves None un
       const noneCommand = readFileSync(capture, 'utf8')
       expect(noneCommand).toBe(`/bin/sh ${shellWord(base)}`)
       expect(noneCommand).not.toContain('Custom instruction')
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the briefed bootstrap spawn carries a Present staff brief through the required formatter', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bootstrap-briefed-'))
+  try {
+    const launch = 'c'.repeat(32)
+    const project = pathToFileURL(dir)
+    const base = [
+      launchOpening('host'),
+      guideText('pointer/LaunchAck', { launch }),
+      guideText('pointer/LaunchWait'),
+    ].join(' ')
+    const text = 'Keep the host instruction close.'
+    const present = Schema.decodeUnknownSync(Staff)({
+      ...fixtureStaff, launch: LaunchText.make('/bin/sh {prompt}'), brief: { _tag: 'Present', text },
+    })
+    await withCapturedTmux('bootstrap-briefed-tmux-', async (capture) => {
+      const provider = briefedProjectBootstrap(dir, project, liveProjectBootstrap(dir), withStaffBrief)
+      await Effect.runPromise(provider.spawn(
+        StaffSessionKey.make('session:' + launch), LaunchNonce.make('0'.repeat(64)), present))
+      expect(readFileSync(capture, 'utf8')).toBe(
+        `/bin/sh ${shellWord(base + '\n\nCustom instruction: ' + text)}`)
     })
   } finally {
     rmSync(dir, { recursive: true, force: true })

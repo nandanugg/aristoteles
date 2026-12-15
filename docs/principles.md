@@ -20,9 +20,9 @@ adding anything, work through these steps in order:
 
    | Need | Existing flow |
    | --- | --- |
-   | An approval | A proposal, its review, and the owner's accept |
+   | An approval | A proposal, its review, and for a Major change the owner's accept |
    | A version change | The direction difference check |
-   | A person confirming | The owner reviews a guidance proposal waiting for the owner |
+   | A person confirming | The owner reviews a Major guidance proposal waiting for the owner |
    | Waiting | A `WaitReason` |
    | A failure | `raise`, then a fix |
 2. **Reuse** it as it is, if it fits.
@@ -62,8 +62,8 @@ covers it, say so and use it.
 
 7. **Names are sacred.**
    - Use common words with their everyday meaning.
-   - Reuse an existing word for an existing idea: `submit`, `remove`, `release`, not `submitFix`,
-     `withdrawFix`, `releaseFixReview`.
+   - Reuse an existing word for an existing idea: `submit`, `remove`, `release`, not `submitFix`
+     or `releaseFixReview`.
    - Never bring back a removed name.
 8. **A name must not read as something else.** Counter-examples:
    - `Maker`: is it the task's creator?

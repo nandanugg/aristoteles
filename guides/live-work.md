@@ -120,9 +120,10 @@ a publish `Operation` tracked with `work track`.
 The reviewer reports ordinary task review facts (work guide review): one outcome for each
 pinned criterion, with the evidence it rests on. `Holds` moves the task to Done; `Breaks`
 returns it with that break as feedback. A pass is Done and a fix is `back` with feedback; no
-fix relation is stored. The owner reviews guidance proposals, never Task results; the owner's
-coordination choices (accept a proposal, take a raised result as is, drop, add budget) stay
-separate from the reviewer's facts.
+fix relation is stored. The owner reviews guidance proposals, never Task results; a Minor
+proposal is accepted by its fresh review and a Major proposal waits for the owner. The owner's
+coordination choices (a Major proposal decision, take a raised result as is, drop, add budget)
+go through the host's relayed acts and stay separate from the reviewer's facts.
 
 ## Observation-only review commands
 
@@ -149,7 +150,9 @@ The notes are files only: no engine store, evidence, or acceptance.
 The addressed recipient answers with the form and read basis printed by wait. Staff use
 `work answer <token> <question-address> --on=<read> --file=answer.yaml`. The full address is
 `project/<question-key>`, `<proposal-key>/<question-key>`, or `<task-key>/<question-key>`. The
-owner may answer from the page.
+page shows an owner question read-only with the form and says to tell the host; the owner
+answers in conversation, and the host relays an `Answer` act with their words and answer (work
+guide relay).
 
 Use the advertised `_tag`: `ShortAnswer` takes one line in `text`, `Markdown` takes Markdown in
 `text`, `OneChoice` takes a zero-based index in `picked`, `ManyChoices` takes one or more
@@ -203,8 +206,9 @@ picked: 0
 A task whose run has spent its budget is first asked to stop: it shows **Stop requested · run
 budget spent** and the staff working it confirms the stop. Only after that confirmation is the
 task raised with cause `Budget` and shows **Run budget**. The run budget meter is an
-`Availability` tag: `Available` until a limit is reached, then `Used`. The owner extends the
-run from the page or with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; the
-added `tokens` and `minutes` resume the run. A staff session or any non-owner is refused with
-WrongActor. A run at its concurrency limit shows **Capacity** on pickup: a running item must
-finish before another starts.
+`Availability` tag: `Available` until a limit is reached, then `Used`. The page shows the wait
+read-only and says to tell the host; the owner tells the host, which relays an `AddBudget` act
+with the added `value: { tokens, minutes }` (work guide relay). The added `tokens` and
+`minutes` resume the run. A staff session or any non-owner is refused with WrongActor. A run at
+its concurrency limit shows **Capacity** on pickup: a running item must finish before another
+starts.

@@ -36,7 +36,7 @@ export const SHORT_GUIDES = {
   'pointer/Retired': 'Use the current live session. Run work wait to see what is due.',
   'hint/Stale': 'Run work wait and use the new read position.',
   'hint/WrongMove': 'Read the task brief or proposal again; the phase decides the legal move.',
-  'hint/WrongActor': 'Use the session that owes this move, or the owner’s page or relayed words.',
+  'hint/WrongActor': 'Use the session that owes this move, or the owner’s words relayed by the host.',
   'hint/InvalidInput': 'Copy the complete example from the topic named by the command guide.',
   'hint/InvalidEvidence': 'Report the observation with a quote or command output, naming the artifact when one applies.',
   'hint/RetiredSession': 'Wait for the current assignment; do not retry the old session.',
@@ -82,7 +82,7 @@ export const REVIEW_QUESTIONS = {
   C3: 'Do the promises cover every dependency between the parallel parts?',
   S1: 'Does each staff’s model match the judgment its roles need, with the reason stated?',
   S2: 'Is each usage estimate backed by named evidence, or “No estimate”?',
-  F1: 'Direct only if the change adds scope (a new rule scoped to some tasks) and changes no brief, summary, stage, role, artifact or existing rule.',
+  F1: 'Is the change Minor under the Major rule: no purpose (summary lead) change, no stage, relation or role added or removed, no stage changing role, no staff added, removed or model changed, and no artifact removed?',
 } as const
 
 export type ReviewQuestionId = keyof typeof REVIEW_QUESTIONS

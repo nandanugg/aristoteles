@@ -111,21 +111,15 @@ export const FixKind = Schema.TaggedStruct('Fix', { task: TaskKey })
 // A stored subject carries its value. Each arm allows only its own value kind, so the
 // subject and value cannot be paired wrongly.
 export const OnboardingSubject = Schema.TaggedStruct('Onboarding', { value: ProjectProposal })
-export const FixSubject = Schema.TaggedStruct('Fix', { task: TaskKey, value: ProjectProposal, risk: Risk })
+export const FixSubject = Schema.TaggedStruct('Fix', { task: TaskKey, value: ProjectProposal })
 export const ContractProposalSubject = Schema.TaggedStruct('Contract', { parent: TaskKey, value: ContractValue })
 export const ProposalSubject = Schema.Union([OnboardingSubject, FixSubject, ContractProposalSubject])
 export type ProposalSubject = Of<typeof ProposalSubject>
 
-// The review brief is the draft plus the judgement when a Fix carries one: a reviewer must
-// see the risk and its reason before it decides whether the judgement fits.
-export const proposalReviewText = (subject: ProposalSubject): Of<typeof FileContents> => {
-  const draft = proposalText(subject.value)
-  if (subject._tag !== 'Fix') return draft
-  const judgement = subject.risk._tag === 'Risky'
-    ? `Judgement: Risky\nWhy: ${subject.risk.why}`
-    : 'Judgement: Direct'
-  return FileContents.make(draft + '\n\n' + judgement)
-}
+// The review brief is the submitted draft; the fresh reviewer judges its size Minor or Major
+// against the built-in change-size criterion.
+export const proposalReviewText = (subject: ProposalSubject): Of<typeof FileContents> =>
+  proposalText(subject.value)
 
 export const proposalSubjectWithValue = (
   subject: Of<typeof OnboardingKind> | Of<typeof ContractSubject>, value: ProposalValue,
@@ -138,18 +132,22 @@ export const proposalSubjectWithValue = (
 export const Proposal = Schema.Struct({
   key: ProposalKey, subject: ProposalSubject, questions: recordsByKey(Question, QuestionKey), basis: ProposalBasis,
   proposer: StoredActor, retryCount: RetryCount,
+  // The owner sent the proposal back after a Major review judgement, in event `in`. A later
+  // review must judge it Major again, never Minor.
+  returnedAfterMajor: Schema.Union([
+    Schema.TaggedStruct('None', {}),
+    Schema.TaggedStruct('Present', { in: EventNumber }),
+  ]),
   phase: Schema.Union([
     Schema.TaggedStruct('Drafting', { feedback: Schema.Union([
       Schema.TaggedStruct('None', {}),
-      Schema.TaggedStruct('Review', { facts: ReviewFacts }),
+      Schema.TaggedStruct('Review', { facts: ReviewFacts, risk: Risk }),
       Schema.TaggedStruct('Owner', { why: Rationale }),
     ]) }),
     reviewing({}),
     Schema.TaggedStruct('WaitingForOwner', { queuedIn: EventNumber, review: Schema.Union([
       Schema.TaggedStruct('None', {}),
-      Schema.TaggedStruct('Reviewed', { facts: ReviewFacts }),
-      // A Direct fix whose acceptance was refused reaches the owner with the refusal reason.
-      Schema.TaggedStruct('Refused', { why: Rationale }),
+      Schema.TaggedStruct('Reviewed', { facts: ReviewFacts, risk: Risk }),
     ]) }),
     // The accepted number and instant; the accepted value stays on the subject.
     Schema.TaggedStruct('Accepted', { number: VersionNumber, acceptedIn: EventNumber }),

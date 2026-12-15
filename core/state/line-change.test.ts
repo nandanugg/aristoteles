@@ -65,7 +65,7 @@ const terminalStates: Readonly<Record<string, ReadonlySet<string>>> = {
   Session: new Set(['Ended']),
   Question: new Set(['Answered', 'Dropped']),
   Proposal: new Set(['Accepted', 'Removed']),
-  Act: new Set(['Applied', 'Declined']),
+  Act: new Set(['Applied']),
 }
 
 const lineProblems = (line: string, table: LineTable): string[] =>

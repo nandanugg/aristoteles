@@ -426,9 +426,9 @@ test('a spent minutes run raises automatically when another run writes an event'
 
 // F1 + E2: the Project page uses the current clock (not the last event's timestamp) for
 // run budget status and next-step words. With a fake browser clock and ZERO events written
-// after the deadline (no backdating), advancing time past the 1m limit surfaces both the
-// owner's next-step words and the Add budget form on an idle Sent root.
-test('the page shows the add-budget form on an idle, spent Sent root using the current clock', () =>
+// after the deadline (no backdating), advancing time past the 1m limit surfaces the owner's
+// read-only wait with tell-the-host wording and next-step words on an idle Sent root.
+test('the page shows the read-only budget wait on an idle, spent Sent root using the current clock', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -452,16 +452,15 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       yield* Effect.promise(() => browser.read(Number(project.read)))
       const card = browser.page.locator(`[id=${JSON.stringify(leafKey)}]`)
       const turn = browser.page.locator('section[aria-label="Your turn"]')
-      // Before the 1-minute deadline, the Add budget form is not shown yet.
-      expect(yield* Effect.promise(() => turn.getByLabel('Minutes to add').count())).toBe(0)
+      // Before the 1-minute deadline, nothing waits on the owner yet.
+      expect(yield* Effect.promise(() => turn.getByText('Nothing waits on you.', { exact: true }).count())).toBe(1)
       // Advance the browser clock past the 1-minute limit with NO journal event written.
       yield* Effect.promise(() => browser.page.clock.fastForward(120_000))
-      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).waitFor())
-      // The card offers the owner's choice first; the fields open only after the choice.
-      expect(yield* Effect.promise(() => turn.getByLabel('Minutes to add').count())).toBe(0)
-      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
-      const input = turn.getByLabel('Minutes to add')
-      yield* Effect.promise(() => input.waitFor())
+      yield* Effect.promise(() => turn.getByText(
+        'Tell the host what you decide: add budget, drop the task.', { exact: true }).waitFor())
+      expect(yield* Effect.promise(() => turn.locator('form, input, select, textarea').count())).toBe(0)
+      for (const action of ['Add budget', 'Take as is', 'Drop'])
+        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(0)
       // The row is Your turn; open the task for its next-step words and budget meter.
       yield* Effect.promise(() => card.locator('.task-open').click())
       const text = yield* Effect.promise(() => card.innerText())
@@ -470,31 +469,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       expect(text).toContain('Run budget:')
       expect(text).toContain('Run concurrency: 1')
       expect(text).toContain('spent')
-      yield* Effect.promise(() => input.fill('10'))
-      // Also backdate the journal's open event so the server's real clock agrees the run is spent when POST arrives.
-      backdateRunOpen(path, leafKey, 5)
-      const addAt = (basis: number) => Effect.gen(function* () {
-        yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
-        let latest = yield* readOpenProject(journal)
-        const deadline = Date.now() + 5000
-        while (latest.read === basis && Date.now() < deadline) {
-          yield* Effect.promise(() => Bun.sleep(25))
-          latest = yield* readOpenProject(journal)
-        }
-        return latest
-      })
-      let updated = yield* addAt(Number(project.read))
-      // The watcher may raise the idle, spent run between the page's clock and the click,
-      // leaving the page's read behind. The raised run keeps the Add budget form; read the
-      // current position and let the owner's step run once more.
-      if (updated.tasks.get(leafKey)?.phase._tag !== 'Sent') {
-        expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Raised')
-        yield* Effect.promise(() => browser.read(Number(updated.read)))
-        yield* Effect.promise(() => turn.getByLabel('Minutes to add').fill('10'))
-        updated = yield* addAt(Number(updated.read))
-      }
-      expect(updated.read).toBeGreaterThan(project.read)
-      expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Sent')
+      expect(text).toContain('Tell the host what you decide: add budget, drop the task.')
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()
@@ -526,17 +501,19 @@ test('the board shows one owner wait at a time and settles to the next', () =>
       const first = yield* Effect.promise(() => turn.innerText())
       expect(first).toContain('Budget spent · Metered run')
       expect(first).not.toContain('system problem')
+      expect(first).toContain('Tell the host what you decide: add budget, take the result as is, drop the task.')
+      expect(yield* Effect.promise(() => turn.locator('form, input, select, textarea').count())).toBe(0)
       for (const action of ['Add budget', 'Take as is', 'Drop'])
-        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(1)
+        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(0)
       expect(first).not.toContain(runKey)
-      expect(yield* Effect.promise(() => turn.getByRole('form', {
+      expect(yield* Effect.promise(() => turn.getByRole('article', {
         name: 'Which rule applies after the budget?' }).count())).toBe(0)
-      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
-      const tokens = turn.getByLabel('Tokens to add')
-      yield* Effect.promise(() => tokens.waitFor())
-      yield* Effect.promise(() => tokens.fill('10'))
+      // The owner tells the host, which relays AddBudget with the added value.
       const basis = Number(project.read)
-      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
+      yield* ownerInput(journal, {
+        read: project.read, line: 'Task', key: runKey, move: 'addBudget',
+        input: addBudgetInput.make({ value: budget(10, undefined) }),
+      })
       let latest = yield* readOpenProject(journal)
       const deadline = Date.now() + 5000
       while (latest.read === basis && Date.now() < deadline) {
@@ -545,8 +522,10 @@ test('the board shows one owner wait at a time and settles to the next', () =>
       }
       expect(latest.read).toBeGreaterThan(basis)
       yield* Effect.promise(() => browser.read(Number(latest.read)))
-      const question = turn.getByRole('form', { name: 'Which rule applies after the budget?' })
+      const question = turn.getByRole('article', { name: 'Which rule applies after the budget?' })
       yield* Effect.promise(() => question.waitFor())
+      expect(yield* Effect.promise(() => question.innerText())).toContain('To answer, tell the host.')
+      expect(yield* Effect.promise(() => question.locator('form, input, select, textarea, button').count())).toBe(0)
       expect(yield* Effect.promise(() => turn.getByText('1 of 2 waiting', { exact: true }).count())).toBe(0)
       expect(yield* Effect.promise(() => turn.getByText('1 of 1 waiting', { exact: true }).count())).toBe(0)
       expect(yield* Effect.promise(() => turn.locator('.turn-list > li').count())).toBe(1)
@@ -575,9 +554,12 @@ test('the board budget raise offers Take as is only with a retained result', () 
       yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
       const turn = browser.page.locator('section[aria-label="Your turn"]')
       yield* Effect.promise(() => turn.getByText('Budget spent · Metered run', { exact: true }).waitFor())
-      for (const action of ['Add budget', 'Drop'])
-        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(1)
-      expect(yield* Effect.promise(() => turn.getByRole('button', { name: 'Take as is', exact: true }).count())).toBe(0)
+      const text = yield* Effect.promise(() => turn.innerText())
+      expect(text).toContain('Tell the host what you decide: add budget, drop the task.')
+      expect(text).not.toContain('take the result as is')
+      expect(yield* Effect.promise(() => turn.locator('form, input, select, textarea').count())).toBe(0)
+      for (const action of ['Add budget', 'Take as is', 'Drop'])
+        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

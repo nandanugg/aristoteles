@@ -4,8 +4,7 @@ import {
   Address, Rationale, StaffSessionKey, refuse, type Of, type Project, type Refusal as RefusalType,
 } from '../../core/schema/project.ts'
 import {
-  TerminalCellIndex, TerminalCells, TerminalScreen, TerminalTransport,
-  type TerminalKey, type TerminalMessage,
+  TerminalCellIndex, TerminalCells, TerminalScreen, TerminalTransport, type TerminalMessage,
 } from '../../core/schema/terminal.ts'
 
 const invalid = () => refuse('InvalidInput', Rationale.make('Send a checked terminal request.'))
@@ -74,15 +73,9 @@ const trackedPane = (dir: string, project: Project, key: Of<typeof StaffSessionK
   return current && current.pane === session.address.id ? current.pane : undefined
 }
 
-const keyNames: Readonly<Record<TerminalKey, string>> = {
-  Enter: 'Enter', Escape: 'Escape', Tab: 'Tab', Backspace: 'BSpace', Delete: 'DC',
-  Home: 'Home', End: 'End', Up: 'Up', Down: 'Down', Left: 'Left', Right: 'Right',
-  PageUp: 'PageUp', PageDown: 'PageDown', CtrlC: 'C-c', CtrlD: 'C-d',
-}
-
 // The server authenticates requests without a bearer credential as the Git-named owner.
-// Host equality prevents a rewritten authority, and every read, key and resize is a POST from
-// the page's own Origin: a browser GET does not send an Origin, so it cannot name this page.
+// Host equality prevents a rewritten authority, and every read is a POST from the page's own
+// Origin: a browser GET does not send an Origin, so it cannot name this page.
 const ownerPage = (url: URL, request: Request) =>
   request.headers.get('authorization') === null &&
   request.headers.get('host') === url.host &&
@@ -134,37 +127,6 @@ export const terminalRequest = (
         history: TerminalScreen.make(history),
         screen: TerminalScreen.make(screen),
       })
-    } catch {
-      return respond(unavailable())
-    }
-  }
-
-  if (message._tag === 'Write' || message._tag === 'Key') {
-    if (!live(project, message.session)) return respond(wrongSession())
-    const pane = trackedPane(dir, project, message.session)
-    if (!pane) return respond(unavailable())
-    try {
-      const args = message._tag === 'Write'
-        ? ['send-keys', '-l', '-t', pane, '--', message.text.replaceAll(';', '\\;')]
-        : ['send-keys', '-t', pane, keyNames[message.key]]
-      const sent = tmux(dir, args)
-      return sent.exitCode === 0 ? respond({ _tag: 'Sent' }) : respond(unavailable())
-    } catch {
-      return respond(unavailable())
-    }
-  }
-
-  // Fit to box: the page gives a size for the pane's window, never below the 80 x 24 that an
-  // interactive CLI reads. The next read reports the size tmux gave the pane.
-  if (message._tag === 'Resize') {
-    if (!live(project, message.session)) return respond(wrongSession())
-    const pane = trackedPane(dir, project, message.session)
-    if (!pane) return respond(unavailable())
-    try {
-      const resized = tmux(dir, [
-        'resize-window', '-t', pane, '-x', String(message.cols), '-y', String(message.rows),
-      ])
-      return resized.exitCode === 0 ? respond({ _tag: 'Sent' }) : respond(unavailable())
     } catch {
       return respond(unavailable())
     }

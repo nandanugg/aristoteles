@@ -8,7 +8,7 @@ import { readProject, readProjectWithHistory } from './staff-session.ts'
 import {
   activateTasks, promptDirection,
 } from '../../src/store/task.probe.ts'
-import { cliProposal, evidence, proposeSettings, settingsValue } from '../../src/store/proposal.probe.ts'
+import { cliProposal, evidence, majorRisk, proposeSettings, settingsValue } from '../../src/store/proposal.probe.ts'
 import { assignProposalReview } from './proposal.ts'
 import { staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { create, open, withJournal } from '../../src/store/project.probe.ts'
@@ -73,14 +73,14 @@ test('a later project opens started on the shared workflow, a stale basis is ref
         value: nextValue,
       } }, staffAuthorityOf())
       const staleSubmitted = yield* cliProposal(a, staleOpened.state, { ...staleLine, move: 'submit',
-        input: { value: nextValue, risk: { _tag: 'None' } } }, staffAuthorityOf())
+        input: { value: nextValue } }, staffAuthorityOf())
       const proposal = staleSubmitted.state.proposals.get(staleKey)
       if (proposal?.phase._tag !== 'Reviewing') throw new Error('Expected a reviewed direction change')
       const live = [...staleSubmitted.state.sessions.values()].find((held) => held._tag === 'Live')
       if (live?._tag !== 'Live') throw new Error('Missing live host session')
       const assigned = yield* assignProposalReview(a, proposal, live, staleSubmitted.state.read)
       const reviewed = yield* cliProposal(a, assigned.state, { ...staleLine, move: 'review',
-        input: { facts: evidence('Holds') } },
+        input: { facts: evidence('Holds'), risk: majorRisk() } },
       { _tag: 'Review', session: live, ...staleLine, queuedIn: proposal.changedIn })
       const acceptedAt = yield* DateTime.now
       yield* store.append({

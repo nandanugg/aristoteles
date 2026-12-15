@@ -5,7 +5,7 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { Address, ReadPosition, staffedIn, type Project } from '../../core/schema/project.ts'
 import { open, create, session, startSession, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
-import { TerminalCells, TerminalInput, TerminalTransport } from '../../core/schema/terminal.ts'
+import { TerminalTransport } from '../../core/schema/terminal.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const mux = (dir: string, ...args: string[]) =>
@@ -53,7 +53,7 @@ const ownerUnderGit = (dir: string) => {
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
 }
 
-test('the checked terminal transport reads, types and navigates without journaling', () => withJournal(async (path) => {
+test('the checked terminal transport reads watch-only without journaling', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
   const pane = booted(dir)
   const project = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -73,52 +73,10 @@ test('the checked terminal transport reads, types and navigates without journali
     expect(await reply(shown)).toMatchObject({ _tag: 'Capture', session: session.key, pane, cols: 80, rows: 24,
       history: '', screen: expect.stringContaining('bash-') })
 
-    const literal = '$(touch ' + dir + '/terminal-injection-marker); echo Enter'
-    const typed = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Write', session: session.key, text: TerminalInput.make(literal),
-    }))
-    expect(typed.status).toBe(200)
-    expect(await reply(typed)).toMatchObject({ _tag: 'Sent' })
-    const visibleLiteral = mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString()
-    expect(visibleLiteral).toContain('$(touch ')
-    expect(visibleLiteral).toContain('echo Enter')
-    expect(await Bun.file(dir + '/terminal-injection-marker').exists()).toBe(false)
-
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'CtrlC',
-    }))
-
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Write', session: session.key, text: TerminalInput.make('echo typed-into-the-pane'),
-    }))
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'Enter',
-    }))
-    await Bun.sleep(200)
-    expect(await reply(await read(dir, url, project))).toMatchObject({
-      _tag: 'Capture', screen: expect.stringContaining('typed-into-the-pane'),
-    })
-
-    // A semicolon is literal text, not a tmux command separator.
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Write', session: session.key, text: TerminalInput.make('echo A;B'),
-    }))
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'Enter',
-    }))
-    await Bun.sleep(200)
-    expect(await reply(await read(dir, url, project))).toMatchObject({
-      _tag: 'Capture', screen: expect.stringContaining('A;B'),
-    })
-
     // The pane's rows that scrolled off come with the screen: the page writes them into its
-    // own scrollback once and reads only the later additions.
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Write', session: session.key, text: TerminalInput.make('seq 1 100'),
-    }))
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'Enter',
-    }))
+    // own scrollback once and reads only the later additions. Output is produced by the pane
+    // itself, since the terminal transport takes no input.
+    expect(mux(dir, 'send-keys', '-t', pane, 'seq 1 100', 'Enter').exitCode).toBe(0)
     await Bun.sleep(300)
     const scrolled = await reply(await read(dir, url, project))
     expect(scrolled._tag).toBe('Capture')
@@ -128,30 +86,26 @@ test('the checked terminal transport reads, types and navigates without journali
     expect(rows(scrolled.screen)).toContain('100')
     expect(rows(scrolled.screen)).toHaveLength(24)
 
-    // A paste over 8192 characters goes in consecutive Writes; the pane still gets all of it.
-    const paste = ['P'.repeat(8192), 'PASTE-END-MARKER' + 'Q'.repeat(100)]
-    for (const text of paste) {
-      const sent = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-        _tag: 'Write', session: session.key, text: TerminalInput.make(text),
-      }))
-      expect(sent.status).toBe(200)
+    // The old write, key and resize messages are no longer transport words and reach no
+    // handler: the pane keeps its geometry and receives no input.
+    const paneSize = () => mux(dir, 'display-message', '-p', '-t', pane, '#{pane_width}x#{pane_height}').stdout.toString().trim()
+    const sizeBefore = paneSize()
+    const attempts = [
+      { _tag: 'Write', session: session.key, text: 'echo typed-into-the-window' },
+      { _tag: 'Key', session: session.key, key: 'Enter' },
+      { _tag: 'Resize', session: session.key, cols: 100, rows: 30 },
+    ]
+    for (const message of attempts) {
+      const refused = await Effect.runPromise(Effect.flip(terminalRequest(dir, url, new Request(url, {
+        method: 'POST', headers: ownerHeaders(url), body: JSON.stringify(message),
+      }), project)))
+      expect(refused).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
     }
-    await Bun.sleep(300)
-    const pasted = mux(dir, 'capture-pane', '-p', '-J', '-t', pane).stdout.toString()
-    expect(pasted).toContain('PASTE-END-MARKER')
-    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'CtrlC',
-    }))
+    await Bun.sleep(200)
+    expect(paneSize()).toBe(sizeBefore)
+    expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString()).not.toContain('typed-into-the-window')
 
-    // Fit to box gives the pane a new size; the next read reports what tmux gave it.
-    const resized = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Resize', session: session.key, cols: TerminalCells.make(100), rows: TerminalCells.make(30),
-    }))
-    expect(resized.status).toBe(200)
-    expect(await reply(resized)).toMatchObject({ _tag: 'Sent' })
-    expect(await reply(await read(dir, url, project))).toMatchObject({ _tag: 'Capture', cols: 100, rows: 30 })
-
-    const foreign = await post(dir, url, project, { _tag: 'Write', session: session.key, text: 'echo foreign' },
+    const foreign = await post(dir, url, project, { _tag: 'Read', session: session.key },
       'http://127.0.0.1:9999')
     expect(foreign.status).toBe(403)
     expect((await reply(foreign))._tag).toBe('Refusal')
@@ -175,8 +129,8 @@ test('the checked terminal transport reads, types and navigates without journali
 }))
 
 // The page the server serves is the only client: its POST carries the page Origin, and the
-// owner's typing reaches the real pane. The terminal route opens no write journal.
-test('the served page reads and types into a staff pane without journaling', () => withJournal(async (path) => {
+// terminal route reads the staff pane without opening a write journal.
+test('the served page reads a staff pane watch-only and refuses old write, key and resize messages', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
   ownerUnderGit(dir)
   const pane = booted(dir)
@@ -204,19 +158,23 @@ test('the served page reads and types into a staff pane without journaling', () 
       _tag: 'Capture', session: session.key, pane, screen: expect.stringContaining('bash-'),
     })
 
-    const typed = await send({ _tag: 'Write', session: session.key, text: TerminalInput.make('echo served-typing') })
-    expect(typed.status).toBe(200)
-    expect(await reply(typed)).toMatchObject({ _tag: 'Sent' })
-    expect((await send({ _tag: 'Key', session: session.key, key: 'Enter' })).status).toBe(200)
-    await Bun.sleep(200)
+    // The watch-only transport has only Read, Capture and Refusal: old Write, Key and Resize
+    // messages are invalid input and no handler changes the pane.
+    const attempts = [
+      { _tag: 'Write', session: session.key, text: 'echo served-typing' },
+      { _tag: 'Key', session: session.key, key: 'Enter' },
+      { _tag: 'Resize', session: session.key, cols: 100, rows: 30 },
+    ]
+    for (const message of attempts) {
+      const refused = await send(message)
+      expect(refused.status).toBe(400)
+      expect(await reply(refused)).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
+      expect(Schema.decodeUnknownExit(TerminalTransport)(message)._tag).toBe('Failure')
+    }
     expect(await reply(await send({ _tag: 'Read', session: session.key }))).toMatchObject({
-      _tag: 'Capture', screen: expect.stringContaining('served-typing'),
+      _tag: 'Capture', cols: 80, rows: 24,
     })
-    // One checked Write carries at most 8192 characters: a longer paste is refused here, so
-    // the page chunks it before it posts.
-    const oversized = await send({ _tag: 'Write', session: session.key, text: 'x'.repeat(8193) })
-    expect(oversized.status).toBe(400)
-    expect(await reply(oversized)).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
+    expect((await fetch(new URL('api/project/terminal/write', server.url))).status).toBe(404)
 
     // The served GETs: the page is 200, and the terminal is 403 with or without an Origin.
     expect((await fetch(terminal)).status).toBe(403)

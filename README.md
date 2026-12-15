@@ -3,12 +3,16 @@
 Aristoteles coordinates project work between an owner, a host, and assigned staff. The work is a
 deliverable produced against declared artifacts: a document region, a data set, a deployment, a
 ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
-journal. The owner accepts reviewed directions, roles and staffing with one **Accept and
-activate**, which approves the instruction files and artifacts implicitly; onboarding runs once
-per folder, and a later project opens Started on the folder’s latest guidance. Activation starts
-work. A bound host sends a leaf task; the role of the task's stage works it,
-and the sender chooses the reviewer role stored on the task (any role, including its own for
-self-review), both from the same accepted versions.
+journal. The owner accepts onboarding directions, roles and staffing with one **Accept and
+activate** (or a host-relayed `Start`), which approves the instruction files and artifacts
+implicitly; onboarding runs once per folder, and a later project opens Started on the folder’s
+latest guidance. After activation a fresh review judges every submitted proposal Minor or Major:
+a Minor change is accepted by its review, and a Major change waits for the owner. The owner
+decides in conversation with the host, which relays their words and checked move as an Act that
+applies at once. The page is read-only after onboarding, showing what waits on the owner and
+saying to tell the host. Activation starts work. A bound host sends a leaf task; the role of
+the task's stage works it, and the sender chooses the reviewer role stored on the task (any
+role, including its own for self-review), both from the same accepted versions.
 
 Only the one owner can access the project. There is no identity, login, or invite for anyone
 else. The owner reviews guidance proposals, never Task results.
@@ -20,8 +24,9 @@ paste this prompt into it. That session is the host: it installs Aristoteles, op
 project with its own staff card and the default Host and Pipeline roles, starts the page,
 and keeps the project moving. The host may run in a tmux pane or, on the VPS, in a T3 Code
 thread: `work session start` binds whichever runner it runs in. The owner's first page is
-Set up -> Directions. She reviews proposals, arranges staffing, and chooses **Accept and
-activate** there; revisions go through the host, and the host needs no owner terminal and no
+Set up -> Directions. Onboarding has one **Accept and activate** button; elsewhere the page is
+read-only and says to tell the host. The owner tells the host what to change or decide, the
+host relays the checked Act with their words, and the host needs no owner terminal and no
 copy-paste blocks.
 
 ```text
@@ -75,9 +80,9 @@ opens the project with the host's own staff card and the default Host and
 Pipeline roles, starts the page, and points the owner to Set up -> Directions;
 during onboarding it prints the current step; on an active project it points to
 `work wait`. `work start` starts the page directly, and `work stop` stops it. The
-host runs every setup command itself; the owner's choices (proposals, staffing,
-activation) are made on the page, with no owner terminal and no
-copy-paste blocks.
+host runs every setup command itself; the owner decides in conversation with the host,
+which relays their checked acts, with no owner terminal and no copy-paste blocks. Onboarding
+also keeps the page's **Accept and activate** button; after onboarding the page is read-only.
 
 `work onboard check --file=project.yaml` is optional: it reads an opening file
 and reports the first failing field without writing the journal. A host that
@@ -91,8 +96,9 @@ Git, tmux, the code root, the journal format, and whether the page starts as a
 
 `work guide onboarding` shows the opening file and the proposal shapes;
 `work onboard open` prints its short guide with its output. The host opens the
-project from its own shell; the owner accepts on the page. The opening records the
-owner as the name-less `Human`, so no Git user name is read or compared.
+project from its own shell; during onboarding the owner accepts on the page or through a
+host-relayed `Start`. The opening records the owner as the name-less `Human`, so no Git
+user name is read or compared.
 
 A complete opening file looks like this. Replace the model and launch template
 with the project’s values.
@@ -224,14 +230,18 @@ each have their own journal, page unit, port and folders.
    submits direction, staffing, and responsibility proposals at the current read
    position. A direction declares its `labels` and artifacts, its stages, its required
    `relations` between stages, and its standards. `work status` and `work onboard status` show
-   the read basis. A fresh review records facts before the owner can accept a proposal.
-2. Choose **Accept and activate** on the page: one acceptance accepts every waiting onboarding
-   draft and activates, approving the instruction files and artifacts implicitly. Onboarding
-   runs once per folder; a later project opens straight to `Started` on the folder’s latest
-   guidance without onboarding. The pasted AI runs `work` in its own pane or T3 Code thread;
-   that runner is the bound host session and activation binds it. There is no second host
-   launch. The owner never runs a setup or session command. Activation starts work with no
-   further owner step.
+   the read basis. After activation a fresh review records facts and a Minor or Major
+   change-size judgement for each submitted proposal: a Minor change is accepted by its review,
+   and a Major change waits for the owner, who decides through the host's relayed `Accept`,
+   `SendBack`, or `Remove` with their words. The page shows a waiting proposal as its change
+   only, with no decision controls.
+2. Choose **Accept and activate** on the page, or tell the host to relay `Start`: one acceptance
+   accepts every waiting onboarding draft and activates, approving the instruction files and
+   artifacts implicitly. Onboarding runs once per folder; a later project opens straight to
+   `Started` on the folder’s latest guidance without onboarding. The pasted AI runs `work` in
+   its own pane or T3 Code thread; that runner is the bound host session and activation binds
+   it. There is no second host launch. The owner never runs a setup or session command.
+   Activation starts work with no further owner step.
 3. Send a leaf task naming one `stage` of a pinned accepted direction; the stage's role works
    it, and the sender chooses its `reviewer` role (any role, including self-review). A task
    carries its `labels`, its explicit `artifact`, and its `run` (`None` or
@@ -270,35 +280,35 @@ service or detached page.
 ### Relay an owner act
 
 The bound host may relay the owner’s instruction as an Act. The host records the
-owner’s words and the exact move; the move’s own bucket decides whether the
-act applies at once or waits for the owner:
+owner’s words and the exact move; the move applies at once, in the same append
+as the Act:
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
-work act accept <act-key> --on=<read>
-work act decline <act-key> --on=<read> --why=<reason>
-work act withdraw <act-key> --on=<read> --why=<reason>
 ```
 
-`work act relay` applies a direct move at once as the owner’s act: an answer to
-an owner question, a fix send back, a raised brief correction, take as is, or
-try again. It asks the owner first for `Drop` and an `Accept`:
-a task fix, staffing, a project-wide direction, a responsibility edit, or a new
-role. Every ask is recorded as asked; the owner accepts or declines on the page
-or with `work act accept`, `work act decline`, or `work act withdraw`. A relayed
-`Drop` of a started attempt carries the same `found` observation as a direct
-drop: `Finished`, `NotStarted`, or `Partly`, each with its evidence. `Split` is
-the host’s judged move: the host says whether it applies at once or waits for
-the owner’s yes. `Reviewing.sendBack`, `Session.next`, contracts, onboarding
-activation, and task review are not relay moves. An infeasible ask is refused
-at relay; a stale ask stays asked, its yes is refused, and the host may withdraw
-it.
+The moves are the owner's checked decisions: `Answer` to an owner question,
+`Accept`, `SendBack`, or `Remove` for a proposal waiting for the owner, `Start`
+for onboarding activation, `Settings` after activation, `Back` for a raised
+brief correction, `TakeAsIs`, `TryAgain`, `Drop`, `AddBudget`, and `Split`.
+`Start` applies only during onboarding; it accepts every waiting onboarding
+draft and activates in the same transaction with the owner's words recorded.
+`Remove { proposal, why }` ends a waiting proposal as `Removed` with their reason.
+`AddBudget` extends a run's budget with the same `Budget` value the task's
+`addBudget` move takes. A relayed `Drop` of a started attempt carries the same
+`found` observation as a direct drop: `Finished`, `NotStarted`, or `Partly`,
+each with its evidence; on a working task it asks the staff to stop first.
+`Reviewing.sendBack`, `Session.next`, contract acceptance, and task review are
+not relay moves. There is no asked or declined act. The page is read-only after
+onboarding and shows what waits on the owner with "tell the host" wording; the
+owner decides in conversation and the host relays the move.
 
 ## Verify
 
 Install the local Chromium test browser with `bunx playwright install chromium`.
 The process-level rehearsal also uses a local tmux server; the owner's choices
-are made on the page, with no owner terminal.
+are made in conversation with the host (and onboarding's one button on the page),
+with no owner terminal.
 
 ```sh
 bun run typecheck

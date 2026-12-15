@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
+import { withStaffBrief } from '../../../../adapters/words/project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { Authority, CommitSubmission, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -17,7 +18,7 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
-import { cliProposal, evidence, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, evidence, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../../../../src/store/task.probe.ts'
 
 // Brief 3 review finding 13. The live acceptance hook stops an assigned recheck's fresh child
@@ -67,7 +68,7 @@ const pendingContract = (journal: Journal, project: Project, proposal: Of<typeof
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff' as const, session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
       { _tag: 'Staff' as const, session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')
@@ -78,7 +79,7 @@ const reviewContract = (journal: Journal, project: Project, proposal: Of<typeof 
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Expected the contract review')
   return cliProposal(journal, project, {
-    read: project.read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    read: project.read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
 }
 const finishPart = (journal: Journal, project: Project) => Effect.gen(function* () {
@@ -143,11 +144,11 @@ test('a contract acceptance stops the assigned recheck child and releases it in 
       line: { _tag: 'Task', key: first },
     })
     try {
-      const runs = projectRuns(directory, journal)
+      const runs = projectRuns(directory, journal, undefined, undefined, withStaffBrief)
       const before = state.read
       const accepted = yield* submit(journal, {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
-        input: { facts: evidence('Holds', 'Contract') },
+        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
       }).pipe(
         Effect.provideService(Authority, {
           actor: Effect.succeed({ _tag: 'Review' as const, session, line: 'Proposal' as const,

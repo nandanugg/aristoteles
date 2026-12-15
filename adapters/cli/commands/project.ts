@@ -9,7 +9,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, Budget, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, Budget, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Project, type Refusal as ProjectRefusal, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -124,29 +124,18 @@ export const projectUsageWords = (
   `  ${estimate._tag === 'Estimated' ? 'Estimate ' : ''}${estimateWords(estimate)}`,
 ]).map((line) => FileContents.make(line))
 
-// The host relays the owner's words, and the owner accepts or declines the ask.
+// The host relays the owner's words and exact move; the act applies at once on relay.
 export const projectActCommand = (
-  journal: Journal, command: 'relay' | 'accept' | 'decline' | 'withdraw', move: string | undefined,
-  read: Of<typeof ReadPosition>, yaml?: string, why?: string,
+  journal: Journal, read: Of<typeof ReadPosition>, yaml?: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const invalid = () => projectRefuse('InvalidInput', Rationale.make('Use the checked act and address.'))
-  if (command === 'relay') {
-    if (!yaml) return yield* Effect.fail(invalid())
-    const input = yield* Effect.try({
-      try: (): unknown => Bun.YAML.parse(yaml),
-      catch: () => projectRefuse('InvalidInput', Rationale.make('Load a valid YAML act.')),
-    })
-    const draft = yield* checkedTaskInput(RelayedActDraft, input)
-    // The split move carries its own risk judgement (B24).
-    return yield* submit(journal, { read, line: 'Act', key: draft.key, move: 'relay',
-      input: { words: draft.words, move: draft.move } })
-  }
-  if (!move) return yield* Effect.fail(invalid())
-  const key = yield* checkedTaskInput(RelayedActKey, move)
-  if (command === 'accept') return yield* submit(journal, { read, line: 'Act', key, move: 'accept', input: {} })
-  if (!why) return yield* Effect.fail(invalid())
-  const reason = yield* checkedTaskInput(Rationale, why)
-  return yield* submit(journal, { read, line: 'Act', key, move: command, input: { why: reason } })
+  if (!yaml) return yield* Effect.fail(projectRefuse('InvalidInput', Rationale.make('Use the checked act.')))
+  const input = yield* Effect.try({
+    try: (): unknown => Bun.YAML.parse(yaml),
+    catch: () => projectRefuse('InvalidInput', Rationale.make('Load a valid YAML act.')),
+  })
+  const draft = yield* checkedTaskInput(RelayedActDraft, input)
+  return yield* submit(journal, { read, line: 'Act', key: draft.key, move: 'relay',
+    input: { words: draft.words, move: draft.move } })
 })
 
 // Authored YAML uses the same proposal intake as the page.

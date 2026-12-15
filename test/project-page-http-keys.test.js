@@ -74,7 +74,7 @@ test('the page draws read-only settings and accepts owner submissions without cr
       const submitted = yield* readOpenProject(journal)
       const sent = yield* Effect.promise(() => post({
         read: submitted.read, line: 'Proposal', key: responsibilityKey, move: 'submit',
-        input: { value: responsibility, risk: { _tag: 'None' } },
+        input: { value: responsibility },
       }))
       expect(sent.status).toBe(200)
       const roleProposal = (yield* readOpenProject(journal)).proposals.get(responsibilityKey)

@@ -314,7 +314,7 @@ test('the page and work wait list one ordered review queue with each entry’s n
     state = (yield* proposeStaffing(journal, state, plan, proposal)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposal, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const queue = hostReviewQueue(state)
     const rawRows = reviewQueueRows(state)
@@ -371,7 +371,7 @@ test('the queue marks the host’s own task and proposal, never the rows it revi
     state = (yield* proposeStaffing(journal, state, plan, reviewed)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: reviewed, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     // The host's own proposal: it proposes a direction the host then reviews.
     const ownDirection = Schema.decodeUnknownSync(Direction)({
@@ -382,7 +382,7 @@ test('the queue marks the host’s own task and proposal, never the rows it revi
       input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: ownDirection },
     }, staffAuthorityOf(live))).state
     state = (yield* cliProposal(journal, state, {
-      line: 'Proposal', key: proposed, move: 'submit', input: { value: ownDirection, risk: { _tag: 'None' } },
+      line: 'Proposal', key: proposed, move: 'submit', input: { value: ownDirection },
     }, staffAuthorityOf(live))).state
     const rows = reviewQueueRows(state)
     const ownTask = rows.find((row) => row._tag === 'Task' && row.task.key === own)
@@ -447,7 +447,7 @@ test('the task groups card shows the running group’s queue rank', () =>
     state = (yield* proposeStaffing(journal, state, plan, proposal)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposal, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const rows = reviewQueueRows(state)
     const running = rows.findIndex((row) => row._tag === 'Task' && row.task.key === key)
@@ -613,11 +613,11 @@ test('the staff check pill styles Ready green and the derived count yellow, neve
   expect(ready).not.toContain('--reject')
   expect(css).toMatch(/\.staff-sessions \.staff-check\s*\{[^}]*flex:\s*none/)
   const onboarding = readFileSync(join(import.meta.dir, 'app', 'onboarding.css'), 'utf8')
-  const onboardingPartial = onboarding.match(/\.onboarding-next \.state\.partial\s*\{([^}]*)\}/)?.[1] ?? ''
+  const onboardingPartial = onboarding.match(/\.onboarding-next \.staff-check-state\.partial\s*\{([^}]*)\}/)?.[1] ?? ''
   expect(onboardingPartial).toContain('var(--amber)')
   expect(onboardingPartial).toContain('var(--amber-tint)')
   expect(onboardingPartial).not.toContain('--reject')
-  const onboardingReady = onboarding.match(/\.onboarding-next \.state\.ready\s*\{([^}]*)\}/)?.[1] ?? ''
+  const onboardingReady = onboarding.match(/\.onboarding-next \.staff-check-state\.ready\s*\{([^}]*)\}/)?.[1] ?? ''
   expect(onboardingReady).toContain('var(--accept)')
   expect(onboardingReady).toContain('var(--accept-tint)')
   expect(onboardingReady).not.toContain('--reject')

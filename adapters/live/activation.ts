@@ -15,7 +15,7 @@ import {
   type Committed, type Journal,
 } from '../../core/services/project.ts'
 import { openHostSession, proveHostSession } from './host-session.ts'
-import { bootstrapPane, observeBootstrap, spawnProjectBootstrap, stopBootstrap } from './bootstrap.ts'
+import { bootstrapPane, observeBootstrap, stopBootstrap } from './bootstrap.ts'
 import { codexFallbackNames, contentOf, inventoryOf, manifestOf, markFile, preflight, restoreFile, safeEntry } from './markers.ts'
 import { readSessionUsage } from './usage-store.ts'
 
@@ -45,7 +45,7 @@ export interface ProjectBootstrap {
   readonly stop: (key: Of<typeof StaffSessionKey>) => Effect.Effect<void, Refusal>
 }
 
-export const liveProjectBootstrap = (dir: string, project: URL): ProjectBootstrap => ({
+export const liveProjectBootstrap = (dir: string): Pick<ProjectBootstrap, 'observe' | 'pane' | 'stop'> => ({
   observe: (key) => protectedIO(() => {
     const observed = observeBootstrap(dir, projectLaunch(key))
     return observed === 'live' ? 'Running' : observed === 'ended' ? 'Ended' : 'Unknown'
@@ -54,7 +54,6 @@ export const liveProjectBootstrap = (dir: string, project: URL): ProjectBootstra
     const current = bootstrapPane(dir, projectLaunch(key))
     return current ? { _tag: 'Pane', id: Address.Pane.make(current.pane) } as const : null
   }),
-  spawn: (key, nonce, staff) => protectedIO(() => spawnProjectBootstrap(dir, projectLaunch(key), nonce, staff, project)),
   stop: (key) => protectedIO(() => stopBootstrap(dir, projectLaunch(key))),
 })
 

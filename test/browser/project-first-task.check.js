@@ -13,7 +13,7 @@ export const openProjectPage = async (url) => {
       readNow: () => page.evaluate(() => Number(document.querySelector('[data-read]')?.dataset.read ?? 0)),
       phase: async (name, role, phase) => {
         const card = page.getByRole('article', { name, exact: true })
-        await card.getByText(phase === 'ReadyToReview' ? 'Ready to review' : phase, { exact: true }).waitFor()
+        await card.locator('.state', { hasText: phase === 'ReadyToReview' ? 'Ready to review' : phase }).waitFor()
         await card.locator('.task-open .for').filter({ hasText: role }).waitFor()
       },
       accept: async (proposal) => {

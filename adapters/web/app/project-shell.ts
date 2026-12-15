@@ -149,7 +149,7 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
     ${terminal ? terminalDialog({ project, sessionKey: terminal,
       onClose: () => setTerminal(null) }) : null}
     ${direction ? directionModal({ project, guidance: history.guidance, proposalKey: direction.key,
-      submit, onClose: () => setDirection(null) }) : null}
+      onClose: () => setDirection(null) }) : null}
     ${gear ? gearPanel({ project, history, events, submit, markerFiles,
       theme, flipTheme, sound, flipSound,
       openDirection: (key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) },

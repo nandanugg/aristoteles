@@ -4,7 +4,7 @@ import { Authority, withStaffProbe, type AuthenticatedActor } from '../../core/a
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
-  Direction, Name, ProposalKey, ReviewFacts, Risk, RoleKey, proposalReviewRules, settings,
+  Direction, Name, ProposalKey, ReviewFacts, Risk, RoleKey, Rationale, proposalReviewRules, settings,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -99,12 +99,15 @@ export const stageNameFor = (
   return stage.name
 }
 export const evidence = (
-  verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction', risk?: Of<typeof Risk>,
+  verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction',
 ): ReviewFacts => Schema.decodeUnknownSync(ReviewFacts)({
-  outcomes: proposalReviewRules(kind, risk).map((criterion) => ({ _tag: verdict, criterion, evidence: {
+  outcomes: proposalReviewRules(kind).map((criterion) => ({ _tag: verdict, criterion, evidence: {
     _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(kind),
   } })), findings: [],
 })
+export const minorRisk: Of<typeof Risk> = { _tag: 'Minor' }
+export const majorRisk = (why = 'This changes the workflow.'): Of<typeof Risk> =>
+  ({ _tag: 'Major', why: Rationale.make(why) })
 export const cliProposal = (
   journal: Journal, project: Project, input: unknown, auth: AuthenticatedActor = ownerAuthority,
   review?: Parameters<typeof projectOnboard>[3],
@@ -146,7 +149,7 @@ export const acceptStaffing = (journal: Journal, project: Project, plan: Staffin
   const key = ProposalKey.make('proposal:staffing-' + project.read)
   const proposed = yield* proposeStaffing(journal, project, plan, key)
   const line = { line: 'Proposal', key } as const
-  const staged = yield* cliProposal(journal, proposed.state, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } } })
+  const staged = yield* cliProposal(journal, proposed.state, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
   const proposal = staged.state.proposals.get(key)
   if (!proposal) throw new Error('Missing staffing proposal')
   if (proposal.phase._tag === 'WaitingForOwner') {
@@ -160,10 +163,14 @@ export const acceptStaffing = (journal: Journal, project: Project, plan: Staffin
   const live = existing?._tag === 'Live' ? existing : [...started.sessions.values()].find((item) => item._tag === 'Live')
   if (live?._tag !== 'Live') throw new Error('Missing onboarding session')
   const assigned = yield* assignProposalReview(journal, proposal, live, started.read)
-  const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { facts: evidence('Holds', 'Staffing') } }, {
+  const reviewed = yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Staffing'), risk: majorRisk('The staffing plan changes.') },
+  }, {
     _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn,
   })
-  const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-  if (!existing) yield* observeSession(journal, accepted.state, live.key, 'Ended')
+  const reviewedPhase = reviewed.state.proposals.get(key)?.phase
+  const acceptedState = reviewedPhase?._tag === 'Accepted' ? reviewed.state
+    : (yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })).state
+  if (!existing) yield* observeSession(journal, acceptedState, live.key, 'Ended')
   return yield* readOpenProject(journal)
 })

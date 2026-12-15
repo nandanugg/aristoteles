@@ -144,9 +144,6 @@ button.review-card:hover { border-color: var(--focus); background: var(--surface
 
 .staffing-stage { gap: 16px; max-width: 1080px; }
 .staffing-stage h3, .staffing-stage p { margin-block: 0; }
-.staffing-stage select, .staffing-stage input, .staffing-stage textarea {
-  box-sizing: border-box; max-width: 100%;
-}
 .staffing-cost, .staffing-card, .staffing-role-box {
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
 }
@@ -165,10 +162,6 @@ button.review-card:hover { border-color: var(--focus); background: var(--surface
 .staffing-meter span { display: block; height: 100%; background: var(--blue); }
 .staffing-proposal { font-size: 13px; }
 .staffing-graph { display: grid; gap: 10px; position: relative; }
-.staffing-arrows {
-  position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%;
-  pointer-events: none; color: var(--blue);
-}
 .staffing-pair {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: clamp(92px, 9vw, 120px);
   align-items: center;
@@ -176,43 +169,25 @@ button.review-card:hover { border-color: var(--focus); background: var(--surface
 .staffing-roles { display: grid; gap: 8px; }
 .staffing-role-box { padding: 8px 12px; display: grid; gap: 5px; overflow-wrap: anywhere; }
 .staffing-role-box label { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
-.staffing-role-box select, .staffing-actions textarea {
-  color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px;
-  padding: 5px 8px; font: inherit;
-}
-.staffing-role-box select { min-width: 0; flex: 1; }
 .staffing-card { min-width: 0; display: grid; gap: 7px; padding: 12px; }
 .staffing-card .field { margin: 0; }
-.staffing-launch { font-family: ui-monospace, monospace; }
-.staffing-allowance { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
-.staffing-allowance .btn { padding: 3px 9px; }
-.staffing-allowance output { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
-.staffing-allowance span { color: var(--muted); font-size: 13px; }
 .staffing-card-roles {
   display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 7px 0 0;
   border-top: 1px solid var(--line); list-style: none; color: var(--muted); font-size: 13px;
 }
 .staffing-card-roles li { overflow-wrap: anywhere; }
-.staffing-arrows text { fill: currentColor; font-size: 12px; }
 .staffing-route-label { display: none; color: var(--muted); font-size: 12px; }
-.staffing-new { display: flex; justify-content: flex-end; }
-.staffing-actions {
-  display: flex; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line);
-}
-.staffing-actions textarea { flex: 1; min-width: 0; resize: vertical; }
 .staffing-consult-status { border-inline-start: 2px solid var(--blue); padding-inline-start: 10px; overflow-wrap: anywhere; }
 .staffing-consult-status p + p { margin-block-start: 4px; }
 .staffing-saved { text-align: end; }
 @media (max-width: 700px) {
   .staffing-pair { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .staffing-roles:empty, .staffing-arrows { display: none; }
+  .staffing-roles:empty { display: none; }
   .staffing-card { margin-inline-start: 12px; }
   .staffing-route-label { display: block; }
 }
 @media (max-width: 490px) {
   .staffing-cost-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .staffing-actions { flex-wrap: wrap; justify-content: flex-end; }
-  .staffing-actions textarea { flex-basis: 100%; }
 }
 
 /* W5: the accepted onboarding and workflow page, scoped under .onboarding-next. */
@@ -392,12 +367,12 @@ button.review-card:hover { border-color: var(--focus); background: var(--surface
 .onboarding-next .scard .top { margin: 0; align-items: center; flex-wrap: nowrap; }
 .onboarding-next .scard .top h3 { flex: 1; font-size: 17px; }
 .onboarding-next .why { margin: 0; color: var(--muted); font-size: 14.5px; }
-.onboarding-next .state {
+.onboarding-next .staff-check-state {
   margin: 0; flex: none; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center;
   font: 600 13.5px var(--sans); letter-spacing: normal; padding: 4px 12px; border-radius: 999px; cursor: help;
 }
-.onboarding-next .state.ready { background: var(--accept-tint); color: var(--accept); }
-.onboarding-next .state.partial { background: var(--amber-tint); color: var(--amber); }
+.onboarding-next .staff-check-state.ready { background: var(--accept-tint); color: var(--accept); }
+.onboarding-next .staff-check-state.partial { background: var(--amber-tint); color: var(--amber); }
 .onboarding-next .sf {
   display: grid; gap: 4px; align-content: start; font-size: 14px;
   border-top: 1px dashed var(--line); padding-top: 10px;

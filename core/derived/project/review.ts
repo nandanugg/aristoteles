@@ -64,21 +64,10 @@ export const proposalActions = (project: Project, proposal: Proposal): readonly 
         : true)
 }
 
-// The owner's moves a waiting proposal offers. While the host's accept ask for this proposal
-// is open, that relay is the one accept control: the card and the direction modal hide their
-// own accept and remove so the same decision is not offered twice. A declined ask brings both
-// back.
-export const proposalMoves = (project: Project, proposal: Proposal): readonly ProposalAction[] => {
-  const actions = proposalActions(project, proposal)
-  // Onboarding has one acceptance: Accept and activate accepts every waiting draft and
-  // activates in one transaction, so no per-proposal accept control is offered. Revisions go
-  // through the host, so no onboarding draft offers a send back control on the page.
-  if (project.phase._tag === 'Onboarding' && proposal.subject._tag === 'Onboarding')
-    return actions.filter(({ move }) => move !== 'accept' && move !== 'sendBack')
-  const asked = proposal.phase._tag === 'WaitingForOwner' && [...project.acts.values()].some((act) =>
-    act.phase._tag === 'Asked' && act.move._tag === 'Accept' && act.move.proposal === proposal.key)
-  return asked ? actions.filter(({ move }) => move !== 'accept' && move !== 'remove') : actions
-}
+// The proposal line's checked owner actions. The page no longer offers them: the owner
+// decides at the host, which relays the choice.
+export const proposalMoves = (_project: Project, proposal: Proposal): readonly ProposalAction[] =>
+  proposalActions(_project, proposal)
 
 const waiting = (task: Task) => task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
 

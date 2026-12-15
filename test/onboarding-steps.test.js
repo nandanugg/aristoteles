@@ -168,7 +168,7 @@ const waiting = (journal, project, key, value) => Effect.gen(function* () {
     input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
   })
   const submitted = yield* cliProposal(journal, opened.state, {
-    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+    ...line, move: 'submit', input: { value },
   })
   if (!submitted.state.proposals.has(line.key)) throw new Error('Missing proposal ' + key)
   return submitted.state
@@ -354,14 +354,14 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       expect(yield* Effect.promise(() => hostCard.getByText('Host', { exact: true }).count())).toBe(1)
       expect(yield* Effect.promise(() => hostCard.locator('h3').innerText())).toBe(hostStaff.name)
       expect(yield* Effect.promise(() => hostCard.innerText())).toContain(hostStaff.launch)
-      expect(yield* Effect.promise(() => hostCard.locator('.state').innerText())).toBe('2 of 5 checks')
-      expect(yield* Effect.promise(() => hostCard.locator('.state').getAttribute('title')))
+      expect(yield* Effect.promise(() => hostCard.locator('.staff-check-state').innerText())).toBe('2 of 5 checks')
+      expect(yield* Effect.promise(() => hostCard.locator('.staff-check-state').getAttribute('title')))
         .toBe('Open checks: Answered, Stopped, Metered')
       const trialCard = staffCards.nth(1)
       expect(yield* Effect.promise(() => trialCard.locator('h3').innerText())).toBe(trialStaff.name)
       expect(yield* Effect.promise(() => trialCard.locator('code.launch').innerText())).toBe(trialStaff.launch)
-      expect(yield* Effect.promise(() => trialCard.locator('.state').innerText())).toBe('1 of 5 checks')
-      expect(yield* Effect.promise(() => trialCard.locator('.state').getAttribute('title')))
+      expect(yield* Effect.promise(() => trialCard.locator('.staff-check-state').innerText())).toBe('1 of 5 checks')
+      expect(yield* Effect.promise(() => trialCard.locator('.staff-check-state').getAttribute('title')))
         .toBe('Open checks: Answered, Watched, Stopped, Metered')
       expect(yield* Effect.promise(() => staffSection.getByText('0 of 5', { exact: false }).count())).toBe(0)
       expect(yield* Effect.promise(() => staffSection.getByText('Starts with', { exact: true }).count())).toBe(2)
@@ -562,6 +562,15 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
         event.line === 'Project' && event.move === 'next' && event.from === 'Onboarding')
       expect(acceptedAt).toBeDefined()
       expect(acceptedAt.input.files.map(({ path: file }) => file)).toContain('AGENTS.md')
+
+      // R19: once the project is started the page takes no owner decision; no form or owner
+      // control remains in the main views.
+      yield* Effect.promise(() => page.waitForFunction((read) =>
+        Number(document.querySelector('[data-read]')?.getAttribute('data-read') ?? 0) >= read,
+      Number(after.read)))
+      expect(yield* Effect.promise(() => page.locator('main form, main input, main select, main textarea').count())).toBe(0)
+      for (const name of ['Accept', 'Send back', 'Remove', 'Answer', 'Add budget', 'Take as is', 'Drop'])
+        expect(yield* Effect.promise(() => page.locator('main').getByRole('button', { name, exact: true }).count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

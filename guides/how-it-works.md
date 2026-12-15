@@ -42,13 +42,15 @@ The engine is a set of line tables. Each line has phases and moves from one phas
 A move states the checked input it accepts and the party that owes it. The lines are:
 
 - **Project** — opening, onboarding, activation, started work, ending.
-- **Proposal** — draft, submit, owner review (a fresh review outside onboarding), owner
-  acceptance or send-back, removal.
+- **Proposal** — draft, submit, fresh review, owner decision on a Major change, acceptance or
+  removal. Onboarding drafts wait behind the single activation; after activation a fresh review
+  accepts a Minor change and sends a Major change to the owner.
 - **Question** — open, answer, drop.
 - **Task** — sent, working, ready to review, reviewing, done, split, raised, requested, dropped.
   A working attempt records one operation status change per `track` event.
 - **Session** — starting, live, paused, ended.
-- **Act** — a relayed owner instruction: asked, applied, declined.
+- **Act** — a relayed owner instruction: the host records the owner's words and the move, and
+  the move applies at once (`Applied`). There is no asked or declined act.
 
 A move is either a **submission** or a stored event. A submission is what a host, owner, or
 staff member sends; the engine checks the actor, the read position, the line edge, and the
@@ -68,10 +70,10 @@ derive the next step from that duty, not from a marker an agent writes.
 - A raised task owes the pipeline an assessment, and then its fix path.
 - A split parent owes its sender a join, redistribute, or collection; its parts follow their
   order.
-- A proposal owes its fresh reviewer, then the owner; an onboarding proposal owes the owner
-  directly.
+- A proposal owes its fresh reviewer; a Minor change is accepted by the review, and a Major
+  change then owes the owner. An onboarding draft waits behind the single activation step.
 - A question owes its recipient.
-- An asked act owes the owner; a direct act applies at once.
+- An act applies at once on relay; the owner decides through the host's relayed acts.
 
 `work wait <token>` prints the journal changes since your read, then your exact next step and
 the command to run. Use the printed `Continue with work wait <token> --on=<read>` value. Without
@@ -96,26 +98,51 @@ Onboarding is made of proposals. Each draft has a subject and a value:
 
 Draft with `work onboard submit` and `move: open` or `move: submit`. Outside onboarding, a
 submitted proposal gets a fresh child review, except a Settings change: after activation the
-owner opens its draft and accepts it directly. The child runs `work wait`, reads the exact
-draft, and submits facts under `work review` (or `work onboard submit` for a proposal
-response). Every built-in criterion gets one outcome, and any finding names its evidence. The
-owner accepts the exact reviewed version or sends it back with a reason. A changed version goes
-through review again.
+owner tells the host, and the host relays a `Settings` act that opens and accepts the Settings
+draft in the same transaction. The child runs `work wait`, reads the exact draft, and submits
+`{ facts, risk }` under `work review` (or `work onboard submit` for a proposal response).
+Every built-in criterion including F1 change size gets one outcome, any finding names its
+evidence, and `risk` is the reviewer's `{ _tag: Minor }` or `{ _tag: Major, why }` judgement.
+A held Minor proposal is accepted by that review with no owner step; a held Major proposal
+waits for the owner with its reason. A broken review sends the draft back to its proposer; a
+changed version goes through fresh review again. The engine refuses a Minor judgement when the
+submitted values show a Major change.
 
-An onboarding proposal has no fresh child: the drafts wait for the owner on the page, or the
-owner tells the host what to change. Onboarding runs once per folder; the opening roles and
-staffing are seeded as folder guidance, and every later project in the folder opens straight to
-Started on the store's latest versions. The host drafts the direction, roles
-and any staffing change; nothing is accepted per step. The page's one control, **Accept and
-activate**, accepts every waiting onboarding draft and activates in one transaction. Artifacts
-and instruction files are approved implicitly with it. An in-conversation request is her send
-back: the host relays it with her words, revises the same proposal, and resubmits it as the
-next version.
+An onboarding proposal has no fresh child: the drafts wait for the owner behind the single
+activation step. Onboarding runs once per folder; the opening roles and staffing are seeded as
+folder guidance, and every later project in the folder opens straight to Started on the store's
+latest versions. The host drafts the direction, roles and any staffing change; nothing is
+accepted per step. The page's one control, **Accept and activate**, accepts every waiting
+onboarding draft and activates in one transaction; the host may also relay `Start {}` with the
+owner's words to perform the same acceptance and activation. Artifacts and instruction files
+are approved implicitly with it. An in-conversation request is their send back: the host relays
+`SendBack` with their words, revises the same proposal, and resubmits it as the next version.
 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
-draft. The review records Holds/Breaks for the built-in rules and any finding; it never edits
-the draft. The owner sees the reviewed version and accepts it or sends it back, on the page or
-in the conversation.
+draft. The review records Holds/Breaks for the built-in rules, any finding, and the Minor/Major
+change-size judgement; it never edits the draft. A Minor proposal is accepted by its review. A
+Major proposal waits for the owner: the page shows its change (the diff) only, with no accept,
+send-back, or remove control. The owner decides in conversation with the host, which relays
+`Accept`, `SendBack` with their words, or `Remove` with their words. The owner never reviews Task
+results. The Major rule is that a change is Major when it:
+
+- changes what the direction is for;
+- adds or removes a stage, relation or role (a renamed stage is a removal and an addition);
+- changes the role of a stage;
+- adds or removes a staff member or changes a staff member's model;
+- removes an artifact.
+
+Every other change is Minor. A Role proposal is always Major. Settings stays the owner's own act
+through a relayed `Settings`.
+
+The Project page is read-only after onboarding. It shows what waits on the owner — Major
+proposals, open questions, raised tasks, budget-waiting runs — and says to tell the host; it
+offers no answer form, proposal accept/send-back/remove button, task drop/add-budget/take-as-is
+control, act yes/no, or settings or staffing editor. Every owner step goes through the
+host as a relayed act and applies at once: `Answer`, `Drop`, `AddBudget`, `TakeAsIs`, `Remove`,
+`Start` during onboarding, `Accept`, `SendBack`, `Back`, `TryAgain`, `Settings`, and `Split`
+(work guide relay). During onboarding the page keeps **Accept and activate** as its one owner
+button.
 
 ## The review queue and groups
 
@@ -246,12 +273,12 @@ the acceptance reads the accepted settings and pins the new limit. The host wait
 on a session: `work session launch` reads the accepted value once when its wait begins, so a
 later acceptance does not move a wait already under way.
 
-A settings change is the owner's own act, with two ways to make it. In the gear's Settings tab,
-edit the retry limit and host wait and choose **Apply settings**; the change applies at once as
-the next settings version. Or tell the host in conversation; the host relays a `Settings` act
-with the new values and the owner's reason, and it applies at once on the owner's behalf. There
-is no fresh review and no separate acceptance. A value equal to the current settings is refused
-with `Change at least one setting.`
+A settings change is the owner's own act. The page shows the settings read-only; there is no
+settings form after onboarding. The owner tells the host in conversation, and the host relays a
+`Settings` act with the new retry limit and host wait and the owner's reason. It applies at once
+as the next settings version, opening and accepting the Settings draft in the same transaction.
+There is no fresh review and no separate acceptance. A value equal to the current settings is
+refused with `Change at least one setting.`
 
 Change the retry limit when reviews show a task reworked beyond what its work needs. Change
 the host wait when a pane takes longer than the owner is willing to wait. Give the person the
@@ -260,22 +287,22 @@ evidence for the change and let them decide.
 ## Relays
 
 The bound host relays the owner's instruction as an Act: the owner's words and the exact move.
-The move's bucket decides what happens:
+Every move applies at once in the same append as the Act. There is no asked or declined act,
+and no bucket: the owner decides in conversation, and the host records their words and the
+checked move. The moves are `Answer`, `Accept`, `SendBack`, `Remove`, `Start`, `Settings`,
+`Back`, `TakeAsIs`, `TryAgain`, `Drop`, `AddBudget`, and `Split`.
 
-- **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised task correction, take as is, try again, or a
-  settings change.
-- **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
-  (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
-- **Judged** — `Split` carries the host's risk judgement; the host says whether it applies at
-  once or waits for the owner's yes.
-
-A relayed `Drop` of a started attempt carries the same `found` observation as a direct drop.
-`Reviewing.sendBack`, session end, contracts, onboarding activation, and task review are not
-relay moves. An in-conversation request to change a draft waiting for the owner is her send
-back, not a new proposal: the host relays it, revises the same proposal, and resubmits it as the
-next version. An infeasible ask is refused at relay; a stale ask stays asked, its yes is
-refused, and the host may withdraw it with a reason.
+A relayed `Start {}` applies only during onboarding: it accepts every waiting onboarding draft
+and activates the project in the same transaction with the owner's words recorded; outside
+onboarding it is refused. A relayed `Remove { proposal, why }` ends a proposal waiting for the
+owner as `Removed`, recording their reason. A relayed `AddBudget { task, value }` extends a run's
+budget with the same `Budget` value the task's `addBudget` move takes. A relayed `Drop` of a
+started attempt carries the same `found` observation as a direct drop; on a working task it
+asks the staff to stop first. `Reviewing.sendBack`, session end, contract acceptance, and task
+review are not relay moves. An in-conversation request to change a draft waiting for the owner
+is their send back, not a new proposal: the host relays `SendBack`, revises the same proposal,
+and resubmits it as the next version. A stale or infeasible relay is refused and changes
+nothing.
 
 ## Usage
 
@@ -313,9 +340,10 @@ input:
   value: { _tag: Settings, retryLimit: 2, hostWait: 15 }
 ```
 
-After activation the owner accepts that draft directly (`work onboard accept proposal:settings`
-or the gear's apply), which applies the new version at once. During onboarding the same draft
-submits to the owner and waits for the owner's acceptance.
+During onboarding the same draft waits for the owner behind **Accept and activate** or a
+relayed `Start`. After activation the owner tells the host, which relays `Settings` with the
+new values and their reason; that act opens and accepts the Settings draft in the same
+transaction, applying the new version at once.
 
 ## Run settings
 
@@ -326,6 +354,6 @@ at least one dimension limited; `minutes` is wall time measured from the instant
 task opened. `concurrency` is a positive whole number. `mode` is not a run field: when a
 direction uses it, it is an ordinary label with no engine meaning. Every item start reads the
 run settings: a full run refuses with `NoCapacity`, and a spent run raises with cause `Budget`
-until its sender requests more and the owner extends it with `work add-budget`. The page, the
-brief and `work wait` show the same meter, and the journal's format 73 holds every move and
-operation.
+until its sender requests more and the owner extends it through the host's relayed `AddBudget`
+act. The page, the brief and `work wait` show the same meter, and the journal holds every move
+and operation.

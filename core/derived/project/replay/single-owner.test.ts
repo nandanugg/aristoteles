@@ -11,7 +11,7 @@ import { Authority, submit, type AuthenticatedActor } from '../../../actions/pro
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import {
-  acceptStaffing, cliProposal, evidence, proposeSettings, settingsValue,
+  acceptStaffing, cliProposal, evidence, majorRisk, proposeSettings, settingsValue,
 } from '../../../../src/store/proposal.probe.ts'
 import {
   activateTasks, promptDirection, send,
@@ -74,12 +74,12 @@ const proposeDirection = (journal: Journal, project: Project, key: Of<typeof Pro
   const opened = yield* cliProposal(journal, project, { ...at, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: promptDirection,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...at, move: 'submit', input: { value: promptDirection, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...at, move: 'submit', input: { value: promptDirection } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing the direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...at, move: 'review',
-    input: { facts: evidence('Holds', 'Direction') } },
+    input: { facts: evidence('Holds', 'Direction'), risk: majorRisk() } },
   { _tag: 'Review', session: live, ...at, queuedIn: proposal.changedIn })
   return { state: reviewed.state, key }
 })
@@ -96,7 +96,6 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
     const actors = new Set<string>()
     const refused = new Set<number>()
     const pending = new Map<string, Of<typeof ProposalKey>>()
-    const pendingAct = new Map<string, Of<typeof RelayedActKey>>()
     let stepIndex = 0
     let mutantRefused = false
 
@@ -139,24 +138,23 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
           return true
         }
         case 'Relay': {
-          let key = pendingAct.get(act)
-          if (key === undefined) {
-            const task = TaskKey.make('task:single-owner-relay-' + stepIndex)
-            project = (yield* send(journal, project.read, task)).state
-            key = RelayedActKey.make('act:single-owner-' + stepIndex)
-            const relayed = yield* submit(journal, { read: project.read, line: 'Act', key, move: 'relay',
+          if (actor !== 'Owner') {
+            const took = yield* Effect.result(submit(journal, { read: project.read, line: 'Act',
+              key: RelayedActKey.make('act:single-owner-refused-' + stepIndex), move: 'relay',
               input: { words: Markdown.make('Drop the task.'),
-                move: { _tag: 'Drop', task, why: Rationale.make('Not needed.'), found: { _tag: 'None' } } } })
-              .pipe(as(hostActor(project)))
-            project = relayed.state
-            pendingAct.set(act, key)
+                move: { _tag: 'Drop', task: TaskKey.make('task:single-owner-refused-' + stepIndex),
+                  why: Rationale.make('Not needed.'), found: { _tag: 'None' } } } }).pipe(as(authority)))
+            if (Result.isFailure(took)) { refusal(took.failure.code); return false }
+            return true
           }
-          const took = yield* Effect.result(submit(journal,
-            { read: project.read, line: 'Act', key, move: 'decline',
-              input: { why: Rationale.make('Not now.') } }).pipe(as(authority)))
-          if (Result.isFailure(took)) { refusal(took.failure.code); return false }
-          project = took.success.state
-          pendingAct.delete(act)
+          const task = TaskKey.make('task:single-owner-relay-' + stepIndex)
+          project = (yield* send(journal, project.read, task)).state
+          const key = RelayedActKey.make('act:single-owner-' + stepIndex)
+          const relayed = yield* submit(journal, { read: project.read, line: 'Act', key, move: 'relay',
+            input: { words: Markdown.make('Drop the task.'),
+              move: { _tag: 'Drop', task, why: Rationale.make('Not needed.'), found: { _tag: 'None' } } } })
+            .pipe(as(hostActor(project)))
+          project = relayed.state
           done += 1
           actors.add(actor)
           return true

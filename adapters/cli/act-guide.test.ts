@@ -7,9 +7,6 @@ import { COMMANDS } from '../../guides/registry.ts'
 const text = (argv: readonly string[]) => guideLines(argv, argv).join('\n')
 const forms = [
   [['act', 'relay'], 'work act relay <token> --on=<read> --file=act.yaml'],
-  [['act', 'accept'], 'work act accept <act> --on=<read>'],
-  [['act', 'decline'], 'work act decline <act> --on=<read> --why=<reason>'],
-  [['act', 'withdraw'], 'work act withdraw <act> --on=<read> --why=<reason>'],
 ] as const
 
 test('the generated reference lists every act command and each help prints its full input type', () => {
@@ -40,9 +37,11 @@ test('the CLI help and the generated reference name the same act commands', () =
     expect(cli).toContain(word)
     expect(help).toContain(usage)
   }
-  // Exactly the four act commands are generated, in their declared order.
+  // Only relay remains; the removed owner-decision act commands are absent.
   expect(help.split('\n').filter((line) => line.startsWith('work act '))
-    .map((line) => line.split(' ').slice(0, 3).join(' '))).toEqual([
-    'work act relay', 'work act accept', 'work act decline', 'work act withdraw',
-  ])
+    .map((line) => line.split(' ').slice(0, 3).join(' '))).toEqual(['work act relay'])
+  for (const removed of ['accept', 'decline', 'withdraw']) {
+    expect(cli).not.toContain(removed)
+    expect(help).not.toContain('work act ' + removed)
+  }
 })

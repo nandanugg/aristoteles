@@ -19,7 +19,15 @@ standards; a task names one stage of its direction version, its `labels`, and it
 `artifact` (`None` or `Named { name, instance }`), with its optional root `run` settings; its
 role is that stage's role, the sender chooses its stored `reviewer` role (any role, including
 its own for self-review), and evidence is `{ source, observed }` citing that artifact. Only the one
-owner can access the project. The owner reviews guidance proposals, never Task results.
+owner can access the project. The owner reviews guidance proposals, never Task results: after
+activation a fresh review judges every proposal Minor or Major, a Minor change is accepted by
+its review, and a Major change waits for the owner. The page is read-only after onboarding and
+says to tell the host; the owner decides in conversation and the host relays their checked act
+(`Answer`, `Accept`, `SendBack`, `Remove`, `Start`, `Settings`, `Back`, `TakeAsIs`, `TryAgain`,
+`Drop`, `AddBudget`, `Split`), which applies at once. Onboarding keeps the page's **Accept and
+activate** button, and the host may relay `Start` for the same acceptance and activation. The
+review file for a proposal carries `{ facts, risk }`, where `risk` is `{ _tag: Minor }` or
+`{ _tag: Major, why }` under the Major rule in `work guide review`.
 
 The five staff checks are `Started`, `Answered`, `Watched`, `Stopped`, and `Metered`;
 `Answered` is a real message round trip. Staff are tested before they enter: a staffing draft

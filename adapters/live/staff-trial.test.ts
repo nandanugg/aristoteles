@@ -99,16 +99,16 @@ test('the opening probe requires a runner address and proves Watched only when t
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
-    expect(yield* Effect.result(projectRuns(dir, journal, {}).staffProbe.opening()))
+    expect(yield* Effect.result(projectRuns(dir, journal, {}, undefined, withStaffBrief).staffProbe.opening()))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
     // A pane address with no tmux reader behind it proves Started only.
     expect(yield* withEnv({ TMUX: undefined },
-      projectRuns(dir, journal, { TMUX_PANE: '%1' }).staffProbe.opening()))
+      projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief).staffProbe.opening()))
       .toEqual([{ _tag: 'Started' }])
     // A readable non-shell pane proves Watched.
     const bin = fakeWatchTmux()
     expect(yield* withEnv({ TMUX: 'fake', PATH: bin + ':' + (process.env.PATH ?? '') },
-      projectRuns(dir, journal, { TMUX_PANE: '%1' }).staffProbe.opening()))
+      projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief).staffProbe.opening()))
       .toEqual([{ _tag: 'Started' }, { _tag: 'Watched' }])
   })))))
 
@@ -119,7 +119,7 @@ test('a pane trial runs the launch template, probes four checks, and leaves no s
     const dir = dirname(dirname(path))
     const script = writeResponder(dir)
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' })
+    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief)
     const launch = `${process.execPath} ${script} --session {session} --model {model} --prompt {prompt}`
     const checks = yield* runs.staffProbe.trial(candidate(launch), project)
     expect(checks.map(({ _tag }) => _tag)).toEqual(['Started', 'Answered', 'Watched', 'Stopped'])
@@ -173,7 +173,7 @@ test('a pane trial whose Watched fails never probes Answered and records no Stop
     const project = yield* sharedStaffing(journal)
     const dir = dirname(dirname(path))
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' })
+    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief)
     // A shell stays alive and would answer a marker, but a shell prompt is not watchable, so
     // the trial must never send the probe.
     const launch = `bash --noprofile --norc -c 'echo ready; while :; do read -r line || break; case "$line" in *aristoteles-check-*) printf "reply %s ok\\n" "$line";; esac; done' {prompt}`
@@ -193,7 +193,7 @@ test('a pane trial without a stopped reply records no Stopped and still cleans u
     const dir = dirname(dirname(path))
     const script = writeResponder(dir, false)
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' })
+    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief)
     const launch = `${process.execPath} ${script} --session {session} --model {model} --prompt {prompt}`
     const checks = yield* runs.staffProbe.trial(candidate(launch), project)
     expect(checks.map(({ _tag }) => _tag)).toEqual(['Started', 'Answered', 'Watched'])
@@ -207,7 +207,7 @@ test('a pane trial whose launch cannot start returns no checks and leaves no pro
     const project = yield* sharedStaffing(journal)
     const dir = dirname(dirname(path))
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' })
+    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief)
     const checks = yield* runs.staffProbe.trial(candidate('definitely-missing-binary'), project)
     expect(checks).toEqual([])
     expect((yield* journal.eventsAfter(ReadPosition.make(0))).length).toBe(before.length)
@@ -294,11 +294,11 @@ test('a T3 host opening is Watched only when its thread can be shown', () =>
     const env = { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' }
     // No readable thread: the address proves Started but not Watched.
     expect(yield* withEnv({ T3CODE_HOME: home, T3_STUB_SHOW: join(home, 'missing.json') },
-      projectRuns(dir, journal, env).staffProbe.opening()))
+      projectRuns(dir, journal, env, undefined, withStaffBrief).staffProbe.opening()))
       .toEqual([{ _tag: 'Started' }])
     writeFileSync(showPath, trialShow('host-thread'))
     expect(yield* withEnv({ T3CODE_HOME: home, T3_STUB_SHOW: showPath },
-      projectRuns(dir, journal, env).staffProbe.opening()))
+      projectRuns(dir, journal, env, undefined, withStaffBrief).staffProbe.opening()))
       .toEqual([{ _tag: 'Started' }, { _tag: 'Watched' }])
     expect(readFileSync(log, 'utf8')).toContain('thread show host-thread')
   })))))
@@ -314,7 +314,7 @@ test('a T3 thread trial probes four checks and cleans up its launch file', () =>
     process.env.T3_STUB_SHOW = join(home, 'show.json')
     writeFileSync(process.env.T3_STUB_SHOW, trialShow('trial-thread'))
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' })
+    const runs = projectRuns(dir, journal, { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' }, undefined, withStaffBrief)
     const checks = yield* runs.staffProbe.trial(candidate('agent --trial'), project)
     expect(checks.map(({ _tag }) => _tag)).toEqual(['Started', 'Answered', 'Watched', 'Stopped'])
     const calls = readFileSync(log, 'utf8')
@@ -336,7 +336,7 @@ test('a T3 trial whose thread never settles fails with the thread id and cleans 
     process.env.T3_STUB_SHOW = join(home, 'show.json')
     writeFileSync(process.env.T3_STUB_SHOW, trialShow('trial-thread'))
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' })
+    const runs = projectRuns(dir, journal, { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' }, undefined, withStaffBrief)
     const failed = yield* Effect.result(runs.staffProbe.trial(candidate('agent --trial'), project))
     expect(failed).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
     if (failed._tag === 'Failure') expect(String(failed.failure.why)).toContain('trial-thread')
@@ -355,7 +355,7 @@ test('a T3 trial that settles without a stopped reply records no Stopped', () =>
     process.env.T3_STUB_SHOW = join(home, 'show.json')
     writeFileSync(process.env.T3_STUB_SHOW, trialShow('trial-thread'))
     const before = yield* journal.eventsAfter(ReadPosition.make(0))
-    const runs = projectRuns(dir, journal, { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' })
+    const runs = projectRuns(dir, journal, { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' }, undefined, withStaffBrief)
     const checks = yield* runs.staffProbe.trial(candidate('agent --trial'), project)
     expect(checks.map(({ _tag }) => _tag)).toEqual(['Started', 'Answered', 'Watched'])
     expect(checks.map(({ _tag }) => _tag)).not.toContain('Stopped')

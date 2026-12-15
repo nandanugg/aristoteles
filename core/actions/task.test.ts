@@ -12,7 +12,7 @@ import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
 import { agree, readyActivation } from '../../src/store/project-activation.probe.ts'
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
@@ -67,13 +67,13 @@ test('the host sends a checked brief once activation starts work and its basis s
     const value = { _tag: 'Responsibility', role: host.key, icon: host.icon, ...host.responsibility.value,
       summary: Summary.make({ lead: Words.make('A newer role summary'), points: [Words.make('The role describes its output.')] }) }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
-    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value } })
     const edits = submitted.state.proposals.get(line.key)!
     const reviewHost = submitted.state.sessions.get(boundHost)
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
     const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(responsibilityOf(edited.state, host.key)?.value.summary).toEqual(value.summary)
@@ -173,13 +173,13 @@ test('staff output carries staff text and no owner summary lead', () => withJour
       introduction: 'Responsibility staff introduction',
       duties: ['Responsibility staff duty'] }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
-    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value } })
     const edits = submitted.state.proposals.get(line.key)!
     const reviewHost = submitted.state.sessions.get(boundHost)
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
     const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     const staffDirection = Schema.decodeUnknownSync(Direction)({

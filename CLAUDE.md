@@ -58,35 +58,48 @@ proposal's Reviewing `next` as `review`.
 | Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `check`, `report` |
 | Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
 | Proposal | Drafting, Reviewing, WaitingForOwner, Accepted, Removed | `open`, `submit`, `assign`, `release`, `next`, `sendBack`, `accept`, `remove` |
+| Act | Applied | `relay` |
 
 The Proposal line's `accept` leaves `Drafting` directly only for a Settings change after
-activation; every other accept leaves `WaitingForOwner`. Onboarding runs once per folder:
+activation; every other accept leaves `WaitingForOwner`. A fresh proposal review judges the
+change Minor or Major: a held Minor proposal moves `Reviewing.next` straight to `Accepted`, and
+a held Major one moves to `WaitingForOwner` with its reason. Onboarding runs once per folder:
 `open` goes to `Onboarding` for the first project and straight to `Started` for a later project
 on the folder's latest guidance; `Onboarding.next` accepts every waiting onboarding draft and
 enters `Activating` in one transaction. `Activating.next` confirms activation and enters
-`Started`, starting work with no further owner step.
+`Started`, starting work with no further owner step. The Act line has one move, `relay`, which
+applies the owner's checked move at once and leaves the act `Applied`; there is no asked or
+declined act.
 
 ### The flows to reuse
 
 - **Approval.** A proposal (Direction, Staffing, Role, Settings, Contract or Fix) is drafted and
-  submitted. Onboarding drafts wait for the owner; the page's one control, **Accept and
-  activate**, accepts every waiting onboarding draft and activates in one transaction, with
-  artifacts and instruction files approved implicitly. After activation a fresh reviewer
-  reports facts, except for a Settings change, which is the owner's own `accept` of its draft
-  with no submit or review. The owner accepts, sends back, or removes it. Acceptance appends
-  `Project.apply` in the same transaction.
+  submitted. Onboarding drafts wait for the owner behind one acceptance: the page's one control,
+  **Accept and activate**, or a host-relayed `Start {}` recording the owner's words, accepts
+  every waiting onboarding draft and activates in one transaction, with artifacts and
+  instruction files approved implicitly. After activation a fresh reviewer reports facts and a
+  Minor or Major change-size judgement for every reviewed proposal, except a Settings change,
+  which is the owner's own `accept` of its draft through a relayed `Settings` with no submit or
+  review. A held Minor proposal is accepted on its review; a held Major proposal waits for the
+  owner. The page shows a waiting proposal as its change only, with no accept/send-back/remove
+  control: the owner decides at the host, which relays `Accept`, `SendBack`, or `Remove` with
+  their words. Acceptance appends `Project.apply` in the same transaction.
 - **A version change.** A new direction version is judged by its difference from the version
   before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Every
   project follows the folder's latest versions: the active artifact set is those declared by
   the latest accepted directions. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
-- **A person confirming.** This is a proposal waiting for the owner: the owner reviews guidance,
-  never Task results. A task names its stage for its worker role and stores the reviewer role
-  the sender chooses (any role, including its own for self-review); relations impose no
-  completion count, and the reviewer is always a Role. There is one person, the owner, and no
-  other identity.
+- **A person confirming.** This is a proposal waiting for the owner (a Major change, or an
+  onboarding draft behind activation): the owner reviews guidance, never Task results. A task
+  names its stage for its worker role and stores the reviewer role the sender chooses (any
+  role, including its own for self-review); relations impose no completion count, and the
+  reviewer is always a Role. There is one person, the owner, and no other identity. The page
+  takes no owner decision after onboarding, only theme and sound; owner steps go through the
+  host's relayed acts (`Answer`, `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`,
+  `SendBack`, `Back`, `TryAgain`, `Settings`, `Split`) and apply at once.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
-  waits are listed in `core/derived/project/owner-waits.ts`.
+  waits are listed in `core/derived/project/owner-waits.ts`; the page shows them read-only with
+  "tell the host" wording.
 - **A failure.** The staff member `raise`s with a reason. The pipeline assesses the raise. The
   sender or owner then fixes it: `back`, `split`, `applyFix`, `tryAgain`, `addBudget`, `takeAsIs`
   or `drop`.
@@ -158,8 +171,8 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   moves, not hand-built states.
 - **A record or event shape.** Bump `PROJECT_FORMAT` in `src/store/schema.ts`. The old format is
   refused and there is no migration.
-- **The page and the engine** share the types in `core/schema/project.ts`. A page form must
-  exist for every step the owner owes. A move without a control is a dead end.
+- **The page and the engine** share the types in `core/schema/project.ts`. A relayed act must
+  exist for every step the owner owes; a move the host cannot relay is a dead end.
 - **Deleting code.** First list its features as replaced or not yet ported, and never drop an
   unported one. Delete replaced code together with its checks, mutants, fixtures and replays.
 - **Guides.** If you change what an end user does, update the topic in `guides/` and keep the

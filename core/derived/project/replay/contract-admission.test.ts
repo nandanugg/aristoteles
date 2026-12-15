@@ -9,7 +9,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { ContractText, Direction, ProposalKey, ReadPosition, TaskKey, acceptedContract, applicableContract, proposalText, taskAdmission, taskReviewCriteria, type Of, type Project } from '../../../schema/project.ts'
@@ -80,7 +80,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+    ...line, move: 'submit', input: { value },
   }, { _tag: 'Staff', session })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -88,7 +88,7 @@ const acceptContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const beginPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
@@ -351,7 +351,6 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
     const submitted = yield* cliProposal(journal, assessed.state, {
       ...line, move: 'submit', input: {
         subject: { _tag: 'Contract', parent: parentKey }, value: { _tag: 'Contract', promises: replacement, basis: { _tag: 'None' } },
-        risk: { _tag: 'None' },
       },
     }, { _tag: 'Staff', session })
     const proposal = submitted.state.proposals.get(line.key)
@@ -360,7 +359,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
     const phase = review.state.proposals.get(line.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
     const accepted = yield* cliProposal(journal, review.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
 
     // The contract replacement declares and requires its Raised -> Split applyFix edge.
@@ -417,7 +416,7 @@ test('a partition replacement after the contract draft is stale, not silently ac
       line: 'Task', key: parentKey, read: draft.state.read, move: 'redistribute', input: revision(),
     })).state
     const refused = yield* Effect.result(cliProposal(journal, replaced, {
-      ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+      ...line, move: 'submit', input: { value },
     }, { _tag: 'Staff', session }))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
     expect(replaced.proposals.get(line.key)?.phase._tag).toBe('Drafting')
@@ -434,7 +433,7 @@ test('a partition replacement after contract review submission is stale at accep
       ...line, move: 'open', input: { subject: { _tag: 'Contract', parent: parentKey }, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff', session })
     const submitted = yield* cliProposal(journal, draft.state, {
-      ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+      ...line, move: 'submit', input: { value },
     }, { _tag: 'Staff', session })
     const record = submitted.state.proposals.get(line.key)
     if (!record) throw new Error('Missing contract proposal')
@@ -443,7 +442,7 @@ test('a partition replacement after contract review submission is stale at accep
       line: 'Task', key: parentKey, read: assigned.state.read, move: 'redistribute', input: revision(),
     })).state
     const refused = yield* Effect.result(cliProposal(journal, replaced, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...line, queuedIn: record.changedIn }))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
     expect(replaced.proposals.get(line.key)?.phase._tag).toBe('Reviewing')
@@ -497,7 +496,7 @@ test('an assigned contract review is removed when the parent becomes terminal', 
     const draft = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject: { _tag: 'Contract', parent: parentKey }, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff', session })
-    const submitted = yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } }, { _tag: 'Staff', session })
+    const submitted = yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value } }, { _tag: 'Staff', session })
     const record = submitted.state.proposals.get(line.key)
     if (!record) throw new Error('Missing contract proposal')
     const assigned = yield* assignProposalReview(journal, record, session, submitted.state.read)

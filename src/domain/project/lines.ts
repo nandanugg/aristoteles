@@ -1,10 +1,11 @@
 import { Effect, Schema } from 'effect'
 import { EventNumber, Rationale, ReadPosition, StoredActor, Timestamp, type Of } from './values.ts'
 
-// The same judged bucket the relay's split uses: a Direct act applies, a Risky act asks.
+// The judged size of a proposed change: a Minor change is accepted on its fresh review; a
+// Major one waits for the owner with its reason.
 export const Risk = Schema.Union([
-  Schema.TaggedStruct('Direct', {}),
-  Schema.TaggedStruct('Risky', { why: Rationale }),
+  Schema.TaggedStruct('Minor', {}),
+  Schema.TaggedStruct('Major', { why: Rationale }),
 ])
 export type Risk = Of<typeof Risk>
 

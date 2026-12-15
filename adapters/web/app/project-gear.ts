@@ -4,11 +4,10 @@
 // through proposals, and theme and sound are this browser's preferences.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
-import { Result } from 'effect'
 import {
-  Name, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, projectStaffing, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
+  Name, ProposalValue, responsibilityOf, roleOf, rolesOf, projectStaffing, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
   type Of, type Project, type VersionNumber,
-  type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
+  type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { usageEstimate } from '../../../core/derived/project/usage.ts'
@@ -146,31 +145,6 @@ export const settingsTab = (props: Parameters<typeof SettingsTab>[0], key?: stri
 
 const activeSettings = (project: Project) =>
   project.phase._tag === 'Started'
-
-const pendingSettings = (project: Project) =>
-  [...project.proposals.values()].filter(({ subject, phase }) =>
-    subject.value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
-
-// A Drafting Settings proposal whose proposer cannot send it again (its staff session may be
-// gone) can be removed by the owner with the existing checked Proposal remove move. The host has
-// no relayed remove act; this client helper stays for that owner path and no page control renders
-// it.
-export const settingsDraft = (project: Project) =>
-  pendingSettings(project).find(({ phase, subject }) =>
-    phase._tag === 'Drafting' && subject._tag === 'Onboarding')
-
-// The owner can remove a Drafting Settings draft whose proposer cannot send it again (the staff
-// session may be gone). The checked Proposal remove is the existing move; a Human owner only.
-export const settingsRemove = async (
-  project: Project, submit: ScreenProps['submit'],
-): Promise<ProjectRefusal | null> => {
-  const draft = settingsDraft(project)
-  if (!draft || draft.proposer._tag === 'Human')
-    return refuse('WrongMove', Rationale.make('Remove a settings draft the owner does not own.'))
-  const removed = await submit({ read: project.read, line: 'Proposal', key: draft.key,
-    _tag: 'remove', move: 'remove', input: {} })
-  return Result.isFailure(removed) ? removed.failure : null
-}
 
 function Settings({ project, guidance }: {
   readonly project: Project

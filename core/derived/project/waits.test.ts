@@ -516,7 +516,7 @@ test('a proposal and a later task keep one host queue order', () => withJournal(
     let state = (yield* proposeStaffing(journal, base, plan, proposal)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposal, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const key = TaskKey.make('task:queued')
     state = (yield* openRoot(journal, state, key)).state
@@ -547,7 +547,7 @@ test('the review queue orders two task groups and a proposal oldest first with a
     state = (yield* proposeStaffing(journal, state, plan, proposal)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposal, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     // The child reviews under its own direction, so it is a second task group.
     state = (yield* ownerInput(journal, {

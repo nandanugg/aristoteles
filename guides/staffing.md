@@ -7,6 +7,7 @@ artifacts it reads and writes. Use one real unit of work and its review as the e
 Compare the judgment the work needs with the staff's model, sessions, and subagents.
 Their count, model, and the roles they work shape the allowance.
 Back a usage estimate with named evidence, or write No estimate.
+The page shows staffing read-only after onboarding; changes go through a staffing proposal, which a fresh review judges Minor or Major.
 
 ## Recorded usage
 
@@ -46,8 +47,11 @@ Staffing admits no person; the project owner is a party, not a staff member.
 
 A stage names its role; a task names a stage for its worker role, and the sender chooses its
 `reviewer` role (any role, including its own for self-review). Both are roles served by AI
-staff. The owner reviews guidance proposals (directions, roles, staffing, settings, contracts
-and fixes), never a Task result.
+staff. The owner reviews guidance proposals (directions, roles, staffing, contracts and fixes),
+never a Task result. Adding or removing a staff member or changing a model is a Major change:
+its fresh review records the facts and the change waits for the owner, who decides through the
+host's relayed `Accept`, `SendBack`, or `Remove` with their words. Settings is the owner's own
+relayed `Settings` act.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.
@@ -90,7 +94,7 @@ proposal (work guide roles). Give the person the evidence for both and let them
 decide.
 
 When a staffing change is accepted and replaces a model, end the previous-model session before
-the owner accepts, and give a reason in the draft.
+the owner accepts the Major change through the host, and give a reason in the draft.
 
 ## Ready launch templates
 

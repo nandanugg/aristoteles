@@ -2,26 +2,22 @@
 // stages, and each standard's scope with its rules. A rule reads in one order — name and
 // description, the check (a command or a question), the input the check reads, then the paired
 // passing and failing output — so a failing sample is the last thing seen, its breaking line is
-// marked, and the breaking quote keeps its red edge. The proposal's own line decides which owner
-// moves the modal may submit; the page never carries a move list of its own.
+// marked, and the breaking quote keeps its red edge. A proposal waiting for the owner shows its
+// change and review facts read-only; the owner tells the host what they decide.
 import { html } from 'htm/preact'
-import { useState } from 'preact/hooks'
-import { Result } from 'effect'
 import { FileContents } from '../../../core/schema/project.ts'
 import {
-  Rationale, Name, proposalArtifactDiff, roleOf,
+  Name, proposalArtifactDiff, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type ProposalValue, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
-import { proposalMoves } from '../../../core/derived/project/review.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { modal } from './modal.ts'
-import { reviewInput } from './review-input.ts'
 import { questionCard } from './project-question.ts'
-import { proposalBasisWords } from '../../words/project.ts'
+import { proposalBasisWords, tellHostWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
-import { artifactChanges } from './project-proposal.ts'
+import { artifactChanges, reviewFactsView, riskWords } from './project-proposal.ts'
 import { summaryView } from './summary.ts'
 // A direction proposal is either waiting for the owner or accepted. Its subject carries the
 // value it was accepted with, so a direction reads the same before and after acceptance.
@@ -254,70 +250,48 @@ function DirectionBody({ direction, project }: {
 export const directionBody = (props: Parameters<typeof DirectionBody>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${DirectionBody} ...${props} key=${key} />`
 
-function DirectionModal({ project, guidance, proposalKey, submit, onClose }: {
+function DirectionModal({ project, guidance, proposalKey, onClose }: {
   readonly project: ScreenProps['project']
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly proposalKey: Of<typeof ProposalKey>
-  readonly submit: ScreenProps['submit']
   readonly onClose: () => void
 }) {
   const proposal = project.proposals.get(proposalKey)
   const direction = proposal === undefined ? undefined : directionOf(proposal)
-  const [failure, setFailure] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   if (proposal === undefined || direction === undefined) return null
   const waiting = proposal.phase._tag === 'WaitingForOwner'
-  const actions = proposalMoves(project, proposal)
-  const may = (move: string) => actions.some((action) => action.move === move)
-  const choose = async (submission: Parameters<ScreenProps['submit']>[0]) => {
-    if (busy) return
-    setBusy(true)
-    try {
-      const result = await submit(submission)
-      if (Result.isFailure(result)) { setFailure(result.failure.why); return }
-      onClose()
-    } finally {
-      setBusy(false)
-    }
-  }
+  const review = proposal.phase._tag === 'WaitingForOwner' && proposal.phase.review._tag === 'Reviewed'
+    ? proposal.phase.review : undefined
   // The questions on the proposal sit in its own modal, as the old direction card's did; the
-  // card's chip already names that a question waits.
+  // card's chip already names that a question waits. The card is read-only: the host relays
+  // the owner's answer.
   const questions = [...proposal.questions.values()].filter((question) => question.state._tag === 'Open')
   const acts = [...project.acts.values()].filter((act) =>
-    (act.move._tag === 'Accept' || act.move._tag === 'SendBack') && act.move.proposal === proposal.key ||
-    act.move._tag === 'Answer' && act.move.owner._tag === 'Proposal' && act.move.owner.key === proposal.key)
-  const answer = async (submission: Parameters<ScreenProps['submit']>[0]) => {
-    const result = await submit(submission)
-    return Result.isFailure(result) ? result.failure : null
-  }
+    ((act.move._tag === 'Accept' || act.move._tag === 'SendBack' || act.move._tag === 'Remove') &&
+      act.move.proposal === proposal.key) ||
+    (act.move._tag === 'Answer' && act.move.owner._tag === 'Proposal' && act.move.owner.key === proposal.key))
   const body = html`${directionBody({ direction, project })}
     ${proposal.phase._tag === 'Accepted'
       ? html`<p class="muted">Version ${proposal.phase.number} · ${proposalBasisWords(proposal.basis)}</p>` : null}
     ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
+    ${review ? html`<section class="direction-review" aria-label="Review">
+      <p class="decision" aria-label="Change size">Change size · ${riskWords(review.risk)}</p>
+      ${reviewFactsView({ facts: review.facts })}
+      ${review.facts.outcomes.length
+        ? html`<p class="muted direction-review-note">${review.facts.outcomes.every((outcome) => outcome._tag === 'Holds')
+          ? 'The review holds for this direction.' : 'The review found a break in this direction.'}</p>` : null}
+    </section>` : null}
     ${questions.length ? html`<section class="review-questions" aria-label="Questions">
       ${questions.map((question) => questionCard({
-        key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },
-        project, read: project.read, submit: answer,
+        key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key }, project,
       }))}
     </section>` : null}
-    ${acts.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}
+    ${acts.map((act) => actCard({ act, project }, act.key))}
     ${waiting ? html`<div class="direction-actions">
-      ${proposal.phase._tag === 'WaitingForOwner' && proposal.phase.review._tag === 'Reviewed' && proposal.phase.review.facts.outcomes.length
-        ? html`<p class="muted direction-review-note">${proposal.phase.review.facts.outcomes.every((outcome) => outcome._tag === 'Holds')
-          ? 'The review holds for this direction.' : 'The review found a break in this direction.'}</p>` : null}
-      ${may('accept') ? html`<button class="btn primary" disabled=${busy}
-        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, _tag: 'accept', move: 'accept', input: {} })}>Accept</button>` : null}
-      ${may('remove') && proposal.subject._tag === 'Onboarding' ? html`<button class="btn" disabled=${busy}
-        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, _tag: 'remove', move: 'remove', input: {} })}>Remove</button>` : null}
-      ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
-        onSubmit: (why: string) => choose({
-          read: project.read, line: 'Proposal', key: proposal.key, _tag: 'sendBack', move: 'sendBack',
-          input: { why: Rationale.make(why) },
-        }) }) : null}
+      <p class="muted">${tellHostWords('decide')}</p>
     </div>` : proposal.phase._tag === 'Accepted'
       ? html`<p class="muted direction-accepted">Accepted · version ${proposal.phase.number}</p>`
-      : null}
-    ${failure ? html`<p class="error" role="alert">${failure}</p>` : null}`
+      : null}`
   return modal({
     title: Name.make('Direction'), kind: Name.make('wide'), headingAside: null, onClose, children: body,
   })
@@ -335,8 +309,8 @@ function DirectionsView({ project, history, openDirection }: Pick<ScreenProps, '
     const direction = directionOf(proposal)
     if (direction === undefined) return false
     const phase = proposal.phase
-    // A Direct fix is small: it appears only in the history, never as its own direction card.
-    if (phase._tag === 'Accepted' && proposal.subject._tag === 'Fix' && proposal.subject.risk._tag === 'Direct')
+    // An accepted fix appears in the version history, never as its own direction card.
+    if (phase._tag === 'Accepted' && proposal.subject._tag === 'Fix')
       return false
     return phase._tag === 'WaitingForOwner' ||
       phase._tag === 'Accepted' && accepted.some((version) =>
@@ -384,10 +358,8 @@ function DirectionsView({ project, history, openDirection }: Pick<ScreenProps, '
         return html`<li key=${proposal.key}>
           <button class="version-link" onClick=${() => openDirection(proposal.key)}>v${number} · ${direction.name}</button>
           ${subject._tag === 'Fix'
-            ? html`<span class=${`chip risk-${subject.risk._tag.toLowerCase()}`}>${subject.risk._tag}</span>`
+            ? html`<span class="chip">Fix</span>`
             : html`<span class="chip">Onboarding</span>`}
-          ${subject._tag === 'Fix' && subject.risk._tag === 'Risky'
-            ? html`<span class="muted">Judgement: ${subject.risk.why}</span>` : null}
           ${subject._tag === 'Fix' && task !== undefined
             ? html`<span class="muted">${task.name} · ${problem.join(' · ')}</span>` : null}
         </li>`

@@ -5,7 +5,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
@@ -69,7 +69,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+    ...line, move: 'submit', input: { value },
   }, { _tag: 'Staff', session })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -77,7 +77,7 @@ const acceptContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const beginPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
@@ -147,7 +147,6 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
     const submitted = yield* cliProposal(journal, assessed.state, {
       ...line, move: 'submit', input: {
         subject: { _tag: 'Contract', parent: parentKey }, value: { _tag: 'Contract', promises: replacement, basis: { _tag: 'None' } },
-        risk: { _tag: 'None' },
       },
     }, { _tag: 'Staff', session })
     const proposal = submitted.state.proposals.get(line.key)
@@ -156,7 +155,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
     const phase = review.state.proposals.get(line.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
     const accepted = yield* cliProposal(journal, review.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
 
     expect(accepted.following.map(({ line: eventLine, from, move }) => [eventLine, from, move]))

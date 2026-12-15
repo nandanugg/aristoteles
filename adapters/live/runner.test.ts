@@ -19,7 +19,7 @@ import { runProjectCli } from '../cli/project.ts'
 import { runnerFor, THREAD_REPLY_DEADLINE_MS, THREAD_REPLY_POLL_MS, waitForThreadReply } from './runner.ts'
 import { projectRuns } from './project-runs.ts'
 import { resolveT3, t3Doctor, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited } from './t3-contract.ts'
-import { threadNotStoppedWords } from '../words/project.ts'
+import { threadNotStoppedWords, withStaffBrief } from '../words/project.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -266,7 +266,7 @@ test('a staff thread spawns, a stop request waits, and an idle thread is not end
       key: hostKey, staff: [...initialStaffing().staff.keys()][0]!, address: hostAddress, staffedIn: staffedIn(staffed),
     })
     const host = yield* readProject(journal)
-    const runs = projectRuns(project, journal, { T3CODE_HOME: home })
+    const runs = projectRuns(project, journal, { T3CODE_HOME: home }, undefined, withStaffBrief)
     const live = yield* runs.sessions.launch(other, key, staffedIn(host))
     const waiting = yield* Effect.result(runs.sessions.end(key))
     const before = yield* readProject(journal)
@@ -337,7 +337,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
     const stopped = yield* staffInput(fixture.journal, { read: requested.state.read, line: 'Task', key: task, move: 'stopped',
       input: { _tag: 'Work', attempt: 1, found: { _tag: 'NotStarted',
         evidence: [{ source: { _tag: 'None' }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: 'no change' } }] } } }, live)
-    const runs = projectRuns(project, fixture.journal, { T3CODE_HOME: home })
+    const runs = projectRuns(project, fixture.journal, { T3CODE_HOME: home }, undefined, withStaffBrief)
     const ended = yield* runs.sessions.observe(threadKey)
     return { ended, stopped, task }
   })))
@@ -373,7 +373,7 @@ test('a thread start that never starts cancels its Starting session and keeps th
       })
       const other = [...initialStaffing().staff.keys()][1]!
       const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
-      const runs = projectRuns(project, journal, { T3CODE_HOME: home })
+      const runs = projectRuns(project, journal, { T3CODE_HOME: home }, undefined, withStaffBrief)
       const failed = yield* Effect.result(runs.sessions.launch(other, key, staffedIn(staffed)))
       return { failed, view: yield* readProject(journal), key }
     })))
@@ -405,7 +405,7 @@ test('a thread start that exits non-zero cancels its Starting session and keeps 
     })
     const other = [...initialStaffing().staff.keys()][1]!
     const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
-    const runs = projectRuns(project, journal, { T3CODE_HOME: home })
+    const runs = projectRuns(project, journal, { T3CODE_HOME: home }, undefined, withStaffBrief)
     const failed = yield* Effect.result(runs.sessions.launch(other, key, staffedIn(staffed)))
     return { failed, view: yield* readProject(journal), key }
   })))

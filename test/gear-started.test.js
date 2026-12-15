@@ -10,7 +10,7 @@ import {
 } from '../core/schema/project.ts'
 import { journalGuidance } from '../core/services/project.ts'
 import { create, open, startFixtureSession, startTestServer, withJournal } from '../src/store/project.probe.ts'
-import { cliProposal, evidence } from '../src/store/proposal.probe.ts'
+import { cliProposal, evidence, majorRisk } from '../src/store/proposal.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -91,12 +91,12 @@ test('a started project shows a staffing proposal read-only with every plan valu
     const openedProposal = yield* cliProposal(journal, live, { ...line, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: wire } }, asHost)
     const submitted = yield* cliProposal(journal, openedProposal.state, { ...line, move: 'submit',
-      input: { value: wire, risk: { _tag: 'None' } } }, asHost)
+      input: { value: wire } }, asHost)
     const draft = submitted.state.proposals.get(proposalKey)
     if (!draft) throw new Error('Missing staffing proposal')
     const assigned = yield* assignProposalReview(journal, draft, hostSession, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds', 'Staffing') } },
+      input: { facts: evidence('Holds', 'Staffing'), risk: majorRisk('A staff model changes.') } },
     { _tag: 'Review', session: hostSession, ...line, queuedIn: draft.changedIn })
     expect(reviewed.state.proposals.get(proposalKey)?.phase._tag).toBe('WaitingForOwner')
     const project = yield* readOpenProject(journal)

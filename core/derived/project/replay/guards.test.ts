@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -212,13 +212,13 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
       })),
     })
     const submitted = (yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit', input: {
-      subject: { _tag: 'Fix', task: chain.root }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: acceptedDirection,
+      subject: { _tag: 'Fix', task: chain.root }, value: acceptedDirection,
     } }, byPipeline)).state
     const draft = submitted.proposals.get(proposalLine.key)
     if (!draft) throw new Error('Expected the fix proposal')
     const assigned = (yield* assignProposalReview(journal, draft, session, submitted.read)).state
     const reviewed = (yield* cliProposal(journal, assigned, { ...proposalLine, move: 'review',
-      input: { facts: evidence('Holds', 'Direction', { _tag: 'Risky', why: Rationale.make('It changes the direction beyond a scoped addition.') }) },
+      input: { facts: evidence('Holds', 'Direction'), risk: majorRisk('The change is Major.') },
     }, { _tag: 'Review', session, ...proposalLine, queuedIn: draft.changedIn })).state
     const accepted = yield* ownerInput(journal, { ...proposalLine, read: reviewed.read, move: 'accept', input: {} })
     expect(accepted.following.map(({ line: eventLine, from, move }) => [eventLine, from, move])).toEqual([
@@ -273,7 +273,7 @@ const guidanceRaised = (journal: Journal, state: Project, key: typeof TaskKey.Ty
   })
 const submitFix = (journal: Journal, state: Project, key: typeof TaskKey.Type, value: unknown) =>
   cliProposal(journal, state, {
-    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: key }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value },
+    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: key }, value },
   }, byPipeline)
 
 test('the whole rewrites the direction text and its standard', () =>

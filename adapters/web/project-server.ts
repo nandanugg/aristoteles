@@ -186,7 +186,7 @@ export const startProjectServer = async (
   const launch = Effect.scoped(Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, name, 'Write', vars)
     yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal,
-      briefedProjectBootstrap(dir, key, liveProjectBootstrap(dir, key), withStaffBrief)), 'resume')
+      briefedProjectBootstrap(dir, key, liveProjectBootstrap(dir), withStaffBrief)), 'resume')
   }))
   const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, name, 'Write', vars),
     (journal) => projectRuns(dir, journal, vars, undefined, withStaffBrief).review))
