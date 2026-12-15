@@ -46,7 +46,7 @@ status:
 previous: { _tag: None }
 ```
 
-A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.
+A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a stage changes role, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.
 
 The fresh reviewer of every reviewed proposal judges the change **Minor** or **Major** with its
 facts. A **Minor** proposal is accepted by that review when it holds; a **Major** proposal waits

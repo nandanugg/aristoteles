@@ -142,12 +142,13 @@ export const proposalReviewDirection = {
   },
 } as const
 
-// The Major rule table: one sentence the review criterion quotes. A change that adds or
-// removes a stage, relation or role, adds or removes staff or changes a staff model, changes
-// the direction's purpose (summary lead), or removes an artifact is Major; everything else is
-// Minor. The engine enforces the structural rules it can see from the two values.
+// The Major rule table: one sentence the review criterion quotes. A change that changes the
+// direction's purpose (summary lead), adds or removes a stage, relation or role, changes a
+// stage's role, adds, removes or changes the model of a staff member, or removes an artifact
+// is Major; everything else is Minor. The engine enforces the structural rules it can see from
+// the two values.
 export const majorRuleText =
-  'A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.'
+  'A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a stage changes role, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.'
 
 export const changeSizeReviewRule = prompt('F1 Change size', reviewQuestion('F1'),
   'raised',
@@ -218,7 +219,8 @@ export const proposalChangeMajor = (
     const basis = proposal.basis._tag === 'Version' ? guidance.get(guidanceKey(proposal.basis.version)) : undefined
     if (value._tag === 'Direction') return directionMajor(basis ?? latestGuidance(guidance, 'Direction', value.name)?.value, value)
     const before = basis?._tag === 'Staffing' ? basis : projectStaffing(project, guidance)
-    return before ? sameStaff(before, value) : undefined
+    // With no accepted basis and no plan in force, adding the first staff is still Major.
+    return sameStaff(before ?? { staff: new Map(), subscriptions: new Map() }, value)
   })()
   return reason === undefined ? undefined : Rationale.make(reason)
 }

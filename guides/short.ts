@@ -82,7 +82,7 @@ export const REVIEW_QUESTIONS = {
   C3: 'Do the promises cover every dependency between the parallel parts?',
   S1: 'Does each staff’s model match the judgment its roles need, with the reason stated?',
   S2: 'Is each usage estimate backed by named evidence, or “No estimate”?',
-  F1: 'Is the change Minor under the Major rule: no purpose (summary lead) change, no stage, relation or role added or removed, no staff added, removed or model changed, and no artifact removed?',
+  F1: 'Is the change Minor under the Major rule: no purpose (summary lead) change, no stage, relation or role added or removed, no stage changing role, no staff added, removed or model changed, and no artifact removed?',
 } as const
 
 export type ReviewQuestionId = keyof typeof REVIEW_QUESTIONS

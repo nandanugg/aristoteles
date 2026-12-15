@@ -105,15 +105,16 @@ field. The proposal review file carries `{ facts, risk }`, where `facts` is the 
 The change-size rule:
 
 > A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or
-> role is added or removed, a staff member is added, removed or changes model, or an artifact is
-> removed; every other change is Minor.
+> role is added or removed, a stage changes role, a staff member is added, removed or changes
+> model, or an artifact is removed; every other change is Minor.
 
 So standards, rules, scopes, brief and summary-point wording, an added artifact, a contract
-between parts, and a fix within those are Minor; a changed direction purpose, an added or
-removed stage, relation or role, an added or removed staff member or changed model, or a
-removed artifact is Major. The engine refuses a Minor judgement when the submitted values show
-a Major change (for example a changed summary lead, a removed stage, a staffing model change,
-or a removed artifact).
+between parts, and a fix within those are Minor; a changed direction purpose, an added, removed
+or renamed stage (remove plus add), an added or removed relation or role, a stage changing
+role, an added or removed staff member or changed model, or a removed artifact is Major. The
+engine refuses a Minor judgement when the submitted values show a Major change (for example a
+changed summary lead, a removed stage, a stage changing role, a staffing model change, or a
+removed artifact).
 
 When the review holds a Minor proposal, that review accepts it: the proposal moves to
 `Accepted` with no owner step. When the review holds a Major proposal, it moves to

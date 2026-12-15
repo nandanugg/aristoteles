@@ -8,8 +8,8 @@ import { activateTasks } from '../../src/store/task.probe.ts'
 import { acceptStaffing, cliProposal, direction, evidence, minorRisk } from '../../src/store/proposal.probe.ts'
 import type { Journal } from '../services/project.ts'
 import {
-  Direction, HostWait, Markdown, ProposalKey, Rationale, RelayedActKey, RetryLimit, Staff, StaffingPlan,
-  Subscription, type Of, type Project,
+  Direction, HostWait, Markdown, ProposalKey, ProposalSubject, Rationale, RelayedActKey, RetryLimit, Staff,
+  StaffingPlan, Subscription, type Of, type Project, proposalChangeMajor,
 } from '../schema/project.ts'
 
 const started = (journal: Journal, value: Direction = direction) => Effect.gen(function* () {
@@ -79,6 +79,19 @@ const directionMutations: readonly { readonly name: string; readonly change: (ba
   { name: 'stage-added', change: (base) => Schema.decodeUnknownSync(Direction)({
     ...base,
     stages: [...base.stages, { ...base.stages[0]!, name: 'Check', brief: 'Check the result.' }],
+  }) },
+  { name: 'stage-role-swapped', change: (base) => Schema.decodeUnknownSync(Direction)({
+    ...base,
+    stages: base.stages.map((stage, index) => ({ ...stage, role: base.stages[index === 0 ? 1 : 0]!.role })),
+  }) },
+  { name: 'stage-renamed', change: (base) => Schema.decodeUnknownSync(Direction)({
+    ...base,
+    stages: base.stages.map((stage) => stage.name === 'Review' ? { ...stage, name: 'Check' } : stage),
+    relations: base.relations.map((item) => ({
+      ...item,
+      from: item.from === 'Review' ? 'Check' : item.from,
+      to: item.to === 'Review' ? 'Check' : item.to,
+    })),
   }) },
   { name: 'relation-removed', change: (base) => Schema.decodeUnknownSync(Direction)({
     ...base, relations: base.relations.slice(1),
@@ -185,6 +198,20 @@ test('R15 table: removing a staff member forces Major', () =>
     const opened = yield* openReviewed(journal, begin.state, begin.live, key, planValue(planOne))
     yield* refuseMinor(journal, opened.assigned, begin.live, key, opened.proposal.changedIn, 'Staffing')
     expect((yield* readOpenProject(journal)).proposals.get(key)?.phase._tag).toBe('Reviewing')
+  })))), 30_000)
+
+test('R15 table: a Staffing proposal with no basis compares against empty staffing and forces Major', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const subject = Schema.decodeUnknownSync(ProposalSubject)({
+      _tag: 'Onboarding', value: planValue(planOne),
+    })
+    // A project outside the fold's guidance context has no plan in force to compare against.
+    const reason = proposalChangeMajor({ ...opened.state }, new Map(), {
+      subject, basis: { _tag: 'None' },
+    })
+    expect(String(reason)).toContain('A staff member (staff:worker) is added.')
   })))), 30_000)
 
 test('R19: a relayed act applies once; a repeated key is refused Stale and no act stays Asked', () =>
