@@ -267,7 +267,7 @@ test('Project.next is refused after activation, and a direction acceptance adds 
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* activated(journal)
-    const next = { files: approvedFiles, artifacts: [Name.make('Source')] }
+    const next = { files: approvedFiles }
     const refusedActive = yield* Effect.result(ownerInput(journal, {
       read: active.read, line: 'Project', move: 'next', input: next,
     }))

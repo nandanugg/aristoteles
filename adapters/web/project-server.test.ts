@@ -62,7 +62,11 @@ test('the page serves an empty journal and accepts the opening', () => withJourn
       }),
     })
     expect(opened.status).toBe(200)
-    expect(await opened.json()).toMatchObject({ events: [{ line: 'Project', from: null, move: 'open' }], guidance: [] })
+    const openedBody = await opened.json() as { readonly guidance: readonly { readonly key: string }[] }
+    expect(openedBody).toMatchObject({ events: [{ line: 'Project', from: null, move: 'open' }] })
+    expect(openedBody.guidance.map(({ key }) => key).sort()).toEqual([
+      'Role/role:host@1', 'Role/role:pipeline@1', 'Staffing/staffing@1',
+    ])
     const snapshot: { project: { phase: { _tag: string }, owner: { _tag: string } } | null } =
       await (await fetch(new URL('api/project/snapshot', server.url))).json()
     expect(snapshot.project).toMatchObject({ phase: { _tag: 'Onboarding' }, owner: { _tag: 'Human' } })

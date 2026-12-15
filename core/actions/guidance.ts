@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect'
 import {
-  Version, guidanceKey, proposalItem, roleOf, rolesOf,
-  Name, Rationale, Timestamp, refuse, type Of, type Project, type Proposal, type ProposalKey, type Refusal, type StoredEvent,
+  Version, guidanceKey, proposalItem, roleOf, staffing,
+  Name, Rationale, Timestamp, type Of, type Project, type Proposal, type ProposalKey, type Refusal, type Roles, type Staff, type StoredEvent, type Subscription,
 } from '../schema/project.ts'
 import { journalGuidance, sameGuidanceValue, type Committed, type GuidanceRow, type GuidanceStore, type Journal } from '../services/project.ts'
 import { applyEvent, withCompletion } from '../state/project.ts'
@@ -36,7 +36,7 @@ const versionFor = (proposal: Proposal): Of<typeof Version> | undefined => {
 // is the whole role value the item holds.
 const storedValue = (project: Project, proposal: Proposal): Proposal['subject']['value'] | undefined => {
   const value = valueOfProposal(proposal)
-  if (value._tag === 'Contract' || value._tag === 'Pick') return undefined
+  if (value._tag === 'Contract') return undefined
   if (value._tag !== 'Responsibility') return value
   const role = roleOf(project.roles, value.role)
   return role ? { _tag: 'Role', name: role.name, icon: value.icon,
@@ -78,14 +78,6 @@ export const appendAcceptedGuidance = (
     const version = versionFor(proposal)
     const value = storedValue(state, proposal)
     if (!version || !value) continue
-    // A first version fills a gap. A proposal with no basis must not silently become the
-    // next version of an item another project already holds; it picks that item instead.
-    const latest = store.latestAny(version.kind, version.name)
-    if (proposal.basis._tag === 'None' && latest && latest.version !== version.number) {
-      yield* discardAll(store, reserved)
-      return yield* Effect.fail(refuse('Stale', Rationale.make(
-        'This guidance item is already in the shared store. Pick it instead of drafting it again.')))
-    }
     const row = yield* reserveAt({
       kind: version.kind, name: version.name, value, source, acceptedAt: event.at,
     }, version.number)
@@ -95,10 +87,11 @@ export const appendAcceptedGuidance = (
   return reserved
 })
 
-// Opening roles and staffing are guidance in force: activation records them as store items
-// and applies the versions it finds or reserves in the same journal transaction.
+// Opening roles and staffing are guidance in force: opening the first project of a folder
+// records them as the item's first shared version in the same journal transaction.
 export const appendOpeningGuidance = (
-  journal: Journal, project: Project, source: Of<typeof Name>, at: Of<typeof Timestamp>,
+  journal: Journal, input: { readonly roles: Roles; readonly staff: Staff; readonly subscription: Subscription },
+  source: Of<typeof Name>, at: Of<typeof Timestamp>,
 ): Effect.Effect<Readonly<{ versions: readonly Of<typeof Version>[]; reserved: readonly ReservedGuidance[] }>, Refusal> =>
   Effect.gen(function* () {
     const store: GuidanceStore = journalGuidance(journal)
@@ -117,7 +110,10 @@ export const appendOpeningGuidance = (
         versions.push(version)
         reserved.push({ _tag: 'Open', row, version })
       })
-    for (const role of rolesOf(project)) {
+    const openingRoles = [
+      input.roles.host, input.roles.pipeline, ...input.roles.work.values(),
+    ]
+    for (const role of openingRoles) {
       yield* keep('Role', Name.make(String(role.key)), {
         _tag: 'Role', name: role.name, icon: role.icon,
         summary: role.responsibility.value.summary,
@@ -125,7 +121,9 @@ export const appendOpeningGuidance = (
         duties: role.responsibility.value.duties,
       })
     }
-    yield* keep('Staffing', Name.make('staffing'), project.staffing)
+    const plan = staffing.make({ staff: new Map([[input.staff.key, input.staff]]),
+      subscriptions: new Map([[input.subscription.key, input.subscription]]) })
+    yield* keep('Staffing', Name.make('staffing'), plan)
     return { versions, reserved }
   })
 

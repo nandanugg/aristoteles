@@ -110,8 +110,8 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
   const row = (wait: OwnerWait) => html`<li class="owed turn-row" key=${waitKey(wait)}>
     ${wait.subject._tag === 'Project' ? html`
       <div class="owed-words"><span class="chip kind-activation">activation</span>
-        <p class="decision">Review the activation files before starting work.</p></div>
-      <div class="wait-acts"><a class="btn primary" href="#onboarding">Review the activation files</a></div>`
+        <p class="decision">Accept and activate the onboarding drafts.</p></div>
+      <div class="wait-acts"><a class="btn primary" href="#onboarding">Review everything</a></div>`
       : wait.subject._tag === 'Question' ? html`
         <div class="owed-head"><span class="chip kind-question">question</span></div>
         ${questionCard({ key: wait.subject.question.changedIn, question: wait.subject.question,

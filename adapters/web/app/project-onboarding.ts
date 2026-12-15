@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
-import { onboardingProposals, onboardingSteps } from '../../../core/derived/project/onboarding-step.ts'
+import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
   Answer, Name, ProposalKey, ProposalValue, Rationale, StaffingPlan, acceptedDirections, responsibilityOf, roleOf, rolesOf,
   staffOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
@@ -24,8 +24,7 @@ import { staffingView } from './project-staffing.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { ScreenProps } from './project-shell.ts'
 
-type Step = ReturnType<typeof onboardingSteps>['steps'][number]
-type ProposalStep = Extract<Step, 'Direction' | 'Role' | 'Staffing'>
+type Step = 'Direction' | 'Role' | 'Staffing' | 'Activation'
 
 const stepTitle = (step: Step): string => step === 'Direction' ? 'Directions'
   : step === 'Role' ? 'Roles' : step === 'Staffing' ? 'Staffing' : 'Activation'
@@ -47,13 +46,6 @@ const principlesFor = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, 
 }
 const waiting = (proposals: readonly Proposal[]) =>
   proposals.filter(({ phase }) => phase._tag === 'WaitingForOwner')
-// Accept all is offered only when a proposal waits and nothing in the step is still being
-// drafted or reviewed; the old cards blocked it the same way.
-const mayAcceptAll = (proposals: readonly Proposal[]) =>
-  waiting(proposals).length > 0 && proposals.every(({ phase }) =>
-    phase._tag === 'WaitingForOwner' || phase._tag === 'Accepted' || phase._tag === 'Removed') &&
-  proposals.every((proposal) => ![...proposal.questions.values()].some((question) => question.state._tag === 'Open'))
-
 // One proposal's questions, in the modal that shows the proposal, so a question sits on the
 // card it asks about. A project-owned question is the only one that shows above the tabs.
 const questionCards = (project: Project, proposal: Proposal, submit: (submission: Submission) => Promise<ProposalReply>) =>
@@ -96,12 +88,10 @@ function ProposalModal({ proposalKey, project, guidance, submit, onClose }: {
 
 // The old direction card: its name, summary, the standards and stages it carries, its
 // accepted version and basis. It has no edit or add button; Send back is the edit.
-function DirectionStep({ project, onDirection, onAccept, onNext, settled }: {
+function DirectionStep({ project, onDirection, onNext }: {
   readonly project: Project
   readonly onDirection: (key: Of<typeof ProposalKey>) => void
-  readonly onAccept: () => void
   readonly onNext: () => void
-  readonly settled: boolean
 }) {
   const proposals = onboardingProposals(project, 'Direction')
   return html`<section class="review-stage" aria-label="Directions">
@@ -126,9 +116,7 @@ function DirectionStep({ project, onDirection, onAccept, onNext, settled }: {
       : html`<div class="review-empty" role="status"><span>Analyzing your project directory…</span>
         <div class="review-progress" aria-hidden="true"></div></div>`}
     ${proposals.length ? html`<footer class="review-footer">
-      ${settled
-        ? html`<button class="btn primary" onClick=${onNext}>Continue to roles</button>`
-        : html`<button class="btn primary" disabled=${!mayAcceptAll(proposals)} onClick=${onAccept}>Accept all</button>`}
+      <button class="btn primary" onClick=${onNext}>Continue to roles</button>
     </footer>` : null}
   </section>`
 }
@@ -141,14 +129,12 @@ const heldBy = (project: Project, role: Role) => onboardingProposals(project, 'R
     : value._tag === 'Role' && 'role:' + proposal.key.slice('proposal:'.length) === role.key
 })
 
-function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, settled }: {
+function RoleStep({ project, guidance, onRole, onNewRole, onNext }: {
   readonly project: Project
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly onRole: (role: Role) => void
   readonly onNewRole: (proposal: Proposal) => void
-  readonly onAccept: () => void
   readonly onNext: () => void
-  readonly settled: boolean
 }) {
   const proposals = onboardingProposals(project, 'Role')
   const roles = rolesOf(project)
@@ -197,9 +183,7 @@ function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, sett
     ${roles.length === 0 && newRoles.length === 0
       ? html`<p class="review-empty" role="status">The host is drafting the roles.</p>` : null}
     <footer class="review-footer">
-      ${settled
-        ? html`<button class="btn primary" onClick=${onNext}>Continue to staffing</button>`
-        : html`<button class="btn primary" disabled=${!mayAcceptAll(proposals)} onClick=${onAccept}>Accept all</button>`}
+      <button class="btn primary" onClick=${onNext}>Continue to staffing</button>
     </footer>
   </section>`
 }
@@ -326,10 +310,9 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
 // The staffing step: the old Host's proposed arrangement when a staffing proposal waits, drawn
 // as the role-to-staff graph and its cost; then Accept all and the confirmation. The editor is
 // secondary, behind New staff. With no proposal and no accepted plan it is the drafting state.
-function StaffingStep({ project, submit, onAccept }: {
+function StaffingStep({ project, submit }: {
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly onAccept: () => void
 }) {
   const proposals = onboardingProposals(project, 'Staffing')
   const waitingProposal = waiting(proposals)[0]
@@ -399,63 +382,7 @@ function StaffingStep({ project, submit, onAccept }: {
           return Result.isFailure(result) ? result.failure : null
         },
       }))}</section>` : null}
-    <footer class="review-footer">
-      ${waitingProposal
-        ? html`<button class="btn primary" disabled=${!mayAcceptAll(proposals)} onClick=${onAccept}>Accept all</button>`
-        : null}
-    </footer>
   </section>`
-}
-
-// Accept every proposal of a step that waits for the owner, one at a time. Each accepted read
-// is the basis of the next; a refusal is shown and the remaining proposals are still tried.
-export async function acceptStep(
-  project: Project,
-  submit: (submission: Submission) => Promise<ProposalReply>,
-  proposals: readonly Proposal[],
-  next: () => void,
-): Promise<readonly Of<typeof Rationale>[]> {
-  let read = project.read
-  const failures: Of<typeof Rationale>[] = []
-  for (const proposal of waiting(proposals)) {
-    const result = await submit({ read, line: 'Proposal', key: proposal.key, _tag: 'accept', move: 'accept', input: {} })
-    if (Result.isFailure(result)) {
-      failures.push(Rationale.make(`${proposalTitle(project, proposal.subject.value)}: ${result.failure.why}`))
-      continue
-    }
-    read = result.success.read
-  }
-  if (failures.length === 0) next()
-  return failures
-}
-
-function AcceptanceModal({ step, project, submit, onDone, onClose }: {
-  readonly step: ProposalStep
-  readonly project: Project
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly onDone: () => void
-  readonly onClose: () => void
-}) {
-  const [failure, setFailure] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const proposals = onboardingProposals(project, step)
-  const label = stepTitle(step)
-  return modal({
-    title: Name.make(`Accept all ${label.toLowerCase()}`), kind: Name.make('wide'), headingAside: null, onClose,
-    children: html`<div class="review-detail">
-      <p>Accept the reviewed drafts and continue to ${step === 'Direction' ? 'roles' : step === 'Role' ? 'staffing' : 'activation'}.</p>
-      <div class="modal-foot"><button class="btn" onClick=${onClose}>Cancel</button>
-        <button class="btn primary" disabled=${busy} onClick=${async () => {
-          setBusy(true)
-          try {
-            const failures = await acceptStep(project, submit, proposals, onDone)
-            setFailure(failures.length ? failures.join(' ') : null)
-            if (failures.length === 0) onClose()
-          } finally { setBusy(false) }
-        }}>Accept all</button></div>
-      ${failure ? html`<p role="alert">${failure}</p>` : null}
-    </div>`,
-  })
 }
 
 export const directionStep = (props: Parameters<typeof DirectionStep>[0], key?: string | number): ReturnType<typeof html> =>
@@ -468,26 +395,20 @@ export const roleModal = (props: Parameters<typeof RoleModal>[0], key?: string |
   html`<${RoleModal} ...${props} key=${key} />`
 export const proposalModal = (props: Parameters<typeof ProposalModal>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${ProposalModal} ...${props} key=${key} />`
-export const acceptanceModal = (props: Parameters<typeof AcceptanceModal>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${AcceptanceModal} ...${props} key=${key} />`
 
 function OnboardingView({ project, history, submit, markerFiles, openDirection }: Pick<ScreenProps,
   'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
-  const steps = onboardingSteps(project)
   const [chosen, setChosen] = useState<Step>('Direction')
   const [role, setRole] = useState<Role | null>(null)
   const [proposalKey, setProposalKey] = useState<Of<typeof ProposalKey> | null>(null)
-  const [accepting, setAccepting] = useState<ProposalStep | null>(null)
-  const firstOpen = steps.open[0] ?? steps.steps[steps.steps.length - 1]!
-  const active = steps.open.includes(chosen) ? chosen : firstOpen
   const go = (step: Step) => setChosen(step)
   const projectQuestions = questionsFor(project, project.owner)
     .filter(({ owner }) => owner._tag === 'Project')
-  const projectActs = active === 'Activation'
+  const projectActs = chosen === 'Activation'
     ? [...project.acts.values()].filter(({ move }) => move._tag === 'Start')
     : []
-  const tab = (step: Step) => html`<button class="tab" role="tab" aria-selected=${active === step}
-    disabled=${!steps.open.includes(step)} onClick=${() => go(step)}>${stepTitle(step)}</button>`
+  const tab = (step: Step) => html`<button class="tab" role="tab" aria-selected=${chosen === step}
+    onClick=${() => go(step)}>${stepTitle(step)}</button>`
   return html`<section class="onboarding review-shell" aria-label="Onboarding">
     <section class="review-stage" aria-label="Setup">
       ${projectQuestions.length ? html`<div class="onboarding-project-question" aria-label="Project question">
@@ -502,12 +423,12 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
       <div class="tabs steps" role="tablist" aria-label="Onboarding steps">
         ${tab('Direction')}${tab('Role')}${tab('Staffing')}${tab('Activation')}
       </div>
-      ${active === 'Direction' ? directionStep({ project, settled: steps.settled.includes('Direction'),
-        onDirection: openDirection, onAccept: () => setAccepting('Direction'), onNext: () => go('Role') })
-        : active === 'Role' ? roleStep({ project, guidance: history.guidance, settled: steps.settled.includes('Role'),
+      ${chosen === 'Direction' ? directionStep({ project,
+        onDirection: openDirection, onNext: () => go('Role') })
+        : chosen === 'Role' ? roleStep({ project, guidance: history.guidance,
           onRole: setRole, onNewRole: (proposal: Proposal) => setProposalKey(proposal.key),
-          onAccept: () => setAccepting('Role'), onNext: () => go('Staffing') })
-          : active === 'Staffing' ? staffingStep({ project, submit, onAccept: () => setAccepting('Staffing') })
+          onNext: () => go('Staffing') })
+          : chosen === 'Staffing' ? staffingStep({ project, submit })
             : html`<div class="review-stage">
               ${activationPanel({ project, guidance: history.guidance, submit, markerFiles })}
               ${projectActs.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}
@@ -518,10 +439,6 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
       onClose: () => setRole(null) }, role.key) : null}
     ${proposalKey ? proposalModal({ proposalKey, project, guidance: history.guidance, submit,
       onClose: () => setProposalKey(null) }, proposalKey) : null}
-    ${accepting ? acceptanceModal({ step: accepting, project, submit,
-      onDone: () => { if (accepting !== 'Staffing')
-        go(accepting === 'Direction' ? 'Role' : accepting === 'Role' ? 'Staffing' : 'Activation') },
-      onClose: () => setAccepting(null) }, accepting) : null}
   </section>`
 }
 export const onboardingView = (props: Parameters<typeof OnboardingView>[0], key?: string | number): ReturnType<typeof html> =>

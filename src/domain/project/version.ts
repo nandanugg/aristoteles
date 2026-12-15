@@ -24,12 +24,47 @@ export const guidanceKey = ({ kind, name, number }: Version): Of<typeof Name> =>
 export const versionOf = <S extends Schema.Top>(value: S) =>
   Schema.Struct({ number: VersionNumber, value, acceptedIn: EventNumber })
 
-// A projection of one shared version: the item number and the value it resolves to. The
-// local instant a project adopted it lives on its pick, never copied here.
+// A projection of one shared version: the item number and the value it resolves to.
 export const itemVersionOf = <S extends Schema.Top>(value: S) =>
   Schema.Struct({ number: VersionNumber, value })
 
-// A project's pick: the shared version it follows and the local event that adopted it. The
-// event is the project's own fact; the version names the shared item it follows.
-export const Picked = Schema.Struct({ ...Version.fields, acceptedIn: EventNumber })
-export type Picked = Of<typeof Picked>
+const keyPrefix = (kind: Version['kind'], name: Of<typeof Name>) => kind + '/' + name + '@'
+
+export const latestGuidance = <V>(
+  guidance: ReadonlyMap<Of<typeof Name>, V>, kind: Version['kind'], name: Of<typeof Name>,
+): Readonly<{ number: Of<typeof VersionNumber>; value: V }> | undefined => {
+  const prefix = keyPrefix(kind, name)
+  let found: Readonly<{ number: Of<typeof VersionNumber>; value: V }> | undefined
+  for (const [key, value] of guidance) {
+    const text = String(key)
+    if (!text.startsWith(prefix)) continue
+    const raw = text.slice(prefix.length)
+    if (!/^\d+$/u.test(raw)) continue
+    const number = Number(raw)
+    if (!Schema.is(VersionNumber)(number)) continue
+    if (found === undefined || number > Number(found.number)) found = { number: VersionNumber.make(number), value }
+  }
+  return found
+}
+
+export const latestGuidanceItems = <V>(
+  guidance: ReadonlyMap<Of<typeof Name>, V>, kind: Version['kind'],
+): readonly Readonly<{ name: Of<typeof Name>; number: Of<typeof VersionNumber>; value: V }>[] => {
+  const byName = new Map<string, Readonly<{ name: Of<typeof Name>; number: Of<typeof VersionNumber>; value: V }>>()
+  const prefix = kind + '/'
+  for (const [key, value] of guidance) {
+    const text = String(key)
+    if (!text.startsWith(prefix)) continue
+    const at = text.lastIndexOf('@')
+    if (at <= prefix.length) continue
+    const rawNumber = text.slice(at + 1)
+    if (!/^\d+$/u.test(rawNumber)) continue
+    const number = Number(rawNumber)
+    if (!Schema.is(VersionNumber)(number)) continue
+    const name = Name.make(text.slice(prefix.length, at))
+    const current = byName.get(String(name))
+    if (current === undefined || number > Number(current.number))
+      byName.set(String(name), { name, number: VersionNumber.make(number), value })
+  }
+  return [...byName.values()].sort((left, right) => String(left.name).localeCompare(String(right.name)))
+}

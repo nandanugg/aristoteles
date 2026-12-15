@@ -265,7 +265,7 @@ const onboardingStepWords = (project: Project): string => {
     : step === 'Role' ? onboardingProposals(project, 'Role')
       : step === 'Staffing' ? onboardingProposals(project, 'Staffing') : []
   const waitReady = waiting.some(({ phase }) => phase._tag === 'WaitingForOwner')
-  if (step === 'Activation') return 'Next: Activation — review the activation files'
+  if (step === 'Activation') return 'Next: Activation — accept and activate'
   if (step === 'Role') return waitReady
     ? 'Next: Roles — accept the waiting roles' : 'Next: Roles — review the roles'
   if (step === 'Staffing') return waitReady

@@ -420,14 +420,6 @@ const followingMovesFor = (
       (event.move === 'accept' || (event.from === 'Reviewing' && event.move === 'next'))) {
     const proposal = project.proposals.get(event.key)
     if (proposal?.phase._tag !== 'Accepted') return undefined
-    // A pick changes no value itself: its picked versions are projected by the same
-    // Project.apply the owner's local accept uses.
-    if (proposal.subject.value._tag === 'Pick') {
-      const from = project.phase._tag
-      return proposal.subject.value.picked.map((version) => ({
-        line: 'Project' as const, move: 'apply' as const, from, input: { _tag: 'Version', version },
-      }))
-    }
     const version = acceptedVersion(proposal)
     if (!version) return undefined
     const moves: MoveInput[] = []

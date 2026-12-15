@@ -43,8 +43,7 @@ const proposalTitle = (project: ScreenProps['project'], value: ProposalValue): s
       : value._tag === 'Contract' ? 'Contract'
         : value._tag === 'Settings' ? 'Project settings'
           : value._tag === 'Role' ? `Role · ${value.name}`
-            : value._tag === 'Pick' ? 'Guidance picks'
-              : `Role · ${roleOf(project.roles, value.role)?.name ?? value.role}`
+            : `Role · ${roleOf(project.roles, value.role)?.name ?? value.role}`
 
 // The question's owner is the subject it was asked on, not the person who must answer.
 const questionOwnerWords = (
@@ -76,10 +75,10 @@ function WaitRow({ project, guidance, wait, submit, go, openDirection }: {
   if (wait.subject._tag === 'Project')
     return html`<li class="owed">
       <div class="owed-words">${badge}
-        <p class="decision">Review the activation files before starting work.</p>
+        <p class="decision">Accept and activate the onboarding drafts.</p>
       </div>
       <div class="wait-acts"><button class="btn primary" onClick=${() => go('onboarding')}>
-        Review the activation files</button></div>
+        Review everything</button></div>
     </li>`
   if (wait.subject._tag === 'Question') {
     const { question, owner } = wait.subject

@@ -20,9 +20,9 @@ journal data. Another project in the same folder has its own area and is untouch
 Work is one **deliverable** against an **artifact set**. An artifact is a named thing the project may
 read or write: a repository, a region of a document, a service, a ticket. The Direction declares
 each artifact with `access: Read | Write` and `count: One | Many`; a task names its one artifact
-through `artifact: None | Named { name, instance }` and its context through `labels`. The owner
-approves the artifact set at activation, so a task never reaches outside it. A deliverable is
-the result one task owes; the artifact is where it lands.
+through `artifact: None | Named { name, instance }` and its context through `labels`. Acceptance
+approves every artifact the accepted directions declare, so a task never reaches outside it. A
+deliverable is the result one task owes; the artifact is where it lands.
 
 Three shapes cover most work:
 
@@ -101,12 +101,15 @@ response). Every built-in criterion gets one outcome, and any finding names its 
 owner accepts the exact reviewed version or sends it back with a reason. A changed version goes
 through review again.
 
-An onboarding proposal has no fresh child: the owner reviews the draft on the page, or tells the
-host what to change. The host drafts the direction first, with its roles and staffing alongside
-it; the owner reviews the direction, then the roles, then the staffing in that order, accepting
-or sending back each draft. An in-conversation request is her send back: the host relays it with
-her words, revises the same proposal, and resubmits it as the next version. Activation checks
-the accepted set as a whole.
+An onboarding proposal has no fresh child: the drafts wait for the owner on the page, or the
+owner tells the host what to change. Onboarding runs once per folder; the opening roles and
+staffing are seeded as folder guidance, and every later project in the folder opens straight to
+Active on the store's latest versions with no Pick list. The host drafts the direction, roles
+and any staffing change; nothing is accepted per step. The page's one control, **Accept and
+activate**, accepts every waiting onboarding draft and activates in one transaction. Artifacts
+and instruction files are approved implicitly with it. An in-conversation request is her send
+back: the host relays it with her words, revises the same proposal, and resubmits it as the
+next version.
 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
 draft. The review records Holds/Breaks for the built-in rules and any finding; it never edits
@@ -323,5 +326,5 @@ task opened. `concurrency` is a positive whole number. `mode` is not a run field
 direction uses it, it is an ordinary label with no engine meaning. Every item start reads the
 run settings: a full run refuses with `NoCapacity`, and a spent run raises with cause `Budget`
 until its sender requests more and the owner extends it with `work add-budget`. The page, the
-brief and `work wait` show the same meter, and the journal's format 72 holds every move and
+brief and `work wait` show the same meter, and the journal's format 73 holds every move and
 operation.

@@ -1,8 +1,7 @@
 import { Result, Schema } from 'effect'
 import { admittedRoles, roleOf, type AdmittedRoles } from './roles.ts'
-import { versionKey, versionOf } from './version.ts'
+import { latestGuidance, versionOf } from './version.ts'
 import type { ProposalValue } from './proposal.ts'
-import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 import {
   AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
@@ -112,13 +111,21 @@ export const StaffingPlan = Schema.Struct({
 export type StaffingPlan = Of<typeof StaffingPlan>
 
 
-// The staffing version this project follows: its pick plus the plan the pick projected onto
-// the project. The local pick event is the session's staffing basis.
-export const staffingVersion = (project: Project): Readonly<{
+// The staffing version this project follows. The plan itself is projected from the shared
+// guidance snapshot; a local accepted Staffing proposal supplies the latest version number.
+export const staffingVersion = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Readonly<{
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: ProposalValue
 }> | undefined => {
-  const pick = projectPicks(project).get(versionKey({ kind: 'Staffing', name: Name.make('staffing') }))
-  return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: project.staffing } : undefined
+  const latest = guidance ? latestGuidance(guidance, 'Staffing', Name.make('staffing')) : undefined
+  const accepted = [...project.proposals.values()].filter((proposal) =>
+    proposal.phase._tag === 'Accepted' && proposal.subject.value._tag === 'Staffing').sort((left, right) =>
+      Number(left.phase._tag === 'Accepted' ? left.phase.number : 0) -
+      Number(right.phase._tag === 'Accepted' ? right.phase.number : 0)).at(-1)
+  const number = latest?.number ?? (accepted?.phase._tag === 'Accepted' ? accepted.phase.number : VersionNumber.make(1))
+  const acceptedIn = accepted?.phase._tag === 'Accepted' ? accepted.phase.acceptedIn : project.openedIn
+  return { number, acceptedIn, value: { ...project.staffing, _tag: 'Staffing' as const } }
 }
 
 export const staffedIn = (project: Project): Of<typeof EventNumber> =>
@@ -151,17 +158,11 @@ export const subscriptionOfSession = (project: Project, session: StaffSession): 
   return staff && plan.subscriptions.get(staff.subscription)
 }
 
-// The responsibility a role currently carries: the role item version it picked, or the
-// version the role was created with. A responsibility edit is a new Role item version.
+// The responsibility a role currently carries, projected from the shared guidance snapshot by
+// the fold. A responsibility edit is a new Role item version.
 export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Readonly<{
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Responsibility
-}> | undefined => {
-  const role = roleOf(project.roles, key)
-  if (!role) return undefined
-  const pick = projectPicks(project).get(versionKey({ kind: 'Role', name: Name.make(String(key)) }))
-  return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: role.responsibility.value }
-    : role.responsibility
-}
+}> | undefined => roleOf(project.roles, key)?.responsibility
 
 export const liveSession = (project: Project, key: Of<typeof StaffSessionKey>): LiveSession | undefined => {
   const session = project.sessions.get(key)

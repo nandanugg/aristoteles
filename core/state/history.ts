@@ -1,7 +1,8 @@
 import {
-  BudgetMinutes, Name, noBudget, runRoot, TokenCount, workSession,
+  BudgetMinutes, Name, VersionNumber, noBudget, runRoot, TokenCount, workSession,
   type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
   type ProposalValue, type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
+  type Version,
 } from '../schema/project.ts'
 
 // The journal owns history: every Done result is resolved by its own event. The map's
@@ -30,6 +31,10 @@ export type History = Readonly<{
   completed: ReadonlyMap<Of<typeof EventNumber>, Completed>
   meter: RunMeter
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
+  // The latest version this project has applied for each guidance item, keyed kind/name,
+  // and the full shared snapshot those versions resolve against.
+  versions: ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>>
+  snapshot: ReadonlyMap<Of<typeof Name>, ProposalValue>
 }>
 
 const emptyMeter: RunMeter = {
@@ -40,7 +45,98 @@ export const noHistory: History = {
   completed: new Map<Of<typeof EventNumber>, Completed>(),
   meter: emptyMeter,
   guidance: noGuidance,
+  versions: new Map(),
+  snapshot: noGuidance,
 }
+
+const splitGuidanceKey = (key: Of<typeof Name>): { item: Of<typeof Name>; number: number } | undefined => {
+  const text = String(key)
+  const at = text.lastIndexOf('@')
+  if (at <= 0) return undefined
+  const number = Number(text.slice(at + 1))
+  if (!Number.isInteger(number) || number < 1) return undefined
+  return { item: Name.make(text.slice(0, at)), number }
+}
+
+export const visibleGuidance = (
+  snapshot: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  versions: ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>>,
+): ReadonlyMap<Of<typeof Name>, ProposalValue> => {
+  const map = new Map<Of<typeof Name>, ProposalValue>()
+  for (const [key, value] of snapshot) {
+    const parsed = splitGuidanceKey(key)
+    if (!parsed) continue
+    const applied = versions.get(parsed.item)
+    if (applied !== undefined && parsed.number <= Number(applied)) map.set(key, value)
+  }
+  return map
+}
+
+const later = (versions: ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>>, item: Of<typeof Name>, number: Of<typeof VersionNumber>) => {
+  const current = versions.get(item)
+  if (current !== undefined && Number(current) >= Number(number)) return versions
+  return new Map(versions).set(item, number)
+}
+
+export const withAppliedVersion = (history: History, version: Version, value?: ProposalValue): History => {
+  const snapshot = value === undefined ? history.snapshot
+    : new Map(history.snapshot).set(Name.make(version.kind + '/' + version.name + '@' + version.number), value)
+  const versions = later(history.versions, Name.make(version.kind + '/' + version.name), version.number)
+  const next = { ...history, versions, snapshot, guidance: visibleGuidance(snapshot, versions) }
+  return next
+}
+
+export const initialVersions = (
+  project: Project | null,
+): ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>> => {
+  const versions = new Map<Of<typeof Name>, Of<typeof VersionNumber>>()
+  if (!project) return versions
+  for (const proposal of project.proposals.values()) {
+    if (proposal.phase._tag !== 'Accepted') continue
+    const value = proposal.subject.value
+    const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
+      : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
+        : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
+          : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
+            : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
+              : undefined
+    if (!item) continue
+    const key = Name.make(item.kind + '/' + item.name)
+    const current = versions.get(key)
+    if (current === undefined || proposal.phase.number > current) versions.set(key, proposal.phase.number)
+  }
+  for (const role of [project.roles.host, project.roles.pipeline, ...project.roles.work.values()]) {
+    const key = Name.make('Role/' + String(role.key))
+    const current = versions.get(key)
+    if (current === undefined || role.responsibility.number > current) versions.set(key, role.responsibility.number)
+  }
+  const staffingKey = Name.make('Staffing/staffing')
+  versions.set(staffingKey, versions.get(staffingKey) ?? VersionNumber.make(1))
+  return versions
+}
+
+export const latestVersions = (
+  snapshot: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>> => {
+  const versions = new Map<Of<typeof Name>, Of<typeof VersionNumber>>()
+  for (const key of snapshot.keys()) {
+    const parsed = splitGuidanceKey(key)
+    if (!parsed) continue
+    const current = versions.get(parsed.item)
+    if (current === undefined || parsed.number > Number(current))
+      versions.set(parsed.item, VersionNumber.make(parsed.number))
+  }
+  return versions
+}
+
+export const withLatestVersions = (history: History): History => {
+  const versions = latestVersions(history.snapshot)
+  return { ...history, versions, guidance: visibleGuidance(history.snapshot, versions) }
+}
+
+export const historyWithSnapshot = (
+  history: History, snapshot: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): History => ({ ...history, snapshot, guidance: visibleGuidance(snapshot, history.versions) })
 
 // The one reading of a session event's reported total: a manual report and a Paused/Ended
 // observation both state the provider's measured total; a Live observation states none.

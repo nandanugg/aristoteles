@@ -20,7 +20,7 @@ import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { assignProposalReview } from './proposal.ts'
-import { observeSession, readOpenProject } from './staff-session.ts'
+import { observeSession, readOpenProject, readProjectWithHistory } from './staff-session.ts'
 
 const first = { line: 'Proposal', key: ProposalKey.make('proposal:first') } as const
 const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { actor: Effect.succeed(actor) })
@@ -245,8 +245,9 @@ test('only the owner changes a responsibility, which takes effect after review a
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
     expect(responsibilityOf(reviewed.state, hostRole(reviewed.state).key)).toEqual(previous)
     const accepted = yield* cliProposal(journal, reviewed.state, choose())
+    const { history } = yield* readProjectWithHistory(journal)
     const acceptedOnly = [accepted.event, ...accepted.following].reduce(
-      (state, event) => Result.getOrThrow(applyEvent(state, event)), reviewed.state)
+      (state, event) => Result.getOrThrow(applyEvent(state, event, history)), reviewed.state)
     expect(String(responsibilityOf(acceptedOnly, hostRole(acceptedOnly).key)?.value.summary.lead)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
       { line: 'Project', from: 'Active', move: 'apply', input: { proposal: first.key } },
@@ -391,21 +392,14 @@ test('the browser moves from the owner-ready direction to work under its bound h
     const card = page.locator('[id="proposal:first"]')
     yield* Effect.promise(() => page.getByRole('region', { name: 'Directions', exact: true }).waitFor())
     yield* Effect.promise(() => card.getByText('Ready', { exact: true }).waitFor())
+    yield* Effect.promise(() => page.getByRole('tab', { name: 'Activation', exact: true }).click())
     const acceptStart = performance.now()
-    yield* Effect.promise(() => page.locator('section[aria-label="Directions"]')
-      .getByRole('button', { name: 'Accept all', exact: true }).click())
-    yield* Effect.promise(() => page.getByRole('dialog', { name: 'Accept all directions', exact: true })
-      .getByRole('button', { name: 'Accept all', exact: true }).click())
-    yield* Effect.promise(() => page.getByRole('tab', { name: 'Directions', exact: true }).click())
-    yield* Effect.promise(() => card.getByText('Accepted', { exact: true }).waitFor())
+    yield* Effect.promise(() => page.getByRole('button', { name: 'Accept and activate', exact: true }).click())
+    yield* Effect.promise(() => page.getByRole('button', { name: 'Start work', exact: true }).waitFor())
     const timeToAccept = performance.now() - acceptStart
     expect(timeToAccept).toBeLessThan(1000)
     console.log(`Project browser: click-to-accepted ${timeToAccept.toFixed(1)} ms`)
-    yield* Effect.promise(() => page.getByRole('tab', { name: 'Activation', exact: true }).click())
-    yield* Effect.promise(() => page.getByRole('button', { name: 'Review activation files' }).click())
-    yield* Effect.promise(() => page.getByText('AGENTS.md', { exact: true }).waitFor())
-    yield* Effect.promise(() => page.getByRole('button', { name: 'Approve and activate' }).click())
-    yield* Effect.promise(() => page.getByRole('button', { name: 'Start work' }).click())
+    yield* Effect.promise(() => page.getByRole('button', { name: 'Start work', exact: true }).click())
     yield* Effect.promise(() => page.getByText('Step · Work is open.').waitFor())
     const afterWork = yield* readOpenProject(journal)
     expect(afterWork.phase).toMatchObject({ _tag: 'Started', startedIn: expect.any(Number) })

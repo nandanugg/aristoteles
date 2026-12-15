@@ -13,8 +13,8 @@ AI staff.
 ## The roles
 
 - **Owner** — the person whose project this is. The owner accepts or sends back proposals,
-  arranges staffing, approves activation and the artifact set, and decides owner-only acts on the
-  page.
+  arranges staffing, accepts and activates onboarding once per folder, and decides owner-only
+  acts on the page.
 - **Host** — the AI session bound to the project. The host assesses the project, drafts and
   opens it, launches staff sessions, sends tasks, relays the owner's acts, and opens fresh
   review children when the queue owes one.
@@ -54,18 +54,20 @@ relations and its standards carry what differs.
    roles, the initial staff, and the subscription. It opens the project, then drafts the
    Direction, Staffing, Responsibility, Role, Settings, and (when needed) Contract proposals.
    The owner can answer questions and ask for draft changes on the page or in the conversation.
-3. **Owner review and acceptance.** During onboarding the owner reviews each submitted
-   proposal directly: the direction first, then the roles, then the staffing, in that order.
-   The owner checks the built-in criteria and accepts or sends back each draft, on the page or
-   in the conversation; a change she asks for is her send back, and the host relays it and
-   revises the same proposal. A changed version returns to the owner. After activation, a
-   submitted proposal gets a fresh review that records one outcome per built-in criterion and
-   any finding, and the owner accepts or sends back that reviewed version. A Settings change is
-   the owner's own act: from the gear or a relayed `Settings` act, it applies at once.
+3. **Owner review and acceptance.** Onboarding runs once per folder. During onboarding the
+   drafts wait for the owner on the page or in the conversation; a change she asks for is her
+   send back, and the host relays it and revises the same proposal. There is no per-step
+   acceptance: **Accept and activate** accepts every waiting onboarding draft and activates in
+   one transaction, approving the instruction files and every artifact the accepted directions
+   declare implicitly. A later project in the same folder opens straight to Active on the
+   folder's latest shared guidance. After activation, a submitted proposal gets a fresh review
+   that records one outcome per built-in criterion and any finding, and the owner accepts or
+   sends back that reviewed version. A Settings change is the owner's own act: from the gear or
+   a relayed `Settings` act, it applies at once.
 4. **Activate.** The pasted AI runs `work session start` in its own runner (a tmux pane or a T3 Code thread); that address becomes the host session.
-   The owner approves the instruction-file inventory and the artifact set on the page, and the engine
-   binds that same session. The owner never runs a setup or session command. When the bound host
-   is Live, the owner starts work.
+   The page activates the project with the owner's one acceptance and the engine binds that same
+   session. The owner never runs a setup or session command. When the bound host is Live, the
+   owner starts work.
 5. **Send work.** The host or sender sends a task with an owner summary and a staff brief: one
    `stage` of one accepted direction version (the stage's role works it), the `reviewer` role
    the sender chooses (any role, including self), the `labels` that place it, the `artifact` it

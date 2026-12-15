@@ -10,10 +10,10 @@ import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/boots
 import { liveProjectBootstrap, projectActivationFiles, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../../adapters/live/activation.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { agree, approvedText, hostKey, newerText, readyActivation, readyProject, startWork } from '../../src/store/project-activation.probe.ts'
-import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
-import { ApprovedFiles, Direction, LaunchText, Name, ProposalKey, Rationale, ReadPosition, hostSession } from '../schema/project.ts'
+import { ApprovedFiles, Direction, LaunchText, ProposalKey, ProposalValue, Rationale, ReadPosition, hostSession } from '../schema/project.ts'
 import { HostCredential, LaunchNonce } from '../services/project.ts'
 import { applyEvent } from '../state/project.ts'
 import { Authority } from './project.ts'
@@ -35,7 +35,7 @@ test('activation requires accepted proposals and pins a checked inventory of fil
   }))),
 ))
 
-test('activation approves only the artifacts an accepted direction declares', () => withJournal((path) =>
+test('activation approves the artifacts an accepted direction declares with the files', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
@@ -45,10 +45,51 @@ test('activation approves only the artifacts an accepted direction declares', ()
       ],
     })
     const f = yield* readyProject(path, staff, undefined, declared)
-    expect(yield* Effect.result(agree(f.journal, f.project, f.files, [Name.make('Missing')])))
-      .toMatchObject(refused('InvalidInput'))
-    const approved = yield* agree(f.journal, f.project, f.files, [Name.make('Report'), Name.make('Source')])
+    const approved = yield* agree(f.journal, f.project, f.files)
     expect(approved.state.phase).toMatchObject({ _tag: 'Activating', artifacts: ['Report', 'Source'] })
+  }))),
+))
+
+test('accept and activate accepts every waiting onboarding draft and activates in one transaction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state } = yield* create(journal)
+    const role = Schema.decodeUnknownSync(ProposalValue)({
+      _tag: 'Role', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
+      summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
+      introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+    })
+    const declared = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
+    })
+    const drafts = [
+      { key: ProposalKey.make('proposal:direction'), value: declared },
+      { key: ProposalKey.make('proposal:checker'), value: role },
+    ]
+    let current = state
+    for (const { key, value } of drafts) {
+      const line = { line: 'Proposal' as const, key }
+      const opened = yield* cliProposal(journal, current, { ...line, move: 'open', input: {
+        subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
+      } })
+      const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      expect(submitted.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+      current = submitted.state
+    }
+    const committed = yield* ownerInput(journal, {
+      read: current.read, line: 'Project', move: 'next', input: { files: [] },
+    })
+    const batch = [committed.event, ...committed.following]
+    for (const { key } of drafts) {
+      expect(batch.some((event) => event.line === 'Proposal' && event.key === key && event.move === 'accept')).toBe(true)
+      expect(committed.state.proposals.get(key)?.phase._tag).toBe('Accepted')
+    }
+    const next = batch.find((event) => event.line === 'Project' && event.move === 'next')
+    expect(next).toMatchObject({ from: 'Onboarding' })
+    expect(next?.input).not.toHaveProperty('artifacts')
+    expect(next?.input).not.toHaveProperty('picks')
+    expect(committed.state.phase).toMatchObject({ _tag: 'Activating', artifacts: ['Report'] })
   }))),
 ))
 

@@ -256,9 +256,7 @@ function ProposalCard({ proposal, project, guidance, read, submit, openDirection
             ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
-            : value._tag === 'Pick' ? html`<ul aria-label="Picked guidance">
-              ${value.picked.map((version) => html`<li>${version.kind} · ${version.name} · version ${version.number}</li>`)}</ul>`
-              : html`<div>${summaryView({ summary: value.summary })}</div><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
+            : html`<div>${summaryView({ summary: value.summary })}</div><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}

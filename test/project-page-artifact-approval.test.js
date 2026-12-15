@@ -95,7 +95,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       const refused = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
         method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
         body: JSON.stringify({ read: project.read, line: 'Project', move: 'next',
-          input: { files, artifacts: [Name.make('Source')] } }),
+          input: { files } }),
       }))
       expect(refused.status).toBe(409)
       expect((yield* Effect.promise(() => refused.json())).code).toBe('WrongMove')

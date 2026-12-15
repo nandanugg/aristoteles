@@ -110,7 +110,7 @@ test('activation next belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyProject(path)
     const moveInput = { read: f.project.read, line: 'Project' as const, move: 'next' as const,
-      input: { files: f.files, artifacts: [] } }
+      input: { files: f.files } }
     for (const actor of [staffAuthorityOf(session), { _tag: 'Host' as const, session }])
       expect(code(yield* Effect.result(submit(f.journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
     const approved = yield* ownerInput(f.journal, moveInput)

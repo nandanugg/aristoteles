@@ -70,6 +70,10 @@ export const proposalActions = (project: Project, proposal: Proposal): readonly 
 // back.
 export const proposalMoves = (project: Project, proposal: Proposal): readonly ProposalAction[] => {
   const actions = proposalActions(project, proposal)
+  // Onboarding has one acceptance: Accept and activate accepts every waiting draft and
+  // activates in one transaction, so no per-proposal accept control is offered.
+  if (project.phase._tag === 'Onboarding' && proposal.subject._tag === 'Onboarding')
+    return actions.filter(({ move }) => move !== 'accept')
   const asked = proposal.phase._tag === 'WaitingForOwner' && [...project.acts.values()].some((act) =>
     act.phase._tag === 'Asked' && act.move._tag === 'Accept' && act.move.proposal === proposal.key)
   return asked ? actions.filter(({ move }) => move !== 'accept' && move !== 'remove') : actions

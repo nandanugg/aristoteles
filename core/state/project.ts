@@ -1,18 +1,18 @@
 import { companionKind, questionRetirement, requiredFollowing, relayedMoves, type MoveInput } from './required-following.ts'
-import { meterEvent, noGuidance, noHistory, type Completed, type History } from './history.ts'
+import { historyWithSnapshot, initialVersions, latestVersions, meterEvent, noGuidance, noHistory, withAppliedVersion, withLatestVersions, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
-import { applyProposalMove } from './proposal.ts'
-import { guidanceValue } from '../schema/project.ts'
+import { acceptedGuidanceValue, applyProposalMove } from './proposal.ts'
+import { approvedArtifacts, guidanceValue, latestGuidance, latestGuidanceItems, proposalItem } from '../schema/project.ts'
 import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
-import { hostRole,
+import { hostRole, RoleKey,
   EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, labelArtifactProblem, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
-  type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
+  type LiveSession, type Of, type PartitionDraft, type Project, type Role, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
@@ -35,6 +35,58 @@ export const continuingBatch = (
   }
   return Result.succeed(fresh)
 }
+
+// The project's roles and staffing are read through the shared guidance snapshot: they are
+// never independent copies. Passing the snapshot through the fold keeps every projection in
+// step with the store.
+export const projectWithGuidance = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Project => {
+  const roles = new Map<string, Role>()
+  for (const item of latestGuidanceItems(guidance, 'Role')) {
+    if (item.value._tag !== 'Role') continue
+    const value = item.value
+    const key = RoleKey.make(String(item.name))
+    roles.set(String(key), {
+      key, name: value.name, icon: value.icon,
+      responsibility: {
+        number: item.number, acceptedIn: project.changedIn,
+        value: { summary: value.summary, introduction: value.introduction, duties: value.duties },
+      },
+    })
+  }
+  const update = (role: Role): Role => {
+    const fromGuidance = roles.get(String(role.key))
+    if (fromGuidance) return fromGuidance
+    return { ...role, responsibility: { ...role.responsibility, acceptedIn: project.changedIn } }
+  }
+  const host = update(project.roles.host)
+  const pipeline = update(project.roles.pipeline)
+  const work = new Map<Of<typeof RoleKey>, Role>(
+    [...project.roles.work.values()].map((role) => [role.key, update(role)]))
+  for (const role of roles.values())
+    if (role.key !== host.key && role.key !== pipeline.key && !work.has(role.key))
+      work.set(role.key, role)
+  let staffing = project.staffing
+  const plan = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
+  if (plan?.value._tag === 'Staffing') staffing = plan.value
+  const artifacts = approvedArtifacts(guidance)
+  const phase = project.phase._tag === 'Onboarding' || project.phase._tag === 'RollingBack'
+    ? project.phase
+    : { ...project.phase, artifacts }
+  return {
+    ...project,
+    roles: { host, pipeline, work },
+    staffing,
+    phase,
+  }
+}
+
+// The opening configuration records whether this folder already holds a workflow, so a
+// later project opens straight Active on the store's latest versions.
+export const openingConfiguration = <const Input extends object>(
+  input: Input, phase: 'Onboarding' | 'Active',
+) => ({ ...input, phase })
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current phase.')))
 const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('The event has the wrong actor for the addressed work.')))
@@ -62,13 +114,15 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
     if (nonWork.length > 0 && (subagents._tag !== 'Present' ||
         nonWork.some((key) => !subagents.roles.includes(key))))
       return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
+    const phase = input.phase === 'Active'
+      ? { _tag: 'Active' as const, approvedIn: number, files: [], artifacts: [] }
+      : { _tag: 'Onboarding' as const }
     return Result.succeed({
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
-      picks: [],
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
-      phase: { _tag: 'Onboarding' }, changedIn: number,
+      phase, changedIn: number,
       read: ReadPosition.make(number),
     })
   }
@@ -147,7 +201,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(
       'That direction version is not in the shared guidance store.')))
     const direction = { number: pinned.number, value }
-    if (!acceptedDirection(project, direction)) return Result.fail(refuse('Stale', Rationale.make(
+    if (!acceptedDirection(project, direction, history.guidance)) return Result.fail(refuse('Stale', Rationale.make(
       'That direction version is not the project’s current pick.')))
     return Result.succeed({ ...draft, direction })
   }
@@ -363,7 +417,8 @@ const applyStoredEvent = (
     if (Result.isFailure(prechecked)) return prechecked
     if (lineChange(state, project, event) !== 'Allowed')
       return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
-    return Result.succeed({ ...project, read: ReadPosition.make(event.number) })
+    const viewed = event.line === 'Project' ? projectWithGuidance(project, history.guidance) : project
+    return Result.succeed({ ...viewed, read: ReadPosition.make(event.number) })
   })
 }
 
@@ -407,6 +462,8 @@ export const withCompletion = (history: History, project: Project, event: Stored
     completed: completed ? new Map([...history.completed, ...completed]) : history.completed,
     meter: meter ?? history.meter,
     guidance: history.guidance,
+    versions: history.versions,
+    snapshot: history.snapshot,
   }
 }
 
@@ -455,6 +512,38 @@ const dispatchCohort = (
 // The head of each running review group is the first member its dispatch assigned, kept
 // as the journal's own fact so a stop can tell the head from a later member without a
 // stored per-member entry.
+
+export const historyBeforeEvent = (history: History, event: StoredEvent): History => {
+  if (event.line !== 'Project') return history
+  if (event.from === null && event.move === 'open') {
+    if (event.input.phase === 'Active') return withLatestVersions(history)
+    let next = history
+    for (const [key, number] of latestVersions(history.snapshot)) {
+      const text = String(key)
+      if (text.startsWith('Role/'))
+        next = withAppliedVersion(next, { kind: 'Role', name: Name.make(text.slice('Role/'.length)), number })
+      else if (text.startsWith('Staffing/'))
+        next = withAppliedVersion(next, { kind: 'Staffing', name: Name.make(text.slice('Staffing/'.length)), number })
+    }
+    return next
+  }
+  if (event.move === 'apply' && event.input._tag === 'Version') {
+    const version = event.input.version
+    return 'kind' in version ? withAppliedVersion(history, version) : history
+  }
+  return history
+}
+
+export const historyAfterEvent = (history: History, event: StoredEvent, project: Project): History => {
+  if (event.line !== 'Proposal') return history
+  const proposal = project.proposals.get(event.key)
+  if (proposal?.phase._tag !== 'Accepted' || proposal.phase.acceptedIn !== event.number) return history
+  const item = proposalItem(proposal)
+  const value = acceptedGuidanceValue(project, proposal)
+  if (!item || !value) return history
+  return withAppliedVersion(history, { ...item, number: proposal.phase.number }, value)
+}
+
 const foldJournal = (
   events: readonly StoredEvent[], before: Projection, prior: History, priorHeads: ReadonlyMap<string, Of<typeof TaskKey>>,
 ): Result.Result<Folded, Refusal> => {
@@ -503,9 +592,11 @@ const foldJournal = (
       if (following?.line !== 'Task' || following.key !== partReturn.key ||
           following.from !== 'Done' || following.move !== 'back' ||
           !Schema.toEquivalence(Schema.Unknown)(following.input, partReturn.reason)) return wrongMove()
-      const returned = applyStoredEvent(state, following, history)
+      const beforeHistory = historyBeforeEvent(history, following)
+      const returned = applyStoredEvent(state, following, beforeHistory)
       if (Result.isFailure(returned)) return Result.fail(returned.failure)
       state = returned.success
+      history = historyAfterEvent(beforeHistory, following, state)
       record(following)
     }
     return Result.succeed(undefined)
@@ -524,9 +615,11 @@ const foldJournal = (
     if (report.length > 1 && report[0]!.key !== eventKey) return wrongMove()
     const phaseBefore = state && event.line === 'Task' && event.move === 'stopped'
       ? state.tasks.get(event.key)?.phase : undefined
-    const moved = applyEvent(state, event, history, cohort?.token)
+    const beforeHistory = historyBeforeEvent(history, event)
+    const moved = applyEvent(state, event, beforeHistory, cohort?.token)
     if (Result.isFailure(moved)) return Result.fail(moved.failure)
     state = moved.success
+    history = state ? historyAfterEvent(beforeHistory, event, state) : beforeHistory
     record(event)
     if (report.length > 1) {
       reportQueue = report.slice(1).map(({ key }) => key)
@@ -543,9 +636,11 @@ const foldJournal = (
             JSON.stringify(following.input) !== JSON.stringify(event.input) ||
             JSON.stringify(following.actor) !== JSON.stringify(event.actor) ||
             following.read !== event.read) return wrongMove()
-        const applied = applyStoredEvent(state, following, history, cohort.token)
+        const beforeHistory = historyBeforeEvent(history, following)
+        const applied = applyStoredEvent(state, following, beforeHistory, cohort.token)
         if (Result.isFailure(applied)) return Result.fail(applied.failure)
         state = applied.success
+        history = historyAfterEvent(beforeHistory, following, state)
         record(following)
       }
     }
@@ -568,9 +663,11 @@ const foldJournal = (
       if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {
         ...move, number: following.number, at: following.at, actor: { _tag: 'Human' }, read: state.read,
       })) return wrongMove()
-      const applied = applyEvent(state, following, history)
+      const beforeHistory = historyBeforeEvent(history, following)
+      const applied = applyEvent(state, following, beforeHistory)
       if (Result.isFailure(applied)) return Result.fail(applied.failure)
       state = applied.success
+      history = historyAfterEvent(beforeHistory, following, state)
       record(following)
       // A companion can itself return parts, as a contract application does.
       const companionReturns = returnsAfter(following)
@@ -590,7 +687,7 @@ const foldJournal = (
     index += 1
   }
   if (reportQueue.length) return wrongMove()
-  return Result.succeed(sealed(state, history, heads))
+  return Result.succeed(sealed(state ? projectWithGuidance(state, history.guidance) : null, history, heads))
 }
 
 // One pass over the journal keeps its Done results as history.
@@ -598,7 +695,8 @@ export const foldWithHistory = (
   events: readonly StoredEvent[], before: Projection = null,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
 ): Result.Result<Folded, Refusal> => {
-  return foldJournal(events, before, { ...noHistory, guidance }, new Map())
+  const base: History = { ...noHistory, versions: initialVersions(before), snapshot: guidance }
+  return foldJournal(events, before, historyWithSnapshot(base, guidance), new Map())
 }
 
 // Extend a fold with later journal events. Only a fold's own result carries the Done
@@ -622,7 +720,7 @@ export const continueFoldedWithGuidance = (
   const heads = headsFrom.get(before)
   if (history === undefined || heads === undefined)
     return Result.fail(refuse('InvalidInput', Rationale.make('Continue the fold from the journal result it built.')))
-  const seeded: History = { ...history, guidance }
+  const seeded: History = historyWithSnapshot(history, guidance)
   return foldJournal(events, before.state, seeded, heads)
 }
 

@@ -32,8 +32,8 @@ ran it: a tmux session from the launched CLI's store, a T3 Code thread from
 
 A live ticket is the common runtime shape (Shape C): one deliverable worked across a multi-repo
 artifact set. The Direction declares each artifact with `access: Read | Write` and `count: One |
-Many`, and the task's `artifact` names the one it works on. The owner approves that set at
-activation, and no task reaches outside it.
+Many`, and the task's `artifact` names the one it works on. Activation approves every declared
+artifact, and no task reaches outside that set.
 
 The attempt tracks each long-running effect as an `Operation`. `work track` records one status
 change per event: `NotStarted`, then `Running`, then `Succeeded` or `Failed` with evidence. A

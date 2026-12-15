@@ -148,7 +148,7 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     const page = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
     const held = page.history()
     const exposed = held.completed.get(prepared.firstReference.doneIn)!
-    expect(Object.keys(held).sort()).toEqual(['completed', 'guidance', 'meter'])
+    expect(Object.keys(held).sort()).toEqual(['completed', 'guidance', 'meter', 'snapshot', 'versions'])
     expect(Object.isFrozen(exposed)).toBe(true)
     expect(Reflect.set(exposed, 'task', otherPiece)).toBe(false)
     expect(Reflect.set(exposed.result.result, 'reportedIn', 0)).toBe(false)
@@ -180,7 +180,7 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     const forged = { state: repaired.before, history: {
       completed: new Map(held.completed),
       meter: { reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map() },
-      guidance: new Map(),
+      guidance: new Map(), versions: new Map(), snapshot: new Map(),
     } } as Folded
     expect(continueFolded(suffix, forged)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))

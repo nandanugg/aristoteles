@@ -1,10 +1,9 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Label, Named, Part, partOf, Rationale, actorFor, childLabels, itemLabels, labelArtifactProblem, versionKey,
+  DirectionVersion, Label, Named, Part, partOf, Rationale, actorFor, childLabels, itemLabels, labelArtifactProblem,
   liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffOf, staffingVersion,
-  senderOf, taskBasisRun, taskDepth, taskMembership, type Of, type PartDraft, type PartitionDraft, type Project,
-  type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
-  projectPicks } from '../schema/project.ts'
+  senderOf, taskBasisRun, taskDepth, taskMembership, latestGuidance, type Of, type PartDraft, type PartitionDraft, type Project,
+  type ProposalValue, type Name, type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent } from '../schema/project.ts'
 export { childDraft } from '../schema/project.ts'
 
 const equalLabels = Schema.toEquivalence(Schema.Array(Label))
@@ -12,9 +11,13 @@ const equalArtifact = Schema.toEquivalence(Schema.Union([Schema.TaggedStruct('No
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('Read the current task partition and its parts again.')))
 
-export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>) => {
-  const pick = projectPicks(project).get(versionKey({ kind: 'Direction', name: direction.value.name }))
-  return pick?.number === direction.number ? direction : undefined
+export const acceptedDirection = (
+  _project: Project, direction: Of<typeof DirectionVersion>,
+  guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  if (!guidance) return direction
+  return latestGuidance(guidance, 'Direction', direction.value.name)?.number === direction.number
+    ? direction : undefined
 }
 
 export const checkSender = (

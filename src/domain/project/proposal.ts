@@ -5,12 +5,11 @@ import { Direction } from './direction.ts'
 import { Risk } from './lines.ts'
 import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
-import { Version, guidanceKey, versionKey } from './version.ts'
+import { Version, latestGuidance, latestGuidanceItems } from './version.ts'
 import {
   Address, EventNumber, FileContents, HostWait, Name, ProposalKey, RetryLimit, RoleKey, QuestionKey, Rationale, recordsByKey,
   RetryCount, StoredActor, TaskKey, VersionNumber, type Of,
 } from './values.ts'
-import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 
 export const staffing = Schema.TaggedStruct('Staffing', StaffingPlan.fields)
@@ -29,11 +28,7 @@ export const ProjectProposal = Schema.Union([
   settings,
 ])
 export type ProjectProposal = Of<typeof ProjectProposal>
-// A pick is the owner's onboarding choice of shared guidance items; it names versions only,
-// and copies no value. It is a proposal value, never a Fix value.
-export const Pick = Schema.TaggedStruct('Pick', { picked: Schema.NonEmptyArray(Version) })
-export type Pick = Of<typeof Pick>
-export const ProposalValue = Schema.Union([...ProjectProposal.members, ContractValue, Pick])
+export const ProposalValue = Schema.Union([...ProjectProposal.members, ContractValue])
 export type ProposalValue = Of<typeof ProposalValue>
 
 // An accepted proposal's version is its acceptance number and instant plus the value it was
@@ -48,7 +43,7 @@ export const acceptedVersion = (proposal: Proposal): Readonly<{
     ? { number: proposal.phase.number, acceptedIn: proposal.phase.acceptedIn, value: proposal.subject.value }
     : undefined
 
-// The guidance item a proposal changes, or no item for a contract or a pick.
+// The guidance item a proposal changes, or no item for a contract.
 export const proposalItem = (proposal: Proposal): { readonly kind: Version['kind']; readonly name: Version['name'] } | undefined => {
   const value = proposal.subject.value
   switch (value._tag) {
@@ -62,8 +57,8 @@ export const proposalItem = (proposal: Proposal): { readonly kind: Version['kind
   }
 }
 
-// The reference a proposal's acceptance writes into its project's picks. A Pick carries its
-// own list; a contract never enters the shared guidance store.
+// The reference a proposal's acceptance writes into the shared guidance store. A contract
+// never enters it.
 export const proposalVersion = (proposal: Proposal): Version | undefined => {
   const item = proposalItem(proposal)
   return item && proposal.phase._tag === 'Accepted'
@@ -79,10 +74,9 @@ export const settingsVersion = (
 ): Readonly<{
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Settings
 }> | undefined => {
-  const picked = projectPicks(project).get(versionKey({ kind: 'Settings', name: Name.make('settings') }))
-  const shared = picked && guidance.get(guidanceKey(picked))
-  return picked && shared?._tag === 'Settings'
-    ? { number: picked.number, acceptedIn: picked.acceptedIn, value: shared } : undefined
+  const latest = latestGuidance(guidance, 'Settings', Name.make('settings'))
+  return latest?.value._tag === 'Settings'
+    ? { number: latest.number, acceptedIn: project.changedIn, value: latest.value } : undefined
 }
 export const settingsOf = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
@@ -111,7 +105,7 @@ export const FixKind = Schema.TaggedStruct('Fix', { task: TaskKey })
 
 // A stored subject carries its value. Each arm allows only its own value kind, so the
 // subject and value cannot be paired wrongly.
-export const OnboardingSubject = Schema.TaggedStruct('Onboarding', { value: Schema.Union([ProjectProposal, Pick]) })
+export const OnboardingSubject = Schema.TaggedStruct('Onboarding', { value: ProjectProposal })
 export const FixSubject = Schema.TaggedStruct('Fix', { task: TaskKey, value: ProjectProposal, risk: Risk })
 export const ContractProposalSubject = Schema.TaggedStruct('Contract', { parent: TaskKey, value: ContractValue })
 export const ProposalSubject = Schema.Union([OnboardingSubject, FixSubject, ContractProposalSubject])
@@ -160,12 +154,16 @@ export const Proposal = Schema.Struct({
 })
 export type Proposal = Of<typeof Proposal>
 
-// The accepted Directions still in force: the version each picked Direction item names.
+// Every accepted Direction in the folder's guidance store, latest version per item. A project
+// follows every item; its own accepted Direction proposal supplies the local instant when one
+// exists.
 export const acceptedDirections = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
-) => [...projectPicks(project).values()].flatMap((pick) => {
-  if (pick.kind !== 'Direction') return []
-  const value = guidance.get(guidanceKey(pick))
-  return value?._tag === 'Direction'
-    ? [{ number: pick.number, acceptedIn: pick.acceptedIn, value }] : []
+) => latestGuidanceItems(guidance, 'Direction').flatMap(({ name, number, value }) => {
+  if (value._tag !== 'Direction') return []
+  const accepted = [...project.proposals.values()].find((proposal) =>
+    proposal.phase._tag === 'Accepted' && proposal.subject._tag === 'Onboarding' &&
+    proposal.subject.value._tag === 'Direction' && proposal.subject.value.name === name &&
+    proposal.phase.number === number)
+  return [{ number, acceptedIn: accepted?.phase._tag === 'Accepted' ? accepted.phase.acceptedIn : project.changedIn, value }]
 })

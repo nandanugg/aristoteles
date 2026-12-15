@@ -1,27 +1,22 @@
-// The activation card: the phase and step the engine is in, the onboarding proposals that gate
-// activation, the checked Project next/start submissions, and the approved files. The server
-// owns the rollback and the resume; the page only shows those states.
+// The activation card: the phase and step the engine is in, the single onboarding acceptance
+// ("Accept and activate"), implicit instruction-file approval, and the Start work control.
 import { html } from 'htm/preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
   ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
-  projectLine, roleOf, staffOf, staffingVersion,
-  type ApprovedFile, type ApprovedArtifacts, type Of, type Project, type ProjectPhase, type Proposal,
-  type ProposalValue,
+  projectLine, rolesOf, staffOf,
+  type Of, type Project, type ProjectPhase, type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { summaryView } from './summary.ts'
 
-// One transport: the shell's submit continuation. The gear passes it too, so an activation
-// from Settings folds the committed events into the same page.
-// The line's own moves, so a card cannot offer a Project submission the table does not carry.
 const NEXT = projectLine.Onboarding.moves.next.submission
 const START = projectLine.Active.moves.start.submission
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
-    case 'Onboarding': return 'Accept the onboarding proposals, then review the activation files and artifacts.'
+    case 'Onboarding': return 'Accept and activate the onboarding drafts.'
     case 'Activating': return 'The host marks the approved files and acknowledges activation.'
     case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
     case 'Active': return 'Setup is active; work has not started.'
@@ -32,30 +27,10 @@ export const activationStep = (phase: ProjectPhase): string => {
 const phaseWords = (phase: ProjectPhase): string =>
   phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
 
-const stepWords = (
-  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
-): string =>
-  project.phase._tag === 'Onboarding' && approvedProposals(project, guidance)
-    ? 'Review the activation files and artifacts, then approve them.'
-    : activationStep(project.phase)
-
-const valueTitle = (project: Project, value: ProposalValue): string =>
-  value._tag === 'Direction' ? value.name
-    : value._tag === 'Staffing' ? 'Staffing arrangement'
-      : value._tag === 'Contract' ? 'Contract'
-        : value._tag === 'Settings' ? 'Project settings'
-          : value._tag === 'Role' ? `${value.name} role`
-            : value._tag === 'Pick' ? 'Guidance picks'
-              : `${roleOf(project.roles, value.role)?.name ?? value.role} responsibility`
-
-const proposalTitle = (project: Project, proposal: Proposal): string =>
-  valueTitle(project, proposal.subject.value)
-
 const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
 // What an accepted value shows under its title: a direction's summary, a responsibility's or
-// role's summary and duties, the staffing counts, or a contract's promises. A role carries the
-// same fields as a responsibility and names itself in the title.
+// role's summary and duties, the staffing counts, or a contract's promises.
 export const valueDetail = (value: ProposalValue) => {
   switch (value._tag) {
     case 'Direction':
@@ -73,20 +48,6 @@ export const valueDetail = (value: ProposalValue) => {
   }
 }
 
-// What still stands between onboarding and activation. approvedProposals is the engine's own
-// gate: a direction, the staffing arrangement and every other open proposal accepted.
-const gateWords = (project: Project): readonly string[] => {
-  const pending = [...project.proposals.values()]
-    .filter(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')
-  const hasDirection = [...project.proposals.values()].some(({ phase, subject }) =>
-    subject.value._tag === 'Direction' && phase._tag !== 'Removed')
-  return [
-    ...(staffingVersion(project) ? [] : ['the staffing arrangement']),
-    ...(hasDirection ? [] : ['a direction']),
-    ...pending.map((proposal) => `${proposalTitle(project, proposal)} (${proposal.phase._tag})`),
-  ]
-}
-
 // The engine's approved set, or null when onboarding is still open or a picked value is
 // missing from the shared store. Null must stay visible: an empty list would show a project
 // with missing guidance as one that approved nothing.
@@ -94,14 +55,10 @@ export const approvedVersions = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, phase: ProjectPhase,
 ): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] | null =>
   phase._tag === 'Onboarding' ? approvedProposals(project, guidance)
-    : approvedProposals(project, guidance, phase.approvedIn)
+    : phase._tag === 'Active' || phase._tag === 'Started' || phase._tag === 'Activating'
+      ? approvedProposals(project, guidance, phase.approvedIn)
+      : null
 
-const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
-  phase._tag === 'Onboarding' ? reviewed : phase.files
-
-// The engine's own two legal start bases (core/state/project-activation.ts): a bound live host
-// session, or a host session that ended after the activation was approved. The page shows Start
-// only where the engine would accept it.
 const hostReadyForStart = (project: Project): boolean => {
   const phase = project.phase
   if (phase._tag !== 'Active') return false
@@ -122,22 +79,38 @@ const hostWords = (project: Project): string => {
   }
 }
 
-function ActivationPanel({ project, guidance, submit, markerFiles }: {
+const readyForAcceptance = (project: Project): boolean => {
+  if (project.phase._tag !== 'Onboarding') return false
+  const onboarding = [...project.proposals.values()].filter((proposal) => proposal.subject._tag === 'Onboarding')
+  if (onboarding.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')) return false
+  if (onboarding.some(({ questions }) => [...questions.values()].some((question) => question.state._tag === 'Open')))
+    return false
+  const live = onboarding.filter(({ phase }) => phase._tag !== 'Removed')
+  return live.some(({ subject }) => subject.value._tag === 'Direction')
+}
+
+const counts = (project: Project): readonly { readonly label: string; readonly value: number }[] => {
+  const directions = [...project.proposals.values()].filter(({ subject, phase }) =>
+    subject._tag === 'Onboarding' && phase._tag !== 'Removed' && subject.value._tag === 'Direction')
+  const relations = directions.reduce((total, proposal) =>
+    total + (proposal.subject.value._tag === 'Direction' ? proposal.subject.value.relations.length : 0), 0)
+  return [
+    { label: 'Directions', value: directions.length },
+    { label: 'Roles', value: rolesOf(project).length },
+    { label: 'Staff', value: project.staffing.staff.size },
+    { label: 'Relations', value: relations },
+  ]
+}
+
+function ActivationPanel({ project, guidance: _guidance, submit, markerFiles }: {
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> {
-  const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
-  const [reviewArtifacts, setReviewArtifacts] = useState<Of<typeof ApprovedArtifacts> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const { phase: activation, read } = project
-  useEffect(() => {
-    setReviewed(null)
-    setReviewArtifacts(null)
-    setFailure(null)
-  }, [activation._tag])
   const send = async (submission: Extract<Submission, { line: 'Project' }>) => {
     setBusy(true)
     setFailure(null)
@@ -146,76 +119,38 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
       setFailure(Result.isFailure(response) ? response.failure.why : null)
     } finally { setBusy(false) }
   }
-  const reviewFiles = async () => {
+  const acceptAndActivate = async () => {
     setBusy(true)
+    setFailure(null)
     try {
-      // The shared ApprovedFiles schema decodes the inventory; the owner sees exactly the paths,
-      // hashes and prior marks that the Project next submission will carry.
-      setReviewed(await markerFiles())
-      // The owner may approve a subset of the artifact names the accepted directions declare.
-      setReviewArtifacts(onboardingArtifacts.map(({ name }) => Name.make(name)))
-      setFailure(null)
+      const files = await markerFiles()
+      const response = await submit({ read, line: 'Project', _tag: 'next', move: NEXT.move, input: { files } })
+      setFailure(Result.isFailure(response) ? response.failure.why : null)
     } catch {
-      // The expected refusal of the activation-files read (a bad decode or a failed fetch):
-      // the owner sees it and can refresh.
       setFailure(Rationale.make('Could not read valid activation files. Refresh and try again.'))
     } finally { setBusy(false) }
   }
-  const files = filesOf(activation, reviewed)
-  const versions = approvedVersions(project, guidance, activation)
-  const approved = versions ?? []
-  const onboardingArtifacts = approved.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
-  const chosen = reviewArtifacts ?? onboardingArtifacts.map(({ name }) => Name.make(name))
-  // A project with picks but no approved set means guidance it follows is missing from the
-  // store; a fresh onboarding has no picks, where an empty set is the normal open gate.
-  const missingGuidance = versions === null && project.picks.length > 0
-  const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
-  const canReview = activation._tag === 'Onboarding' && approvedProposals(project, guidance) !== null
+  const ready = readyForAcceptance(project)
+  const pending = activation._tag === 'Onboarding' && !ready
   return html`<section aria-label="Activation" class="activation">
     <header class="activation-head">
       <h2>${icon(icons.power, 18)} Activation</h2>
       <span class="chip">${activation._tag}</span>
     </header>
     <p class="activation-step"><span>Phase · ${phaseWords(activation)}</span>
-      <span>Step · ${stepWords(project, guidance)}</span></p>
-    ${activation._tag === 'Onboarding' && !canReview ? html`<div class="activation-gate">
-      <p>Accept the onboarding proposals before activation.</p>
-      ${gate.length ? html`<ul>${gate.map((words) => html`<li key=${words}>${words}</li>`)}</ul>` : null}
-    </div>` : null}
-    ${missingGuidance ? html`<p role="alert">The shared guidance this project follows is missing from
-      the store. Restore it, then refresh.</p>` : null}
-    ${approved.length ? html`<div class="activation-proposals" aria-label="Accepted proposals">
-      <h3 class="section-title">Accepted proposals</h3>
-      <ul>${approved.map((version) => html`<li key=${version.number + ':' + version.acceptedIn}>
-        <strong>${valueTitle(project, version.value)}</strong>
-        <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span>
-        <div>${valueDetail(version.value)}</div>
-      </li>`)}</ul>
-    </div>` : null}
-    ${files ? html`<div class="activation-files" aria-label="Approved files">
-      <h3 class="section-title">Approved files</h3>
-      <ul>${files.map((file) => html`<li key=${file.path}>
-        <code>${file.path}</code>
-        <span class="chip">${file.before}</span>
-        <span class="activation-hash">${file.hash}</span>
-      </li>`)}</ul>
-    </div>` : null}
-    ${activation._tag === 'Onboarding' && canReview ? html`<div class="activation-actions">
-      ${reviewed ? html`<div class="activation-artifacts" aria-label="Approved artifacts">
-          <h3 class="section-title">Artifacts</h3>
-          <p class="muted">Approve the artifacts a task may write.</p>
-          <ul>${onboardingArtifacts.map((artifact) => html`<li key=${artifact.name}>
-            <label><input type="checkbox" checked=${chosen.includes(artifact.name)}
-              onChange=${() => setReviewArtifacts(chosen.includes(artifact.name)
-                ? chosen.filter((name) => name !== artifact.name)
-                : [...chosen, artifact.name])} /> ${artifact.name}
-              <span class="chip">${artifact.access}</span><span class="chip">${artifact.count}</span></label></li>`)}</ul>
-        </div>
-        <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
-        <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', _tag: 'next', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
-        : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
-    </div>` : null}
+      <span>Step · ${activationStep(activation)}</span></p>
+    ${activation._tag === 'Onboarding' ? html`
+      <div class="activation-counts" aria-label="Onboarding counts">
+        <ul>${counts(project).map(({ label, value }) => html`<li key=${label}>
+          <strong>${value}</strong> <span class="muted">${label}</span></li>`)}</ul>
+        <p class="muted">Accepting creates the folder's shared workflow and marks the instruction
+          files the host needs; every later project in this folder uses the same workflow.</p>
+      </div>
+      ${pending ? html`<p class="muted">The host is still drafting or a question waits for your answer.</p>` : null}
+      ${ready ? html`<div class="activation-actions">
+        <button class="btn primary" disabled=${busy} onClick=${() => void acceptAndActivate()}>Accept and activate</button>
+      </div>` : null}
+    ` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
       activation. The server resumes this step and marks the files; no page action is needed.</p>` : null}
     ${activation._tag === 'RollingBack' ? html`<div>

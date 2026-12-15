@@ -1,8 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Schema } from 'effect'
 import type { ProposalValue } from './proposal.ts'
-import { guidanceKey } from './version.ts'
-import { projectPicks } from './project-maps.ts'
+import { latestGuidanceItems } from './version.ts'
 import type { Project } from './records.ts'
 import { latestSession, staffOf } from './staff.ts'
 import { EventNumber, FilePath, Name, Rationale, VersionNumber, type Of } from './values.ts'
@@ -12,7 +11,7 @@ export const ApprovedFile = Schema.Struct({
   path: FilePath, hash: FileHash, before: Schema.Literals(['Marked', 'Unmarked']),
 })
 export type ApprovedFile = Of<typeof ApprovedFile>
-export const ApprovedFiles = Schema.NonEmptyArray(ApprovedFile).check(
+export const ApprovedFiles = Schema.Array(ApprovedFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
 // The owner approves the files the host marks and the artifact set a task may write. The
@@ -31,18 +30,16 @@ export const ProjectPhase = Schema.Union([
 ])
 export type ProjectPhase = Of<typeof ProjectPhase>
 
-// The accepted set as it stood at an instant: the Direction and Staffing items this project
-// picked, each resolved from the store snapshot. A pick adopted after the instant is not part
-// of its history.
+// The approved set: the latest Direction and Staffing items in the folder's guidance snapshot.
+// Every project follows every item, so there is no per-project pick list.
 const approvedAt = (
-  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, by: Of<typeof EventNumber>,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, _by?: Of<typeof EventNumber>,
 ): readonly [ApprovedVersion, ...ApprovedVersion[]] | null => {
-  const versions = [...projectPicks(project).values()].flatMap((pick) => {
-    if (pick.kind !== 'Direction' && pick.kind !== 'Staffing') return []
-    if (pick.acceptedIn > by) return []
-    const value = guidance.get(guidanceKey(pick))
-    return value ? [{ number: pick.number, acceptedIn: pick.acceptedIn, value }] : []
-  }).sort((left, right) => Number(left.acceptedIn) - Number(right.acceptedIn))
+  const versions = [
+    ...latestGuidanceItems(guidance, 'Direction'),
+    ...latestGuidanceItems(guidance, 'Staffing'),
+  ].filter(({ value }) => value._tag === 'Direction' || value._tag === 'Staffing')
+    .map(({ number, value }) => ({ number, acceptedIn: project.changedIn, value }))
   if (!versions.some(({ value }) => value._tag === 'Direction') ||
       !versions.some(({ value }) => value._tag === 'Staffing')) return null
   const [first, ...rest] = versions
@@ -56,8 +53,7 @@ type ApprovedVersion = Readonly<{
 }>
 
 // With no instant, this is the activation gate: every open proposal must be accepted and the
-// set is the accepted versions the current read can see. With an instant, it is the historical
-// approved set and later proposals are ignored.
+// folder's snapshot holds a Direction and Staffing. The approved set is the latest versions.
 export const approvedProposals = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   by?: Of<typeof EventNumber>,
