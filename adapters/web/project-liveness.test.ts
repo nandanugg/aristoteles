@@ -18,9 +18,10 @@ import {
 } from '../../src/store/project.probe.ts'
 import { sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { setLivenessWait } from '../live/liveness.ts'
-import {
-  livenessReport, observeLiveness, type LivenessWatcherDependencies,
-} from './project-liveness.ts'
+import { livenessReport, observeLiveness } from './project-liveness.ts'
+
+type WatcherDependencies = NonNullable<Parameters<typeof observeLiveness>[6]>
+type WatcherProbe = NonNullable<WatcherDependencies['probe']>
 
 const stamp = (milliseconds: number): Of<typeof Timestamp> => DateTime.makeUnsafe(milliseconds)
 const iso = (milliseconds: number): string => new Date(milliseconds).toISOString()
@@ -92,7 +93,7 @@ const watch = (
   records: Map<Of<typeof StaffSessionKey>, LivenessRecord>,
   options: Readonly<{
     readonly guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>
-    readonly probe?: LivenessWatcherDependencies['probe']
+    readonly probe?: WatcherProbe
   }> = {},
 ) => {
   let probes = 0
@@ -142,34 +143,34 @@ const journalState = (area: string) => Effect.runPromise(Effect.scoped(Effect.ge
 })))
 
 test('livenessReport encodes Active with its last activity as an ISO timestamp', () =>
-  withLiveProject(({ project, events, guidance, start }) => {
-    expect(livenessReport(project, events, new Map(), stamp(start + 1_000), guidance)).toEqual({
+  withLiveProject(async ({ project, events, guidance, start }) => {
+    expect(await livenessReport(project, events, new Map(), stamp(start + 1_000), guidance).json()).toEqual({
       staff: { [String(staff.key)]: { _tag: 'Active', at: iso(start) } },
     })
   }))
 
 test('livenessReport encodes Waiting with its alive wait pid', () =>
-  withLiveProject(({ project, events, guidance, start }) => {
+  withLiveProject(async ({ project, events, guidance, start }) => {
     const pid = ProcessId.make(4242)
     const records = recordsOf(record(start, { wait: { _tag: 'Waiting', pid, at: stamp(start) } }))
-    expect(livenessReport(project, events, records, stamp(start + 20 * 60_000), guidance, () => true))
+    expect(await livenessReport(project, events, records, stamp(start + 20 * 60_000), guidance, () => true).json())
       .toEqual({ staff: { [String(staff.key)]: { _tag: 'Waiting', pid: 4242 } } })
   }))
 
 test('livenessReport encodes Quiet with the start of the silence', () =>
-  withLiveProject(({ project, events, guidance, start }) => {
-    expect(livenessReport(project, events, new Map(), stamp(start + HEARTBEAT_MS), guidance)).toEqual({
+  withLiveProject(async ({ project, events, guidance, start }) => {
+    expect(await livenessReport(project, events, new Map(), stamp(start + HEARTBEAT_MS), guidance).json()).toEqual({
       staff: { [String(staff.key)]: { _tag: 'Quiet', since: iso(start) } },
     })
   }))
 
 test('livenessReport encodes Gone with the start of the silence after an Ended observation', () =>
-  withLiveProject(({ project, events, guidance, start }) => {
+  withLiveProject(async ({ project, events, guidance, start }) => {
     const seenAt = start + 10 * 60_000
     const records = recordsOf(record(start, {
       observed: { _tag: 'Present', at: stamp(seenAt), result: { _tag: 'Ended' } },
     }))
-    expect(livenessReport(project, events, records, stamp(seenAt), guidance)).toEqual({
+    expect(await livenessReport(project, events, records, stamp(seenAt), guidance).json()).toEqual({
       staff: { [String(staff.key)]: { _tag: 'Gone', since: iso(start) } },
     })
   }))
@@ -239,7 +240,7 @@ test('observer does not probe a staff whose latest session has ended', () =>
 test('observer contains a failing probe without recording an observation', () =>
   withLiveProject((fixture) => {
     const records = recordsOf(record(fixture.start))
-    const failProbe: LivenessWatcherDependencies['probe'] = () => {
+    const failProbe: WatcherProbe = () => {
       throw new Error('probe failed')
     }
     const result = watch(fixture, fixture.start + 10 * 60_000, records, { probe: failProbe })

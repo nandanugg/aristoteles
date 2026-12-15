@@ -21,25 +21,11 @@ import {
 
 type AddressedSession = Extract<StaffSession, { readonly _tag: 'Live' | 'Paused' }>
 
-export type LivenessWatcherDependencies = Readonly<{
-  readonly read: (
-    dir: string, name: ProjectName, session: Of<typeof StaffSessionKey>,
-  ) => LivenessRecord | null
-  readonly probe: (
-    dir: string, name: ProjectName, session: AddressedSession,
-    env: Readonly<Record<string, string | undefined>>, at: Of<typeof Timestamp>,
-  ) => Readonly<{ readonly at: Of<typeof Timestamp>; readonly result: LivenessObservation }>
-  readonly record: (
-    dir: string, name: ProjectName, staff: Of<typeof StaffKey>, session: Of<typeof StaffSessionKey>,
-    result: LivenessObservation, at: Of<typeof Timestamp>,
-  ) => LivenessRecord | null
-}>
-
 const encodeStaffLiveness = Schema.encodeSync(StaffLiveness)
 
 // The wire shape: one checked liveness value per current staff key, with timestamps encoded
 // as ISO strings through StaffLiveness's schema.
-export const encodeLiveness = (rows: readonly StaffLivenessRow[]) => ({
+const encodeLiveness = (rows: readonly StaffLivenessRow[]) => ({
   staff: Object.fromEntries(rows.map(({ staff, state }) => [String(staff), encodeStaffLiveness(state)])),
 })
 
@@ -49,7 +35,9 @@ export const livenessReport = (
   now: Of<typeof Timestamp>,
   guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   pidAlive: (pid: Of<typeof ProcessId>) => boolean = () => false,
-) => encodeLiveness(projectStaffLiveness(project, events, records, now, guidance, pidAlive))
+): Response => Response.json(
+  encodeLiveness(projectStaffLiveness(project, events, records, now, guidance, pidAlive)), noStore,
+)
 
 const noStore = { headers: { 'cache-control': 'no-store' } } as const
 
@@ -69,10 +57,10 @@ export const projectLiveness = (
     const guidance = journalGuidance(journal).snapshot()
     const records = readLivenessRecords(dir, name)
     const now = yield* DateTime.now
-    return Response.json(livenessReport(project, events, records, now, guidance, processAlive), noStore)
+    return livenessReport(project, events, records, now, guidance, processAlive)
   })
 
-const liveWatcher: LivenessWatcherDependencies = {
+const liveWatcher = {
   read: readLiveness,
   probe: probeLivenessSession,
   record: recordLivenessObservation,
@@ -85,7 +73,19 @@ export const observeLiveness = (
   dir: string, name: ProjectName, project: Project,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   now: Of<typeof Timestamp>, vars: Readonly<Record<string, string | undefined>>,
-  dependencies: Partial<LivenessWatcherDependencies> = {},
+  dependencies: Partial<Readonly<{
+    readonly read: (
+      dir: string, name: ProjectName, session: Of<typeof StaffSessionKey>,
+    ) => LivenessRecord | null
+    readonly probe: (
+      dir: string, name: ProjectName, session: AddressedSession,
+      env: Readonly<Record<string, string | undefined>>, at: Of<typeof Timestamp>,
+    ) => Readonly<{ readonly at: Of<typeof Timestamp>; readonly result: LivenessObservation }>
+    readonly record: (
+      dir: string, name: ProjectName, staff: Of<typeof StaffKey>, session: Of<typeof StaffSessionKey>,
+      result: LivenessObservation, at: Of<typeof Timestamp>,
+    ) => LivenessRecord | null
+  }>> = {},
 ): void => {
   const read = dependencies.read ?? liveWatcher.read
   const probe = dependencies.probe ?? liveWatcher.probe
