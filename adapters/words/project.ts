@@ -1,5 +1,7 @@
 import { Result, Schema } from 'effect'
 import { guideText } from '../../guides/registry.ts'
+import type { OwnerWait } from '../../core/derived/project/owner-waits.ts'
+import { waitKind, type WaitKind } from '../../core/derived/project/wait-kind.ts'
 import { addedBudget, noHistory, runSpentTokens, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
@@ -974,3 +976,91 @@ export const staffSubagentWords = (model: string): string => `subagent · ${mode
 export const staffIdleWords = 'Waiting for work'
 export const staffUsageUnreadableWords = "Usage can't be read for this staff member."
 export const staffDownWords = (down: string): string => `⚠ ${down}`
+// ---- lean top bar and projects page
+export const workTopbarSeparator = '/'
+export const workTopbarOnboardingTitle = 'Onboarding'
+export const workTopbarAllTickets = 'All tickets'
+export const workTopbarTicketGroupLabel = 'Show one ticket'
+export const workTopbarSidebarLabel = (open: boolean): string =>
+  `${open ? 'Hide' : 'Show'} the sidebar: finished tasks and display`
+export const workTopbarFolderLabel = (folder: string): string =>
+  `Browse the projects in ${folder}`
+
+// The projects page: the folder heading, its one muted line, and the conditions outside the
+// ready list. A card's link label names the project it opens, or that it is the current one.
+export const projectProjectsHeading = (folder: string): string => `Projects in ${folder}`
+export const projectProjectsIntro =
+  'Every project here follows the same directions, roles and staff. Open one to see its work.'
+export const projectProjectsLoading = 'Reading the projects in this folder…'
+export const projectProjectsUnavailable = 'The projects in this folder could not be read.'
+export const projectProjectsUnavailableWords = (problem: string): string =>
+  problem.trim() === '' ? projectProjectsUnavailable : `${projectProjectsUnavailable} ${problem}`
+export const projectProjectsEmpty = 'No projects are in this folder.'
+export const projectCardLinkLabel = (name: string, current: boolean): string =>
+  current ? `Current project ${name}` : `Open project ${name}`
+
+// W9 cards show real names, not counts: the first few open tickets or owner waits, then
+// "and N more". A project with no work says Nothing in progress (P26); no waits says Nothing
+// needs you. The limits keep a card compact while the full lists stay in each project.
+export const PROJECT_CARD_TICKET_LIMIT = 2
+export const PROJECT_CARD_WAIT_LIMIT = 2
+export const projectCardNothingInProgress = 'Nothing in progress'
+export const projectCardNothingNeedsYou = 'Nothing needs you'
+export const projectCardMoreWords = (count: number): string => `and ${count} more`
+
+export const projectCardTicketWords = (tickets: readonly Of<typeof Name>[]): string => {
+  if (tickets.length === 0) return projectCardNothingInProgress
+  const visible = tickets.slice(0, PROJECT_CARD_TICKET_LIMIT).map(String)
+  const hidden = tickets.length - visible.length
+  return hidden > 0 ? [...visible, projectCardMoreWords(hidden)].join(', ') : visible.join(', ')
+}
+
+const waitKindWords = (kind: WaitKind): string => {
+  switch (kind) {
+    case 'System': return 'system problem'
+    case 'Guidance': return 'guidance problem'
+    case 'Question': return 'question'
+    case 'Proposal': return 'proposal'
+    case 'Activation': return 'activation'
+  }
+}
+
+const questionKindWords = (question: Question): string => {
+  switch (question.expects._tag) {
+    case 'ShortAnswer': return 'short answer'
+    case 'Markdown': return 'Markdown'
+    case 'OneChoice': return 'one choice'
+    case 'ManyChoices': return 'many choices'
+    case 'Matrix': return 'matrix'
+  }
+}
+
+// A proposal's value has its existing page title. A responsibility edit has no project on the
+// card to resolve its role name, so it falls back to the role key as the waits view does.
+const proposalTitleWords = (value: ProposalValue): string => {
+  switch (value._tag) {
+    case 'Direction': return `Direction · ${value.name}`
+    case 'Role': return `Role · ${value.name}`
+    case 'Responsibility': return `Role · ${String(value.role)}`
+    case 'Staffing': return 'Staffing arrangement'
+    case 'Settings': return 'Project settings'
+    case 'Contract': return 'Contract'
+  }
+}
+
+export const projectCardWaitWords = (wait: OwnerWait): string => {
+  const kind = waitKindWords(waitKind(wait))
+  switch (wait.subject._tag) {
+    case 'Project': return `${kind} · Accept and activate the onboarding drafts`
+    case 'Task': return `${kind} · ${wait.subject.task.name}`
+    case 'Question': return `${kind} · ${wait.subject.question.text} (${questionKindWords(wait.subject.question)})`
+    case 'Proposal': return `${kind} · ${proposalTitleWords(wait.subject.proposal.subject.value)}`
+  }
+}
+
+export const projectCardWaitLines = (waits: readonly OwnerWait[]): readonly string[] => {
+  if (waits.length === 0) return [projectCardNothingNeedsYou]
+  const visible = waits.slice(0, PROJECT_CARD_WAIT_LIMIT).map(projectCardWaitWords)
+  const hidden = waits.length - visible.length
+  return hidden > 0 ? [...visible, projectCardMoreWords(hidden)] : visible
+}
