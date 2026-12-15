@@ -3,28 +3,6 @@
    style.css. Most rules are scoped under the new page's wrappers or new class names so the
    older views keep their own look. */
 
-/* Design token aliases. Only names that are new to this page are defined; the existing
-   style.css tokens (--bg, --line, --dot, --muted, --blue) stay as they are. */
-:root,
-.wp-shell,
-header.lean,
-.wp-topbar,
-.wk,
-.wp-projects,
-.work-sidebar,
-.prefs,
-.modal-back,
-.side {
-  --card: var(--surface, #ffffff);
-  --ink: var(--text, #111827);
-  --soft: var(--surface-2, #f8f9fb);
-  --blue2: var(--blue, #1d4ed8);
-  --warm: var(--amber, #b45309);
-  --warmbg: var(--amber-tint, #fff6e8);
-  --good: var(--accept, #067647);
-  --goodbg: var(--accept-tint, #ecfdf3);
-}
-
 /* New page containers use the body-like type of the design; old views keep body's own type. */
 header.lean,
 .wp-topbar,
@@ -39,7 +17,7 @@ header.lean,
 .wp-tip,
 .work-tip,
 .onboarding-tip {
-  color: var(--ink);
+  color: var(--text);
   font: 16px/1.55 var(--sans);
 }
 
@@ -69,9 +47,9 @@ header.lean *,
 /* ===== Lean top bar ===== */
 header.lean,
 .wp-topbar {
-  background: var(--card);
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
-  color: var(--ink);
+  color: var(--text);
 }
 
 header.lean .hd,
@@ -99,8 +77,8 @@ header.lean .panel-btn,
   padding: 0;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -109,7 +87,7 @@ header.lean .panel-btn,
 header.lean .gear:hover,
 header.lean .panel-btn:hover,
 .wp-topbar .gear:hover,
-.wp-topbar .panel-btn:hover { background: var(--soft); }
+.wp-topbar .panel-btn:hover { background: var(--blue-tint); }
 
 header.lean .gear svg,
 header.lean .panel-btn svg,
@@ -118,7 +96,7 @@ header.lean .panel-btn svg,
   width: 18px;
   height: 18px;
   fill: none;
-  stroke: var(--ink);
+  stroke: var(--text);
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -128,7 +106,7 @@ header.lean .gear:focus-visible,
 header.lean .panel-btn:focus-visible,
 .wp-topbar .gear:focus-visible,
 .wp-topbar .panel-btn:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -158,16 +136,16 @@ header.lean button.crumb:hover,
 header.lean a.crumb:hover,
 .wp-topbar button.crumb:hover,
 .wp-topbar a.crumb:hover {
-  background: var(--soft);
-  color: var(--ink);
+  background: var(--blue-tint);
+  color: var(--text);
 }
 
 header.lean .crumb[aria-current="page"],
-.wp-topbar .crumb[aria-current="page"] { color: var(--ink); }
+.wp-topbar .crumb[aria-current="page"] { color: var(--text); }
 
 header.lean .crumb:focus-visible,
 .wp-topbar .crumb:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -219,22 +197,22 @@ header.lean h1,
   padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   font: 600 13px var(--sans);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.tickets button:hover { border-color: var(--blue2); }
+.tickets button:hover { border-color: var(--blue); }
 
 .tickets button[aria-pressed="true"] {
-  border-color: var(--blue2);
-  background: var(--soft);
+  border-color: var(--blue);
+  background: var(--blue-tint);
 }
 
 .tickets button:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -250,11 +228,11 @@ header.lean .tickets button,
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--tk, var(--blue2));
+  background: var(--tk, var(--blue));
 }
 
 header.lean .star,
-.wp-topbar .star { color: var(--warm); }
+.wp-topbar .star { color: var(--amber); }
 
 /* ===== Projects page ===== */
 .folder {
@@ -290,8 +268,8 @@ header.lean .star,
   padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
@@ -303,15 +281,15 @@ header.lean .star,
 }
 
 .pcard:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
-.pcard.here { border-color: var(--blue2); }
+.pcard.here { border-color: var(--blue); }
 .pcard b { font: 600 17px var(--sans); }
 .pcard span { font-size: 14px; color: var(--muted); }
-.pcard em { font-style: normal; font-weight: 600; color: var(--warm); font-size: 14px; }
-.pcard .ok { color: var(--good); }
+.pcard em { font-style: normal; font-weight: 600; color: var(--amber); font-size: 14px; }
+.pcard .ok { color: var(--accept); }
 
 .prn {
   margin: 0;
@@ -346,7 +324,7 @@ body:has(.wk) { overflow: hidden; }
   inset: auto;
   z-index: auto;
   width: auto;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 16px;
@@ -382,7 +360,7 @@ body:has(.wk) { overflow: hidden; }
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--line);
-  background: var(--card);
+  background: var(--surface);
   background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
   background-size: 22px 22px;
 }
@@ -408,7 +386,7 @@ body:has(.wk) { overflow: hidden; }
 .zoom svg.cv.panning { cursor: grabbing; }
 .zoom svg.cv.panning * { cursor: grabbing !important; }
 .wk svg.cv:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: -3px;
 }
 
@@ -427,24 +405,24 @@ body:has(.wk) { overflow: hidden; }
   padding: 0 8px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   font: 700 16px var(--sans);
   cursor: pointer;
 }
 
-.zb:hover { border-color: var(--blue2); }
-.zb:focus-visible { outline: 3px solid var(--blue2); outline-offset: 2px; }
+.zb:hover { border-color: var(--blue); }
+.zb:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 /* ===== The workflow drawing ===== */
-.wk .node rect.fill { fill: var(--card); }
+.wk .node rect.fill { fill: var(--surface); }
 .wk .node rect.bg { fill: none; stroke: var(--line); stroke-width: 1.5; }
 .wk .node rect.band { fill: var(--blue); }
 .wk .node.fixed rect.bg { stroke: var(--muted); stroke-dasharray: 6 4; }
 .wk .node.fixed rect.band { fill: var(--muted); }
-.wk .node.needs rect.fill { fill: var(--warmbg); }
-.wk .node.needs rect.bg { stroke: var(--warm); stroke-width: 2; }
-.wk .node.needs rect.band { fill: var(--warm); }
+.wk .node.needs rect.fill { fill: var(--amber-tint); }
+.wk .node.needs rect.bg { stroke: var(--amber); stroke-width: 2; }
+.wk .node.needs rect.band { fill: var(--amber); }
 .wk .node.removed { opacity: 0.55; }
 .wk .node.removed rect.bg {
   stroke: var(--muted);
@@ -457,7 +435,7 @@ body:has(.wk) { overflow: hidden; }
 }
 .wk .node.removed .rn { fill: var(--muted); }
 
-.wk .node rect.rpill { fill: var(--soft); }
+.wk .node rect.rpill { fill: var(--blue-tint); }
 .wk .node.fixed rect.rpill {
   fill: none;
   stroke: var(--muted);
@@ -465,25 +443,25 @@ body:has(.wk) { overflow: hidden; }
 }
 
 .wk .node text {
-  fill: var(--ink);
+  fill: var(--text);
   pointer-events: none;
 }
 
 .wk .node .rn {
   font: 600 17px "Space Grotesk", var(--sans);
   letter-spacing: 0.02em;
-  fill: var(--blue2);
+  fill: var(--blue);
 }
 
 .wk .node.fixed .rn { fill: var(--muted); }
 
 .wk .node .sn {
   font: 500 14.5px var(--sans);
-  fill: var(--blue2);
+  fill: var(--blue);
 }
 
 .wk .node.needs .sn {
-  fill: var(--warm);
+  fill: var(--amber);
   font-weight: 700;
 }
 
@@ -492,41 +470,41 @@ body:has(.wk) { overflow: hidden; }
   fill: var(--muted);
 }
 
-.wk .node .av { fill: var(--soft); stroke: var(--line); }
+.wk .node .av { fill: var(--blue-tint); stroke: var(--line); }
 
 .wk .node .avt {
   font: 700 10px var(--sans);
-  fill: var(--blue2);
+  fill: var(--blue);
   text-anchor: middle;
 }
 
 .wk .node .live { font: 700 13px var(--sans); }
 
-.wk .node .lp rect { fill: var(--soft); }
-.wk .node .lp text { fill: var(--blue2); }
-.wk .node .lp.warm rect { fill: var(--warmbg); }
-.wk .node .lp.warm text { fill: var(--warm); }
+.wk .node .lp rect { fill: var(--blue-tint); }
+.wk .node .lp text { fill: var(--blue); }
+.wk .node .lp.warm rect { fill: var(--amber-tint); }
+.wk .node .lp.warm text { fill: var(--amber); }
 .wk .node .lp.plain rect { fill: none; stroke: var(--line); }
 .wk .node .lp.plain text { fill: var(--muted); }
-.wk .node .lp.good rect { fill: var(--goodbg); }
-.wk .node .lp.good text { fill: var(--good); }
+.wk .node .lp.good rect { fill: var(--accept-tint); }
+.wk .node .lp.good text { fill: var(--accept); }
 
-.wk .node.busy rect.bg { stroke: var(--blue2); stroke-width: 2; }
+.wk .node.busy rect.bg { stroke: var(--blue); stroke-width: 2; }
 .wk .node.stuck rect.bg,
-.wk .node.warn rect.bg { stroke: var(--warm); stroke-width: 2; }
-.wk .node .pulse { fill: var(--blue2); }
+.wk .node.warn rect.bg { stroke: var(--amber); stroke-width: 2; }
+.wk .node .pulse { fill: var(--blue); }
 
-svg.cv .flow { fill: var(--blue2); }
-svg.cv .flow.c { fill: var(--warm); }
+svg.cv .flow { fill: var(--blue); }
+svg.cv .flow.c { fill: var(--amber); }
 
 .wk .rel path.vis {
   fill: none;
-  stroke: var(--blue2);
+  stroke: var(--blue);
   stroke-width: 2;
 }
 
 .wk .rel.completion path.vis {
-  stroke: var(--warm);
+  stroke: var(--amber);
   stroke-dasharray: 7 5;
 }
 
@@ -537,22 +515,22 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 .wk .rel rect.pill {
-  fill: var(--card);
-  stroke: var(--blue2);
+  fill: var(--surface);
+  stroke: var(--blue);
   stroke-width: 1.2;
 }
 
-.wk .rel.completion rect.pill { stroke: var(--warm); }
+.wk .rel.completion rect.pill { stroke: var(--amber); }
 
 .wk .rel text {
   font: 600 14px var(--sans);
-  fill: var(--blue2);
+  fill: var(--blue);
 }
 
-.wk .rel.completion text { fill: var(--warm); }
+.wk .rel.completion text { fill: var(--amber); }
 .wk .rel .n { font: 700 11px var(--sans); fill: #ffffff; }
-.wk .rel .nb { fill: var(--blue2); }
-.wk .rel.completion .nb { fill: var(--warm); }
+.wk .rel .nb { fill: var(--blue); }
+.wk .rel.completion .nb { fill: var(--amber); }
 
 .wk svg.cv .node,
 .wk svg.cv .rel { transition: opacity 0.15s; }
@@ -563,50 +541,50 @@ svg.cv .flow.c { fill: var(--warm); }
 .wk svg.cv.pick .rel:not(.on) { opacity: 0.22; }
 
 .wk .rel.on path.vis { stroke-width: 3; }
-.wk .node.on rect.bg { stroke: var(--blue2); stroke-width: 2.5; }
-.wk .node.needs.on rect.bg { stroke: var(--warm); }
+.wk .node.on rect.bg { stroke: var(--blue); stroke-width: 2.5; }
+.wk .node.needs.on rect.bg { stroke: var(--amber); }
 
 .wk [data-tip] { cursor: help; }
 .wk [data-tip]:focus { outline: none; }
 .wk [data-tip]:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
 /* Task cards, live marks, stacks and ticket chips on the canvas. */
 .wk .ontop { cursor: pointer; }
 .wk .ontop rect:first-child {
-  fill: var(--card);
+  fill: var(--surface);
   stroke-width: 2;
   filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.18));
 }
 .wk .ontop .tt {
   font: 600 17px "Space Grotesk", var(--sans);
-  fill: var(--ink);
+  fill: var(--text);
 }
 .wk .ontop .st {
   font: 700 14px var(--sans);
-  fill: var(--blue2);
+  fill: var(--blue);
 }
-.wk .ontop .st.Reviewing { fill: var(--good); }
+.wk .ontop .st.Reviewing { fill: var(--accept); }
 .wk .ontop .st.Split { fill: var(--muted); }
 
 .wk .tcard { cursor: pointer; }
 
 .wk .tcard rect.c {
-  fill: var(--card);
+  fill: var(--surface);
   stroke: var(--line);
   stroke-width: 1.5;
 }
 
 .wk .tcard.ontop rect.c {
   filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.2));
-  stroke: var(--blue2);
+  stroke: var(--blue);
 }
 
 .wk .tcard .tt {
   font: 600 17px "Space Grotesk", var(--sans);
-  fill: var(--ink);
+  fill: var(--text);
 }
 
 .wk .tcard .tm {
@@ -616,28 +594,28 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .wk .tcard .st {
   font: 700 14px var(--sans);
-  fill: var(--blue2);
+  fill: var(--blue);
 }
 
-.wk .tcard .st.Reviewing { fill: var(--good); }
+.wk .tcard .st.Reviewing { fill: var(--accept); }
 .wk .tcard .st.Split { fill: var(--muted); }
 .wk .tcard .st.Sent { fill: var(--muted); }
-.wk .tcard .st.Raised { fill: var(--warm); }
+.wk .tcard .st.Raised { fill: var(--amber); }
 
 .wk .tcard.warn rect.c {
-  fill: var(--warmbg);
-  stroke: var(--warm);
+  fill: var(--amber-tint);
+  stroke: var(--amber);
   stroke-width: 2;
 }
 
 .wk .tcard:hover rect.c,
 .wk .tcard:focus-visible rect.c {
-  stroke: var(--blue2);
+  stroke: var(--blue);
   stroke-width: 2.5;
 }
 
 .wk .tcard:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
 }
 
 .wk .tcard,
@@ -652,14 +630,14 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 .wk .busybar {
-  stroke: var(--blue2);
+  stroke: var(--blue);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-dasharray: 18 42;
   animation: busy 1.4s linear infinite;
 }
 
-.wk .tcard.ph-Reviewing .busybar { stroke: var(--good); }
+.wk .tcard.ph-Reviewing .busybar { stroke: var(--accept); }
 
 .wk .tcard rect.c,
 .wk .tstack rect {
@@ -667,19 +645,19 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 .wk .tstack rect {
-  fill: var(--card);
+  fill: var(--surface);
   stroke: var(--muted);
   stroke-width: 1.2;
 }
 
 .wk .tstack rect.top {
-  fill: var(--soft);
-  stroke: var(--blue2);
+  fill: var(--blue-tint);
+  stroke: var(--blue);
 }
 
 .wk .tstack text {
   font: 700 16px var(--sans);
-  fill: var(--blue2);
+  fill: var(--blue);
 }
 
 .wk .tstack:hover rect:nth-child(1),
@@ -692,17 +670,17 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .wk .tchip { cursor: pointer; }
 .wk .tchip rect:first-child {
-  fill: var(--card);
+  fill: var(--surface);
   stroke-width: 1.5;
 }
 .wk .tchip text {
   font: 600 12px var(--sans);
-  fill: var(--ink);
+  fill: var(--text);
 }
 
 .wk .tchip:focus-visible,
 .wk .tstack:focus-visible,
-.wk .ontop:focus-visible { outline: 3px solid var(--blue2); }
+.wk .ontop:focus-visible { outline: 3px solid var(--blue); }
 
 .wk .rel.flowing path.vis {
   stroke-dasharray: 8 4;
@@ -719,8 +697,8 @@ svg.cv .flow.c { fill: var(--warm); }
   position: fixed;
   z-index: 9;
   max-width: 340px;
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px 16px;
@@ -765,7 +743,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .onboarding-tip .lead {
   margin: 0 0 6px;
   font: 600 16.5px/1.4 "Space Grotesk", var(--sans);
-  color: var(--ink);
+  color: var(--text);
 }
 
 #tip .pts,
@@ -807,7 +785,7 @@ svg.cv .flow.c { fill: var(--warm); }
   padding: 0 14px;
   border: 0;
   background: none;
-  color: var(--ink);
+  color: var(--text);
   font: 600 14px var(--sans);
   line-height: 1.2;
   cursor: pointer;
@@ -828,7 +806,7 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .pipet em {
   font-style: normal;
-  color: var(--warm);
+  color: var(--amber);
   font-weight: 600;
 }
 
@@ -845,7 +823,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .pipe.shut .pipet svg { transform: rotate(180deg); }
 
 .pipet:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: -3px;
 }
 
@@ -877,7 +855,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .pipe .seg {
   position: relative;
   padding: 6px 24px 8px 16px;
-  background: var(--soft);
+  background: var(--blue-tint);
   clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 50%, calc(100% - 18px) 100%, 0 100%, 18px 50%);
   margin-left: -10px;
   min-height: 0;
@@ -893,7 +871,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .pipe .seg:nth-child(2) { background: #e3e9ff; }
 :root[data-theme="dark"] .pipe .seg:nth-child(2) { background: #1a2348; }
 
-.pipe .seg.you { background: var(--warmbg); }
+.pipe .seg.you { background: var(--amber-tint); }
 .pipe .seg:hover { filter: brightness(0.97); }
 .pipe.shut .pl .seg { transform: translateY(12px); }
 
@@ -917,13 +895,13 @@ svg.cv .flow.c { fill: var(--warm); }
   border-radius: 999px;
   display: inline-grid;
   place-items: center;
-  background: var(--soft);
-  color: var(--blue2);
+  background: var(--blue-tint);
+  color: var(--blue);
 }
 
 .pipe .cnt.warm {
-  background: var(--warmbg);
-  color: var(--warm);
+  background: var(--amber-tint);
+  color: var(--amber);
 }
 
 .pipe .seg > .cc { margin-left: 12px; }
@@ -947,7 +925,7 @@ svg.cv .flow.c { fill: var(--warm); }
   inset: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--card);
+  background: var(--surface);
   z-index: 0;
   transition: transform 0.25s ease;
 }
@@ -964,7 +942,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .pipe .cstack:focus-visible::after { transform: translate(7px, 6px); }
 
 .pipe .cstack:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 4px;
 }
 
@@ -974,8 +952,8 @@ svg.cv .flow.c { fill: var(--warm); }
   top: 8px;
   z-index: 2;
   font: 700 11.5px var(--sans);
-  color: var(--blue2);
-  background: var(--soft);
+  color: var(--blue);
+  background: var(--blue-tint);
   padding: 1px 8px;
   border-radius: 999px;
 }
@@ -986,15 +964,15 @@ svg.cv .flow.c { fill: var(--warm); }
   text-align: left;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--card);
+  background: var(--surface);
   padding: 4px 8px;
-  color: var(--ink);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
 
-.pipe .cc:hover { border-color: var(--blue2); }
-.pipe .cc.you { border-color: var(--warm); }
+.pipe .cc:hover { border-color: var(--blue); }
+.pipe .cc.you { border-color: var(--amber); }
 
 .pipe .cc b {
   font: 600 13px/1.3 "Space Grotesk", var(--sans);
@@ -1011,12 +989,12 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .pipe .ck2 {
   font: 600 11.5px var(--sans);
-  color: var(--blue2);
+  color: var(--blue);
 }
 
 .pipe .ck2 b {
   font: inherit;
-  color: var(--warm);
+  color: var(--amber);
 }
 
 .pipe .empty {
@@ -1028,7 +1006,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .pipe .seg.you .cc { animation: nudge 2.6s ease-in-out infinite; }
 
 .pipe .cc:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1042,20 +1020,20 @@ svg.cv .flow.c { fill: var(--warm); }
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px 12px;
-  background: var(--card);
+  background: var(--surface);
   display: grid;
   gap: 8px;
 }
 
 .sr2.warn {
-  border-color: var(--warm);
-  background: var(--warmbg);
+  border-color: var(--amber);
+  background: var(--amber-tint);
 }
 
 .sw2 {
   margin: 0;
   font: 600 13px var(--sans);
-  color: var(--warm);
+  color: var(--amber);
 }
 
 .srh {
@@ -1078,19 +1056,19 @@ svg.cv .flow.c { fill: var(--warm); }
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--soft);
+  background: var(--blue-tint);
   border: 1px solid var(--line);
   display: grid;
   place-items: center;
   font: 700 11px var(--sans);
-  color: var(--blue2);
+  color: var(--blue);
 }
 
 .dotlive {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--good);
+  background: var(--accept);
   display: inline-block;
   margin-right: 6px;
 }
@@ -1102,8 +1080,8 @@ svg.cv .flow.c { fill: var(--warm); }
   font: 700 11.5px var(--sans);
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--blue2);
-  background: var(--soft);
+  color: var(--blue);
+  background: var(--blue-tint);
   padding: 2px 9px;
   border-radius: 999px;
 }
@@ -1178,15 +1156,15 @@ svg.cv .flow.c { fill: var(--warm); }
   color: var(--muted);
 }
 
-.t3 b { color: var(--ink); font-weight: 600; }
-.t3 a { color: var(--blue2); font-weight: 600; }
+.t3 b { color: var(--text); font-weight: 600; }
+.t3 a { color: var(--blue); font-weight: 600; }
 
 .linkbtn {
   justify-self: start;
   background: none;
   border: 0;
   padding: 0;
-  color: var(--blue2);
+  color: var(--blue);
   font: 600 13px var(--sans);
   cursor: pointer;
   text-decoration: underline;
@@ -1196,7 +1174,7 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .linkbtn:hover { color: var(--blue); }
 .linkbtn:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1219,7 +1197,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .meter {
   height: 6px;
   border-radius: 99px;
-  background: var(--soft);
+  background: var(--blue-tint);
   margin-top: 6px;
   overflow: hidden;
 }
@@ -1227,12 +1205,12 @@ svg.cv .flow.c { fill: var(--warm); }
 .meter i {
   display: block;
   height: 100%;
-  background: var(--blue2);
+  background: var(--blue);
   border-radius: 99px;
   transition: width 0.8s ease;
 }
 
-.meter.hot i { background: var(--warm); }
+.meter.hot i { background: var(--amber); }
 
 /* ===== Slide-in sidebar drawer ===== */
 .scrim {
@@ -1252,7 +1230,7 @@ svg.cv .flow.c { fill: var(--warm); }
   left: 0;
   bottom: 0;
   width: min(360px, 100vw);
-  background: var(--card);
+  background: var(--surface);
   border-right: 1px solid var(--line);
   box-shadow: 12px 0 32px rgb(0 0 0 / 0.2);
   padding: 18px 20px;
@@ -1319,16 +1297,16 @@ svg.cv .flow.c { fill: var(--warm); }
   gap: 2px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   padding: 8px 12px;
   cursor: pointer;
 }
 
 .pj.now {
-  border-color: var(--blue2);
-  background: var(--soft);
+  border-color: var(--blue);
+  background: var(--blue-tint);
   padding: 8px 12px;
   border-radius: 8px;
 }
@@ -1341,7 +1319,7 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 .pj em {
   font-style: normal;
-  color: var(--warm);
+  color: var(--amber);
   font-weight: 600;
 }
 
@@ -1360,11 +1338,11 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 .pj:hover,
-.dt:hover { border-color: var(--blue2); }
+.dt:hover { border-color: var(--blue); }
 
 .pj:focus-visible,
 .dt:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1406,11 +1384,11 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .seg3 label:last-child span { border-right: 0; }
 .seg3 input:checked + span {
-  background: var(--soft);
-  color: var(--blue2);
+  background: var(--blue-tint);
+  color: var(--blue);
 }
 .seg3 input:focus-visible + span {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: -3px;
 }
 
@@ -1463,7 +1441,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .sw2r input:checked { background: var(--blue); }
 .sw2r input:checked::after { transform: translateX(18px); }
 .sw2r input:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1491,7 +1469,7 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 .evs input:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1512,15 +1490,15 @@ svg.cv .flow.c { fill: var(--warm); }
   padding: 8px 16px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   font: 600 14px var(--sans);
   cursor: pointer;
 }
 
-.prefs .btn:hover { background: var(--soft); }
+.prefs .btn:hover { background: var(--blue-tint); }
 .prefs .btn:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1535,8 +1513,8 @@ svg.cv .flow.c { fill: var(--warm); }
   padding: 0;
   overflow: auto;
   border-radius: 12px;
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--line);
   font: 16px/1.55 var(--sans);
   animation: modal 0.22s ease-out;
@@ -1558,7 +1536,7 @@ svg.cv .flow.c { fill: var(--warm); }
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--card);
+  background: var(--surface);
 }
 
 .modal .mh h3 {
@@ -1581,20 +1559,20 @@ svg.cv .flow.c { fill: var(--warm); }
   padding: 6px 14px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--text);
   font: 600 14px var(--sans);
   cursor: pointer;
 }
 
 .modal .mh .btn:hover,
-.modal .mb .btn:hover { background: var(--soft); }
+.modal .mb .btn:hover { background: var(--blue-tint); }
 
 .modal .mh .btn:focus-visible,
 .modal .mb .btn:focus-visible,
 .modal .mh button:focus-visible,
 .modal .mb button:focus-visible {
-  outline: 3px solid var(--blue2);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1631,8 +1609,8 @@ svg.cv .flow.c { fill: var(--warm); }
   font: 600 12.5px var(--sans);
   padding: 3px 10px;
   border-radius: 999px;
-  background: var(--soft);
-  color: var(--blue2);
+  background: var(--blue-tint);
+  color: var(--blue);
   white-space: nowrap;
 }
 
@@ -1643,14 +1621,14 @@ svg.cv .flow.c { fill: var(--warm); }
 
 .modal .mb .badge.good,
 .stbig .badge.good {
-  background: var(--goodbg);
-  color: var(--good);
+  background: var(--accept-tint);
+  color: var(--accept);
 }
 
 .modal .mb .badge.warm,
 .stbig .badge.warm {
-  background: var(--warmbg);
-  color: var(--warm);
+  background: var(--amber-tint);
+  color: var(--amber);
 }
 
 .modal .mb .badge.from,
@@ -1665,11 +1643,11 @@ svg.cv .flow.c { fill: var(--warm); }
   margin: 14px 0 0;
   padding: 10px 14px;
   border-radius: 8px;
-  background: var(--warmbg);
+  background: var(--amber-tint);
   font-size: 14px;
 }
 
-.warnline b { color: var(--warm); }
+.warnline b { color: var(--amber); }
 
 .modal .mb .rolebox,
 .rolebox {
@@ -1685,7 +1663,7 @@ svg.cv .flow.c { fill: var(--warm); }
 .modal .mb .lead {
   margin: 0 0 6px;
   font: 600 16.5px/1.4 "Space Grotesk", var(--sans);
-  color: var(--ink);
+  color: var(--text);
 }
 
 .modal .mb .pts {
@@ -1731,15 +1709,15 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 .modal .mb .diff .add {
-  background: var(--goodbg);
-  color: var(--ink);
+  background: var(--accept-tint);
+  color: var(--text);
 }
 
 .modal .mb .diff .del {
-  background: var(--warmbg);
-  color: var(--ink);
+  background: var(--amber-tint);
+  color: var(--text);
   text-decoration: line-through;
-  text-decoration-color: var(--warm);
+  text-decoration-color: var(--amber);
 }
 
 .modal .mb .diff div:last-child { border-bottom: 0; }
@@ -1786,7 +1764,7 @@ svg.cv .flow.c { fill: var(--warm); }
   justify-content: space-between;
   padding: 6px 10px;
   border-radius: 8px;
-  background: var(--soft);
+  background: var(--blue-tint);
   font-size: 14px;
 }
 
@@ -1815,17 +1793,17 @@ svg.cv .flow.c { fill: var(--warm); }
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--card);
-  border: 2px solid var(--blue2);
+  background: var(--surface);
+  border: 2px solid var(--blue);
 }
 
 .modal .mb .tl li.w::before,
-.tl li.w::before { border-color: var(--warm); }
+.tl li.w::before { border-color: var(--amber); }
 
 .modal .mb .tl li.g::before,
 .tl li.g::before {
-  border-color: var(--good);
-  background: var(--good);
+  border-color: var(--accept);
+  background: var(--accept);
 }
 
 .modal .mb .tl time,
@@ -1840,19 +1818,19 @@ svg.cv .flow.c { fill: var(--warm); }
   font: 600 11.5px var(--sans);
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--soft);
-  color: var(--blue2);
+  background: var(--blue-tint);
+  color: var(--blue);
   white-space: nowrap;
 }
 
 .tag2.warm {
-  background: var(--warmbg);
-  color: var(--warm);
+  background: var(--amber-tint);
+  color: var(--amber);
 }
 
 .tag2.good {
-  background: var(--goodbg);
-  color: var(--good);
+  background: var(--accept-tint);
+  color: var(--accept);
 }
 
 .tag2.plain {
@@ -1881,7 +1859,7 @@ svg.cv .flow.c { fill: var(--warm); }
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px 16px;
-  background: var(--card);
+  background: var(--surface);
   box-shadow: 0 2px 0 var(--line);
   box-shadow: 0 2px 0 var(--line), 0 4px 0 color-mix(in srgb, var(--line) 60%, transparent);
   animation: rise 0.35s ease-out both;
@@ -1912,8 +1890,8 @@ svg.cv .flow.c { fill: var(--warm); }
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--soft);
-  color: var(--blue2);
+  background: var(--blue-tint);
+  color: var(--blue);
   font: 700 12.5px var(--sans);
 }
 
@@ -1953,7 +1931,7 @@ svg.cv .flow.c { fill: var(--warm); }
 }
 
 @keyframes slide {
-  from { opacity: 0; transform: translateX(-12px); background: var(--soft); }
+  from { opacity: 0; transform: translateX(-12px); background: var(--blue-tint); }
   to { opacity: 1; transform: none; }
 }
 
