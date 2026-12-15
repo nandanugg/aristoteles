@@ -1,6 +1,7 @@
 // Unit tests of `projectRuns` review reconciliation and submission preflight/recovery.
 import { Database } from 'bun:sqlite'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
@@ -371,3 +372,116 @@ test('an unlink failure on an ended run record does not abort projectRuns.review
       expect(existsSync(join(area, runKey + '.json'))).toBe(false)
     } finally { chmodSync(area, 0o700); mux('kill-server') }
   })))), 60_000)
+
+// A child the probe cannot classify is still a possibly serving child. The fake keeps the
+// stopped record's probe unreadable until the test asks it to read the dead child.
+const unreadableRun = '9'.repeat(32)
+const withFakeTmux = async <A>(run: (mode: (text: string) => void) => Promise<A>): Promise<A> => {
+  const root = mkdtempSync(join(tmpdir(), 'stop-unreadable-'))
+  const bin = join(root, 'bin')
+  const mode = join(root, 'mode')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh
+key=
+for arg in "$@"; do
+  case "$arg" in
+    =boot-*) key=\${arg#=boot-};;
+    boot-*) key=\${arg#boot-};;
+  esac
+done
+case " $* " in
+  *" new-session "*) printf '%s\\n' '%3'; exit 0;;
+esac
+case " $* " in
+  *" list-panes "*)
+    if [ "$key" = '${unreadableRun}' ]; then
+      case "$(cat '${mode}')" in
+        unknown) echo 'error connecting to the server (Permission denied)' >&2; exit 1;;
+        ended) echo 'no server running on the socket' >&2; exit 1;;
+      esac
+    fi
+    printf '0\\n'; exit 0;;
+esac
+exit 0
+`, { mode: 0o700 })
+  const previous = process.env.PATH
+  process.env.PATH = bin + ':' + (previous ?? '')
+  try {
+    return await run((text) => writeFileSync(mode, text))
+  } finally {
+    if (previous === undefined) delete process.env.PATH
+    else process.env.PATH = previous
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+const unreadableFixReview = (directory: string, journal: Journal) => Effect.gen(function* () {
+  const state = yield* pendingFixReview(journal)
+  const assigned = state.proposals.get(fixProposal)?.phase
+  if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+    throw new Error('Expected the assigned fix review')
+  const queuedIn = assigned.assignment.queuedIn
+  const area = runArea(directory)
+  mkdirSync(area, { recursive: true })
+  writeFileSync(join(area, unreadableRun + '.json'), JSON.stringify(reviewRecord(
+    unreadableRun, queuedIn, { _tag: 'Proposal', key: fixProposal },
+  )))
+  return { state, queuedIn, area }
+})
+
+const dropFixInput = (read: Of<typeof ReadPosition>) => ({
+  read, line: 'Task', key: taskKey, move: 'drop',
+  input: { why: fixWhy, found: { _tag: 'Partly' as const, evidence: [artifactQuote] } },
+})
+
+test('a drop submission with an unreadable proposal review child fails without clearing its run record or stop intent', () =>
+  withJournal((path) => withFakeTmux((mode) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { state, area } = yield* unreadableFixReview(directory, journal)
+    mode('unknown')
+    const failed = yield* Effect.result(submitAsOwnerThrough(
+      journal, projectRuns(directory, journal, {}, undefined, withStaffBrief), dropFixInput(state.read),
+    ))
+    expect(failed._tag).toBe('Failure')
+    expect(existsSync(join(area, unreadableRun + '.json'))).toBe(true)
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+    expect(readdirSync(stopArea(directory))).toHaveLength(1)
+  }))))), 60_000)
+
+test('projectRuns.review retains a stop intent without launching a duplicate while the proposal review child is unreadable', () =>
+  withJournal((path) => withFakeTmux((mode) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { state } = yield* unreadableFixReview(directory, journal)
+    mode('unknown')
+    const failed = yield* Effect.result(submitAsOwnerThrough(
+      journal, projectRuns(directory, journal, {}, undefined, withStaffBrief), dropFixInput(state.read),
+    ))
+    if (failed._tag !== 'Failure') throw new Error('Expected unreadable stop to fail')
+    yield* projectRuns(directory, journal, {}, undefined, withStaffBrief).review
+    expect(readdirSync(stopArea(directory))).toHaveLength(1)
+    expect(runRecords(directory)).toHaveLength(1)
+    expect(runRecords(directory)[0]!.key).toBe(unreadableRun)
+  }))))), 60_000)
+
+test('projectRuns.review replaces an unreadable proposal review child once the probe reports ended', () =>
+  withJournal((path) => withFakeTmux((mode) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { state, queuedIn } = yield* unreadableFixReview(directory, journal)
+    mode('unknown')
+    const failed = yield* Effect.result(submitAsOwnerThrough(
+      journal, projectRuns(directory, journal, {}, undefined, withStaffBrief), dropFixInput(state.read),
+    ))
+    if (failed._tag !== 'Failure') throw new Error('Expected unreadable stop to fail')
+    mode('ended')
+    yield* projectRuns(directory, journal, {}, undefined, withStaffBrief).review
+    expect(readdirSync(stopArea(directory))).toEqual([])
+    const recovered = runRecords(directory)
+    expect(recovered).toHaveLength(1)
+    expect(recovered[0]!.key).not.toBe(unreadableRun)
+    expect((yield* readOpenProject(journal)).proposals.get(fixProposal)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn },
+    })
+  }))))), 60_000)
