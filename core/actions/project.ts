@@ -5,7 +5,7 @@ import {
   EventNumber, Name, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, projectLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version, latestGuidance, latestGuidanceItems,
   type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
   proposalVersion, guidanceKey } from '../schema/project.ts'
-import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, releaseLock, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
+import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, projectNames, releaseLock, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
@@ -857,6 +857,20 @@ export const submitChecked = (
       const source = guidanceSource(journal, loaded.events)
       const isOpen = request.line === 'Project' && request.move === 'open' && loaded.state === null &&
         Schema.is(projectLine.null.moves.open.input)(request.input)
+      if (isOpen) {
+        for (const name of projectNames(dir)) {
+          if (name === journal.name) continue
+          const onboarding = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
+            const other = yield* openProjectJournal(journal.directory, name, 'Read')
+            const events = yield* other.eventsAfter(ReadPosition.make(0))
+            const folded = foldWithHistory(events, null, journalGuidance(other).snapshot())
+            return Result.isSuccess(folded) && folded.success.state?.phase._tag === 'Onboarding'
+          })))
+          if (Result.isSuccess(onboarding) && onboarding.success)
+            return yield* Effect.fail(refuse('WrongMove', Rationale.make(
+              `${dir} is onboarding in ${name}; open after it activates.`)))
+        }
+      }
       const openedAt = isOpen ? yield* DateTime.now : undefined
       const writeSource = source ?? (isOpen && openedAt ? Name.make(`${journal.name}@${openedAt.toString()}`) : undefined)
       if (loaded.state && source === undefined) return yield* Effect.fail(

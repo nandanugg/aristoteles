@@ -1,9 +1,12 @@
 // Delete one named project: preview, exact confirmation, and only its own folder removed.
 import { expect, test } from 'bun:test'
+import { Effect } from 'effect'
+import { observeSession, readOpenProject } from '../core/actions/staff-session.ts'
+import { activateTasks } from '../src/store/task.probe.ts'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { host, owner, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { host, open as openProbe, owner, pipeline, session, staff, subscription } from '../src/store/project.probe.ts'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
 watchPageServers()
@@ -17,6 +20,15 @@ const run = (dir, args, env = {}) => {
   const result = Bun.spawnSync([process.execPath, bin, ...args], { cwd: dir, env: childEnv, stdin: 'ignore' })
   return { code: result.exitCode, out: result.stdout.toString().replaceAll('\r', ''), err: result.stderr.toString().replaceAll('\r', '') }
 }
+// Complete onboarding for the first project so a second project may open.
+const activate = async (dir, name) => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* openProbe(join(dir, '.work', name))
+    const project = yield* readOpenProject(journal)
+    const active = yield* activateTasks(journal, project)
+    yield* observeSession(journal, active, session.key, 'Ended')
+  })))
+}
 const open = (dir, name) => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
     owner, roles: { host, pipeline, work: [] }, staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 60' }, subscription,
@@ -25,13 +37,14 @@ const open = (dir, name) => {
   expect({ name, code: opened.code, err: opened.err }).toMatchObject({ name, code: 0, err: '' })
 }
 
-test('delete previews, refuses a wrong confirmation, and removes only its own folder', () => {
+test('delete previews, refuses a wrong confirmation, and removes only its own folder', async () => {
   const dir = folder()
   const alphaDb = join(dir, '.work', 'alpha', 'journal.db')
   try {
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
     open(dir, 'alpha')
+    await activate(dir, 'alpha')
     open(dir, 'beta')
     // Only the bound host of the project can delete it.
     expect(run(dir, ['project', 'delete', 'alpha']).code).toBe(1)
