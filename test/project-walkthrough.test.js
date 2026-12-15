@@ -241,17 +241,21 @@ exec sleep 900
         .find((candidate) => candidate.getAttribute('aria-label') === wanted)
       return [...(card?.querySelectorAll('button') ?? [])].some((one) => one.textContent?.trim() === button)
     }, { wanted: name, button: text })
-    // The fixture records an exact acceptance through the shipped owner submission route.
-    const acceptOnPage = async (key) => {
+    // The fixture records an owner submission through the shipped owner submission route.
+    const submitOnPage = async (request) => {
       const current = await state()
       await browser.read(current.read)
       const response = await fetch(new URL('api/project/submissions', url), {
         method: 'POST', headers: { origin: url.origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ read: current.read, line: 'Proposal', key, move: 'accept', input: {} }),
+        body: JSON.stringify({ read: current.read, ...request }),
       })
       expect(response.status).toBe(200)
       const payload = await response.json()
       await browser.read(payload.events.at(-1).number)
+      return payload
+    }
+    const acceptOnPage = async (key) => {
+      await submitOnPage({ line: 'Proposal', key, move: 'accept', input: {} })
       let accepted
       const deadline = Date.now() + 5000
       do {
@@ -420,21 +424,21 @@ exec sleep 900
       await dialog.getByText('Known break', { exact: true }).waitFor()
       expect(await dialog.getByRole('button', { name: 'Accept', exact: true }).count()).toBe(0)
       await dialog.getByRole('button', { name: 'Remove', exact: true }).waitFor()
-      await dialog.getByRole('button', { name: 'Send back', exact: true }).waitFor()
+      expect(await dialog.getByRole('button', { name: 'Send back', exact: true }).count()).toBe(0)
+      expect(await dialog.getByRole('textbox', { name: 'What should change?', exact: true }).count()).toBe(0)
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
     }, { timeout: 15000 })
 
     await browser.step('W13 direction-send-back', async () => {
       const card = page.locator('[id="proposal:direction"]')
-      await card.click()
-      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
-      await dialog.getByRole('textbox', { name: 'What should change?', exact: true }).fill('Mention the local file.')
-      await dialog.getByRole('button', { name: 'Send back', exact: true }).click()
-      await dialog.waitFor({ state: 'hidden' })
+      // The page offers no Send back for an onboarding draft: the revision comes through the
+      // owner submission route as the host relays it.
+      const beforeSendBack = (await state()).read
+      await submitOnPage({ line: 'Proposal', key: 'proposal:direction', move: 'sendBack',
+        input: { why: 'Mention the local file.' } })
       await card.getByText('Revising', { exact: true }).waitFor()
-      const returnedRead = (await state()).read
-      const returned = await ok(['wait', '--on=' + (returnedRead - 1), '--noguide'], hostToken)
+      const returned = await ok(['wait', '--on=' + beforeSendBack, '--noguide'], hostToken)
       expect(returned).toContain('Proposal proposal:direction returned')
       expect(returned).toContain('Mention the local file.')
       const revised = { ...direction(), summary: { lead: 'Keep the local result short, checked and named.', points: ['Each result names the file and check that prove it.'] } }
@@ -521,13 +525,22 @@ exec sleep 900
       await pipelineCard.click()
       const roleDetails = page.locator('.modal')
       await roleDetails.getByText('Local evidence', { exact: true }).first().waitFor()
-      const form = roleDetails.locator('form')
-      await form.getByLabel('Icon URL').fill(icon('pipeline-updated'))
-      await form.getByLabel('Lead').fill('Turns project guidance into checked work and reviews.')
-      await form.getByLabel('Points').fill('Reads the direction first.\nChecks every result.')
-      await form.getByLabel('Introduction').fill('Read the direction, prepare work, and check every result.')
-      await form.getByLabel('Duties').fill('Prepare proposals\nCheck every result')
-      await form.getByRole('button', { name: 'Revise', exact: true }).click()
+      // Onboarding revisions go through the host; the page role modal has no edit control.
+      expect(await roleDetails.getByRole('button', { name: 'Revise', exact: true }).count()).toBe(0)
+      expect(await roleDetails.getByRole('heading', { name: 'What should change?', exact: true }).count()).toBe(0)
+      expect(await roleDetails.locator('form').count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await roleDetails.waitFor({ state: 'hidden' })
+      const responsibility = { _tag: 'Responsibility', role: pipelineRole.key, icon: icon('pipeline-updated'),
+        summary: { lead: 'Turns project guidance into checked work and reviews.',
+          points: ['Reads the direction first.', 'Checks every result.'] },
+        introduction: 'Read the direction, prepare work, and check every result.',
+        duties: ['Prepare proposals', 'Check every result'] }
+      // A Responsibility proposal opens as the owner, not the host session.
+      await submitOnPage({ line: 'Proposal', key: 'proposal:responsibility', move: 'open',
+        input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: responsibility } })
+      await submitOnPage({ line: 'Proposal', key: 'proposal:responsibility', move: 'submit',
+        input: { value: responsibility, risk: { _tag: 'None' } } })
       let proposal
       const proposalDeadline = Date.now() + 5000
       do {
@@ -537,8 +550,6 @@ exec sleep 900
       } while (Date.now() < proposalDeadline)
       expect(proposal.phase._tag).toBe('WaitingForOwner')
       expect(proposal.subject.value).toMatchObject({ _tag: 'Responsibility', icon: icon('pipeline-updated') })
-      await page.keyboard.press('Escape')
-      await browser.read((await state()).read)
       const { version } = await acceptOnPage(proposal.key)
       expect(version).toBe(2)
       const updatedRoles = (await state()).roles

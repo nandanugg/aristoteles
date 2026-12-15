@@ -5,7 +5,7 @@ import { Result, Schema } from 'effect'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
-  Answer, Name, ProposalKey, ProposalValue, Rationale, StaffingPlan, acceptedDirections, projectStaffing, responsibilityOf, roleOf, rolesOf,
+  Answer, Name, ProposalKey, ProposalValue, StaffingPlan, acceptedDirections, projectStaffing, responsibilityOf, roleOf, rolesOf,
   staffOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
   type StaffingPlan as ProjectStaffing,
 } from '../../../core/schema/project.ts'
@@ -87,7 +87,7 @@ function ProposalModal({ proposalKey, project, guidance, submit, onClose }: {
 }
 
 // The old direction card: its name, summary, the standards and stages it carries, its
-// accepted version and basis. It has no edit or add button; Send back is the edit.
+// accepted version and basis. It has no edit or add button; revisions go through the host.
 function DirectionStep({ project, onDirection, onNext }: {
   readonly project: Project
   readonly onDirection: (key: Of<typeof ProposalKey>) => void
@@ -189,9 +189,8 @@ function RoleStep({ project, guidance, onRole, onNewRole, onNext }: {
   </section>`
 }
 
-// The role modal renders the Role record and its responsibility version, its questions, the
-// directions that name it, and the existing responsibility proposal form. The owner edits a
-// role by sending a Responsibility proposal, never by changing the record.
+// The role modal renders the Role record and its responsibility version, its questions and the
+// directions that name it. Onboarding revisions go through the host, never through this page.
 function RoleModal({ role, project, guidance, submit, openDirection, onClose }: {
   readonly role: Role
   readonly project: Project
@@ -201,11 +200,9 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
   readonly onClose: () => void
 }) {
   const [failure, setFailure] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const responsibility = responsibilityOf(project, role.key, guidance)?.value
   if (!responsibility) return null
   const related = heldBy(project, role)
-  const waitingRelated = related.find(({ phase }) => phase._tag === 'WaitingForOwner')
   const questions = related.flatMap((proposal) =>
     [...proposal.questions.values()].filter((question) => question.state._tag === 'Open')
       .map((question) => ({ question, proposal })))
@@ -262,49 +259,6 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
               return Result.isFailure(result) ? result.failure : null
             } }))}
       </section>` : null}
-      ${waitingRelated
-        ? reviewInput({ label: 'What should change?', action: 'Revise', onSubmit: async (why) => {
-          const result = await submit({ read: project.read, line: 'Proposal', key: waitingRelated.key,
-            _tag: 'sendBack', move: 'sendBack', input: { why: Rationale.make(why) } })
-          setFailure(Result.isFailure(result) ? result.failure.why : null)
-        } })
-        : related.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')
-          ? null
-          : html`<form onSubmit=${async (event: SubmitEvent) => {
-            event.preventDefault()
-            const form = event.currentTarget
-            if (!(form instanceof HTMLFormElement) || busy) return
-            const fields = new FormData(form)
-            const points = String(fields.get('points') ?? '').split('\n').map((point) => point.trim()).filter(Boolean)
-            const value = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })({
-              _tag: 'Responsibility', role: role.key, icon: fields.get('icon'),
-              summary: { lead: fields.get('lead'), points },
-              introduction: fields.get('introduction'),
-              duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
-            })
-            if (Result.isFailure(value) || value.success._tag !== 'Responsibility') {
-              setFailure('Supply an icon URL, a summary lead, at least one point, an introduction and at least one duty.')
-              return
-            }
-            const key = ProposalKey.make(randomKey('proposal'))
-            setBusy(true)
-            try {
-              const opened = await submit({ read: project.read, line: 'Proposal', key, _tag: 'open', move: 'open',
-                input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: value.success } })
-              if (Result.isFailure(opened)) { setFailure(opened.failure.why); return }
-              const sent = await submit({ read: opened.success.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
-                input: { value: value.success, risk: { _tag: 'None' } } })
-              setFailure(Result.isFailure(sent) ? sent.failure.why : null)
-            } finally { setBusy(false) }
-          }}>
-            <h3>What should change?</h3>
-            <label class="field">Icon URL<input name="icon" type="url" value=${role.icon} required /></label>
-            <label class="field">Lead<input name="lead" value=${responsibility.summary.lead} required /></label>
-            <label class="field">Points<textarea name="points" required>${responsibility.summary.points.join('\n')}</textarea></label>
-            <label class="field">Introduction<textarea name="introduction" required>${responsibility.introduction}</textarea></label>
-            <label class="field">Duties<textarea name="duties" required>${responsibility.duties.join('\n')}</textarea></label>
-            <button class="btn primary" disabled=${busy}>Revise</button>
-          </form>`}
       ${failure ? html`<p role="alert">${failure}</p>` : null}
     </div>`,
   })

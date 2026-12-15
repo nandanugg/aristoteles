@@ -53,8 +53,8 @@ test('the onboarding page walks Directions, Roles, Staffing and one activation a
       }
       expect(yield* Effect.promise(() => section('Directions').getByRole('button', { name: 'Accept all', exact: true }).count())).toBe(0)
 
-      // The direction card opens its modal with the standards and stages; Send back is the
-      // only edit there, and there is no per-proposal Accept control.
+      // The direction card opens its modal with the standards and stages; onboarding drafts
+      // have no Accept or Send back control, and revisions go through the host.
       const card = page.locator('[id="proposal:direction"]')
       yield* Effect.promise(() => card.getByText('Ready', { exact: true }).waitFor())
       yield* Effect.promise(() => card.click())
@@ -63,8 +63,9 @@ test('the onboarding page walks Directions, Roles, Staffing and one activation a
       yield* Effect.promise(() => dialog.getByRole('region', { name: 'Relations' }).waitFor())
       yield* Effect.promise(() => dialog.getByText('Write completion', { exact: true }).waitFor())
       yield* Effect.promise(() => dialog.getByRole('region', { name: 'Standards' }).waitFor())
-      yield* Effect.promise(() => dialog.getByRole('textbox', { name: 'What should change?', exact: true }).waitFor())
       expect(yield* Effect.promise(() => dialog.getByRole('button', { name: 'Accept', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => dialog.getByRole('button', { name: 'Send back', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => dialog.getByRole('textbox', { name: 'What should change?', exact: true }).count())).toBe(0)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => dialog.waitFor({ state: 'hidden' }))
 
@@ -78,13 +79,16 @@ test('the onboarding page walks Directions, Roles, Staffing and one activation a
       const proposalModal = page.locator('.modal')
       yield* Effect.promise(() => proposalModal.getByText('Ready', { exact: true }).waitFor())
       expect(yield* Effect.promise(() => proposalModal.getByRole('button', { name: 'Accept', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => proposalModal.getByRole('button', { name: 'Send back', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => proposalModal.getByRole('textbox', { name: 'What should change?', exact: true }).count())).toBe(0)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => proposalModal.waitFor({ state: 'hidden' }))
       yield* Effect.promise(() => section('Roles').locator('button.review-card').first().click())
       const roleModal = page.locator('.modal')
       yield* Effect.promise(() => roleModal.getByText('Review work', { exact: true }).waitFor())
-      yield* Effect.promise(() => roleModal.getByRole('heading', { name: 'What should change?', exact: true }).waitFor())
-      yield* Effect.promise(() => roleModal.getByRole('button', { name: 'Revise', exact: true }).waitFor())
+      expect(yield* Effect.promise(() => roleModal.getByRole('heading', { name: 'What should change?', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => roleModal.getByRole('button', { name: 'Revise', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => roleModal.locator('form').count())).toBe(0)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => roleModal.waitFor({ state: 'hidden' }))
       expect(yield* Effect.promise(() => section('Roles').getByRole('button', { name: 'Accept all', exact: true }).count())).toBe(0)
