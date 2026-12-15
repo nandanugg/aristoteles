@@ -78,6 +78,7 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
       yield* Effect.promise(() => rani.getByText('Starts with', { exact: true }).waitFor())
       yield* Effect.promise(() => rani.getByText('Custom instruction', { exact: true }).waitFor())
       expect(yield* Effect.promise(() => staffStep.getByRole('button').count())).toBe(0)
+      expect(yield* Effect.promise(() => staffStep.locator('form, input, select, textarea, button').count())).toBe(0)
       for (const name of ['New staff', 'Remove Staff 1', 'Add subscription', 'Send the staffing for review'])
         expect(yield* Effect.promise(() => page.getByRole('button', { name, exact: true }).count())).toBe(0)
     } finally {

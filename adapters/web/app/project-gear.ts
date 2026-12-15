@@ -1,17 +1,17 @@
 // The gear: the old page's three tabs (Settings, Directions, Agents) over the project the journal
-// folded. There is no settings file: the facts are read from the domain, settings/staffing/roles/
-// directions change through proposals, and theme and sound are this browser's preferences.
+// folded. There is no settings file: the facts are read from the domain, settings change through
+// the host (its Settings act applies at once after activation), staffing/roles/directions change
+// through proposals, and theme and sound are this browser's preferences.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
-import { Result, Schema } from 'effect'
+import { Result } from 'effect'
 import {
-  Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, projectStaffing, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
+  Name, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, projectStaffing, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
   type Of, type Project, type VersionNumber,
   type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { usageEstimate } from '../../../core/derived/project/usage.ts'
-import { randomKey } from './keys.ts'
 import { activationPanel } from './project-activation.ts'
 import {
   addressWords, capacityWords, estimateWords, roleKindWords, roleModel, staffingRows, subagentsWords, subscriptionsInUse,
@@ -136,25 +136,13 @@ function SettingsTab({ project, history, events, submit, markerFiles, theme, fli
     <section class="gear-section">
       ${activationPanel({ project, guidance: history.guidance, submit, markerFiles })}
     </section>
-    ${gearSettings({ project, guidance: history.guidance, submit })}
+    ${gearSettings({ project, guidance: history.guidance })}
     ${gearRoles({ project })}
     ${subscriptions({ project, events })}
   </div>`
 }
 export const settingsTab = (props: Parameters<typeof SettingsTab>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${SettingsTab} ...${props} key=${key} />`
-
-const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
-const countIn = (fields: FormData, name: string) => {
-  const text = String(fields.get(name) ?? '').trim()
-  return text === '' ? Number.NaN : Number(text)
-}
-
-// A settings change is one checked Settings value: before activation it is a reviewed
-// Settings proposal, and after activation the owner opens its draft and accepts it at once.
-export const settingsProposal = (fields: FormData) => decodeProposal({
-  _tag: 'Settings', retryLimit: countIn(fields, 'retryLimit'), hostWait: countIn(fields, 'hostWait'),
-})
 
 const activeSettings = (project: Project) =>
   project.phase._tag === 'Started'
@@ -163,43 +151,13 @@ const pendingSettings = (project: Project) =>
   [...project.proposals.values()].filter(({ subject, phase }) =>
     subject.value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
 
-// A Drafting Settings proposal is the line the gear edits. It submits new values into that line
-// (the engine's Drafting.submit carries them) instead of opening a second proposal; only the
-// proposer may send it again, so a staff's draft is named and left with its proposer.
+// A Drafting Settings proposal whose proposer cannot send it again (its staff session may be
+// gone) can be removed by the owner with the existing checked Proposal remove move. The host has
+// no relayed remove act; this client helper stays for that owner path and no page control renders
+// it.
 export const settingsDraft = (project: Project) =>
   pendingSettings(project).find(({ phase, subject }) =>
     phase._tag === 'Drafting' && subject._tag === 'Onboarding')
-
-// The gear's one submission. Before activation it edits the draft or opens and submits a new
-// Settings proposal; after activation the single open also accepts the draft in the same journal
-// append. A value equal to the current settings is refused by the engine.
-export const settingsSubmit = async (
-  project: Project, fields: FormData, submit: ScreenProps['submit'],
-): Promise<ProjectRefusal | null> => {
-  const decoded = settingsProposal(fields)
-  if (Result.isFailure(decoded) || decoded.success._tag !== 'Settings')
-    return refuse('InvalidInput', Rationale.make('Use a retry limit and a whole host wait of one minute or more.'))
-  const value = decoded.success
-  if (!activeSettings(project)) {
-    const draft = settingsDraft(project)
-    if (draft) {
-      const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
-        _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
-      return Result.isFailure(sent) ? sent.failure : null
-    }
-    const key = ProposalKey.make(randomKey('proposal'))
-    const opened = await submit({ read: project.read, line: 'Proposal', key,
-      _tag: 'open', move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
-    if (Result.isFailure(opened)) return opened.failure
-    const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-      _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
-    return Result.isFailure(sent) ? sent.failure : null
-  }
-  const key = ProposalKey.make(randomKey('proposal'))
-  const opened = await submit({ read: project.read, line: 'Proposal', key,
-    _tag: 'open', move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
-  return Result.isFailure(opened) ? opened.failure : null
-}
 
 // The owner can remove a Drafting Settings draft whose proposer cannot send it again (the staff
 // session may be gone). The checked Proposal remove is the existing move; a Human owner only.
@@ -214,25 +172,12 @@ export const settingsRemove = async (
   return Result.isFailure(removed) ? removed.failure : null
 }
 
-function Settings({ project, guidance, submit }: {
+function Settings({ project, guidance }: {
   readonly project: Project
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly submit: ScreenProps['submit']
 }) {
   const current = settingsOf(project, guidance)
   const accepted = settingsVersion(project, guidance)
-  const [failure, setFailure] = useState<ProjectRefusal | null>(null)
-  const [busy, setBusy] = useState(false)
-  if (project.phase._tag !== 'Started') return html`<section class="gear-section" aria-label="Project settings">
-    <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
-    <div class="kv"><span class="k">Version</span><span class="v">${accepted
-      ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
-      : 'Built-in defaults'}</span></div>
-    <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
-    <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
-    <p class="muted">These settings are read-only here during onboarding; settings change through
-      the host.</p>
-  </section>`
   return html`<section class="gear-section" aria-label="Project settings">
     <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
     <div class="kv"><span class="k">Version</span><span class="v">${accepted
@@ -240,24 +185,9 @@ function Settings({ project, guidance, submit }: {
       : 'Built-in defaults'}</span></div>
     <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
     <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
-    <p class="muted">A settings change applies at once as your act. An attempt keeps the retry
-      limit it began under.</p>
-    <form onSubmit=${async (event: SubmitEvent) => {
-      event.preventDefault()
-      const form = event.currentTarget
-      if (!(form instanceof HTMLFormElement) || busy) return
-      setBusy(true)
-      try {
-        setFailure(await settingsSubmit(project, new FormData(form), submit))
-      } finally { setBusy(false) }
-    }}>
-      <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
-        value=${current.retryLimit} required /></label>
-      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="1" step="1"
-        value=${current.hostWait} required /></label>
-      <button class="btn primary" disabled=${busy}>Apply settings</button>
-    </form>
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+    <p class="muted">${activeSettings(project)
+      ? 'These settings are read-only here; a settings change applies at once as your act, relayed by the host. An attempt keeps the retry limit it began under.'
+      : 'These settings are read-only here during onboarding; settings change through the host.'}</p>
   </section>`
 }
 export const gearSettings = (props: Parameters<typeof Settings>[0], key?: string | number): ReturnType<typeof html> =>
@@ -359,13 +289,13 @@ function Gear({ project, history, events, submit, markerFiles, theme, flipTheme,
   const [tab, setTab] = useState<Tab>('settings')
   const note = activeSettings(project)
     ? `The project's own facts, read from the journal. There is no settings file:
-      the retry limit and host wait change at once as the owner's act, a staff's launch command
-      and subscription are on the Agents tab, and staffing, roles and directions change through
-      proposals. Theme and sound are this browser's preferences.`
+      the retry limit and host wait change at once as the owner's act relayed by the host, a
+      staff's launch command and subscription are on the Agents tab, and staffing, roles and
+      directions change through proposals. Theme and sound are this browser's preferences.`
     : `The project's own facts, read from the journal. There is no settings file:
-      the retry limit and host wait change through a reviewed settings proposal, a staff's launch
-      command and subscription are on the Agents tab, and staffing, roles and directions change
-      through proposals. Theme and sound are this browser's preferences.`
+      the retry limit and host wait change through the host, a staff's launch command and
+      subscription are on the Agents tab, and staffing, roles and directions change through
+      proposals. Theme and sound are this browser's preferences.`
   const body = html`<p class="modal-note">${note}</p>
     <div class="gear-facts" aria-label="Project facts">
       <div class="kv"><span class="k">Owner</span><span class="v">the owner</span></div>

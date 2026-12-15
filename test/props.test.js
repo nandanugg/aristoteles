@@ -179,8 +179,6 @@ const allowedOptional = {
   dropInput: ['requireWhy'],
   // The onboarding modal passes the old card words; other surfaces keep the default.
   proposalCard: ['stateWords'],
-  // The read-only proposal card omits the editable staffing controls.
-  staffingView: ['onSend'],
 }
 
 test('every factory props field is required except the documented defaults', () => {

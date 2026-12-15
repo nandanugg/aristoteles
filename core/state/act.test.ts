@@ -15,7 +15,7 @@ import {
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import { fold } from './project.ts'
-import { create, host, open, ownerInput, session, staff, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, session, staff, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import {
   activateTasks, artifactQuote, promptDirection, reportReview, resultInput, send,
@@ -157,6 +157,63 @@ test('a relayed Settings act opens and accepts the settings change at once', () 
     const proposalKey = committed.following[0]?.line === 'Proposal' ? committed.following[0].key : undefined
     expect(proposalKey).toBeDefined()
     expect(proposalKey && committed.state.proposals.get(proposalKey)?.phase._tag).toBe('Accepted')
+  }))),
+))
+
+test('after onboarding the host changes a setting by relay and a staff model by staffing proposal', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const active = yield* activateTasks(journal, created.state)
+    const started = (yield* startFixtureSession(journal, active)).state
+    expect(started.phase._tag).toBe('Started')
+
+    // The host relays the owner's Settings act; it opens and accepts the draft at once.
+    const settingsMove = { _tag: 'Settings' as const, retryLimit: RetryLimit.make(2), hostWait: HostWait.make(5),
+      why: why('Reviews need a second try.') }
+    const settingsChanged = yield* relay(journal, started, actKey('started-settings'), settingsMove)
+    expect(settingsChanged.following.map(({ line, move }) => [line, move])).toEqual([
+      ['Proposal', 'open'], ['Proposal', 'accept'], ['Project', 'apply'],
+    ])
+    expect(settingsOf(settingsChanged.state, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 2, hostWait: 5 })
+    expect(settingsVersion(settingsChanged.state, journalGuidance(journal).snapshot())).toMatchObject({
+      value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
+    })
+
+    // The host submits a Staffing proposal with a changed staff model; the owner accepts it.
+    const plan = projectStaffing(settingsChanged.state)
+    if (!plan) throw new Error('Expected accepted staffing')
+    const changedStaff = new Map([...plan.staff].map(([key, member]) => [key,
+      { ...member, model: ModelName.make('stronger') }]))
+    const encoded = Schema.encodeSync(StaffingPlan)({ staff: changedStaff, subscriptions: plan.subscriptions })
+    const value: ProposalValue = { _tag: 'Staffing', ...Schema.decodeUnknownSync(StaffingPlan)(encoded) }
+    const key = ProposalKey.make('proposal:started-staffing')
+    const line = { line: 'Proposal', key } as const
+    const hostLive = binding(settingsChanged.state)
+    const asHost = { _tag: 'Host' as const, session: hostLive } as const
+    const wire = Schema.encodeSync(ProposalValue)(value)
+    const opened = yield* cliProposal(journal, settingsChanged.state, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: wire } }, asHost)
+    const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit',
+      input: { value: wire, risk: { _tag: 'None' } } }, asHost)
+    const draft = submitted.state.proposals.get(key)
+    if (!draft) throw new Error('Missing staffing proposal')
+    expect(draft.phase._tag).toBe('Reviewing')
+    const live = binding(submitted.state)
+    const assigned = yield* assignProposalReview(journal, draft, live, submitted.state.read)
+    const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+      input: { facts: evidence('Holds', 'Staffing') } },
+    { _tag: 'Review', session: live, ...line, queuedIn: draft.changedIn })
+    expect(reviewed.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    const asked = yield* relay(journal, reviewed.state, actKey('started-staffing'), { _tag: 'Accept', proposal: key })
+    expect(asked.state.acts.get(actKey('started-staffing'))?.phase).toEqual({ _tag: 'Asked' })
+    const accepted = yield* accept(journal, asked.state.read, actKey('started-staffing'))
+    expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
+      ['Proposal', 'accept'], ['Project', 'apply'],
+    ])
+    const changed = projectStaffing(accepted.state)
+    expect([...changed?.staff.values() ?? []].map((member) => String(member.model))).toContain('stronger')
+    yield* folded(journal, accepted.state)
   }))),
 ))
 
