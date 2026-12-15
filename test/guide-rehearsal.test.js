@@ -33,8 +33,8 @@ const block = (text, schema) => {
 
 const proposal = (value, key) => ({ ...value, key })
 
-// An onboarding draft waits for the owner directly; the guide's submit is the whole review.
-const submitAndAccept = (journal, project, input, live) => Effect.gen(function* () {
+// An onboarding draft waits for the owner directly; Accept and activate accepts all drafts together.
+const submitDraft = (journal, project, input, live) => Effect.gen(function* () {
   const staff = { _tag: 'Staff', session: live }
   const line = { line: 'Proposal', key: input.key }
   const opened = yield* cliProposal(journal, project, input, staff)
@@ -43,7 +43,7 @@ const submitAndAccept = (journal, project, input, live) => Effect.gen(function* 
   const proposal = submitted.state.proposals.get(ProposalKey.make(input.key))
   if (proposal?.phase._tag !== 'WaitingForOwner')
     throw new Error('The guide proposal did not reach the owner: ' + input.key)
-  return (yield* cliProposal(journal, submitted.state, { ...line, move: 'accept', input: {} }, ownerAuthority)).state
+  return submitted.state
 })
 
 test('a fake host onboards using only work guide topics and their examples', () =>
@@ -106,17 +106,16 @@ test('a fake host onboards using only work guide topics and their examples', () 
 
       const direction = proposal(block(onboarding, 'ProposalSubmission'), 'proposal:direction')
       const plan = proposal(block(staffing, 'ProposalSubmission'), 'proposal:staffing')
-      const directed = yield* submitAndAccept(journal, started.state, direction, live)
-      const staffed = yield* submitAndAccept(journal, directed, plan, live)
-
-      const accepted = [...staffed.proposals.values()].filter(({ phase }) => phase._tag === 'Accepted')
-      expect(accepted.map(({ subject }) => subject.value._tag).sort()).toEqual(['Direction', 'Staffing'])
+      const directed = yield* submitDraft(journal, started.state, direction, live)
+      const staffed = yield* submitDraft(journal, directed, plan, live)
 
       writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
       const approved = yield* projectActivationFiles(dir)
       const activating = yield* ownerInput(journal, {
         read: staffed.read, line: 'Project', move: 'next', input: { files: approved },
       })
+      const accepted = [...activating.state.proposals.values()].filter(({ phase }) => phase._tag === 'Accepted')
+      expect(accepted.map(({ subject }) => subject.value._tag).sort()).toEqual(['Direction', 'Staffing'])
       const provider = {
         observe: () => Effect.succeed('Ended'), pane: () => Effect.succeed(null),
         spawn: () => Effect.void, stop: () => Effect.void,
@@ -130,7 +129,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       // labels, artifact, run, and direction with the project's accepted values.
       const activated = yield* readOpenProject(journal)
       const task = block(run(['guide', 'task'], ROOT).stdout.toString(), 'TaskDraft')
-      const acceptedDirection = staffed.proposals.get(ProposalKey.make('proposal:direction'))
+      const acceptedDirection = activated.proposals.get(ProposalKey.make('proposal:direction'))
       if (acceptedDirection?.phase._tag !== 'Accepted') throw new Error('The direction was not accepted')
       Object.assign(task, {
         key: 'task:region',

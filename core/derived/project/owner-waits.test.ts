@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { Authority, submit } from '../../actions/project.ts'
 import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
 import { waitKind } from './wait-kind.ts'
 import {
-  AttemptNumber, boundHostSession, Markdown, Rationale, RelayedActKey, staffedIn, StaffSessionKey,
+  AttemptNumber, boundHostSession, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, staffedIn, StaffSessionKey,
   QuestionKey, unsettledAttempt, type Project,
 } from '../../schema/project.ts'
 import { observeSession, startChild } from '../../actions/staff-session.ts'
@@ -13,9 +13,9 @@ import {
   create, open, ownerInput, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
 import { cliQuestion, staffAuthorityOf } from '../../../src/store/question.probe.ts'
-import { acceptStaffing, settingsValue } from '../../../src/store/proposal.probe.ts'
+import { cliProposal, proposeStaffing, settingsValue } from '../../../src/store/proposal.probe.ts'
 import {
-  acceptDirection, activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, send, taskKey,
+  activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, send, taskKey,
   toWorking,
 } from '../../../src/store/task.probe.ts'
 
@@ -72,35 +72,54 @@ test('every open owner question waits, and the next step is the oldest', () =>
     })
   })))))
 
-test('owner waits list carries the activation row once every proposal is accepted', () =>
+test('owner waits list carries the activation row once every onboarding proposal is submitted', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const staffed = yield* acceptStaffing(journal, opened.state, {
+    const plan = {
       staff: new Map([[staff.key, staff]]),
       subscriptions: new Map([[subscription.key, subscription]]),
+    }
+    const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
+    const draftedStaffing = yield* proposeStaffing(journal, opened.state, plan, staffingKey)
+    const staffed = (yield* cliProposal(journal, draftedStaffing.state, {
+      line: 'Proposal', key: staffingKey, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
+    const directionKey = ProposalKey.make('proposal:onboarding-direction')
+    const draftedDirection = yield* cliProposal(journal, staffed, {
+      line: 'Proposal', key: directionKey, move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, value: promptDirection, previous: { _tag: 'None' } },
     })
-    const ready = yield* acceptDirection(journal, staffed, promptDirection)
+    const ready = (yield* cliProposal(journal, draftedDirection.state, {
+      line: 'Proposal', key: directionKey, move: 'submit', input: { value: promptDirection },
+    })).state
     expect(ready.phase._tag).toBe('Onboarding')
     const waits = ownerWaits(ready as Project, ready.owner)
     expect(waits).toHaveLength(1)
     expect(waits[0]).toMatchObject({ subject: { _tag: 'Project' } })
     expect(waitKind(waits[0]!)).toBe('Activation')
-    // Activation becomes due when its last gating proposal was accepted, not when the project
-    // line last changed (the staffing apply).
+    // Activation becomes due when its last gating onboarding draft was submitted, not when the
+    // project line last changed.
     const direction = [...ready.proposals.values()].find(({ subject }) => subject.value._tag === 'Direction')
-    if (direction?.phase._tag !== 'Accepted') throw new Error('Missing accepted direction')
-    expect(waits[0]?.changedIn).toBe(direction.phase.acceptedIn)
+    if (direction?.phase._tag !== 'WaitingForOwner') throw new Error('Missing waiting onboarding direction')
+    expect(waits[0]?.changedIn).toBe(direction.changedIn)
   })))))
 
-test('an activation row sorts after a question asked before the last acceptance', () =>
+test('an activation row sorts after a question asked before the last onboarding submission', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const staffed = yield* acceptStaffing(journal, opened.state, {
+    const plan = {
       staff: new Map([[staff.key, staff]]),
       subscriptions: new Map([[subscription.key, subscription]]),
-    })
+    }
+    const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
+    const draftedStaffing = yield* proposeStaffing(journal, opened.state, plan, staffingKey)
+    const staffed = (yield* cliProposal(journal, draftedStaffing.state, {
+      line: 'Proposal', key: staffingKey, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
     const key = StaffSessionKey.make('session:' + '1'.repeat(32))
     const started = (yield* startSession(journal, staffed, {
       key, staff: staff.key, address: session.address, staffedIn: staffedIn(staffed),
@@ -110,9 +129,16 @@ test('an activation row sorts after a question asked before the last acceptance'
     const asked = yield* cliQuestion(journal, staffAuthorityOf(live), 'question', 'owner', started.read,
       Bun.YAML.stringify({ key: QuestionKey.make('question:before-activation'), text: 'Before activation?',
         expects: { _tag: 'ShortAnswer' }, owner: { _tag: 'Project' } }))
-    const ready = yield* acceptDirection(journal, asked.state, promptDirection)
+    const directionKey = ProposalKey.make('proposal:onboarding-direction')
+    const draftedDirection = yield* cliProposal(journal, asked.state, {
+      line: 'Proposal', key: directionKey, move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, value: promptDirection, previous: { _tag: 'None' } },
+    })
+    const ready = (yield* cliProposal(journal, draftedDirection.state, {
+      line: 'Proposal', key: directionKey, move: 'submit', input: { value: promptDirection },
+    })).state
     const waits = ownerWaits(ready as Project, ready.owner)
-    // The question became due before the direction was accepted, so it stays ahead of the
+    // The question became due before the direction was submitted, so it stays ahead of the
     // activation row rather than being overtaken by the project line's older event number.
     expect(waits.map(({ subject }) => subject._tag)).toEqual(['Question', 'Project'])
     expect(waits[0]?.changedIn).toBeLessThan(waits[1]!.changedIn)

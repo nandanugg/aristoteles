@@ -18,7 +18,7 @@ import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { cliProposal, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { staffAuthorityOf } from '../../src/store/question.probe.ts'
 import {
   activateTasks, commandOutcomes, promptDirection, resultInput, send, taskKey, toWorking,
@@ -82,10 +82,16 @@ const staged = Schema.decodeUnknownSync(Direction)({
 const ready = (path: string) => Effect.gen(function* () {
   const journal = yield* open(path)
   const created = yield* create(journal, [maker], hostStaff)
-  const staffed = yield* acceptStaffing(journal, created.state, {
+  const plan = {
     staff: new Map([[hostStaff.key, hostStaff], [pipelineStaff.key, pipelineStaff], [queueStaff.key, queueStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
-  })
+  }
+  const staffingKey = ProposalKey.make('proposal:staffing-ready')
+  const proposed = yield* proposeStaffing(journal, created.state, plan, staffingKey)
+  const staffed = (yield* cliProposal(journal, proposed.state, {
+    line: 'Proposal', key: staffingKey, move: 'submit',
+    input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+  })).state
   const started = yield* activateTasks(journal, staffed, staged)
   const live = started.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
@@ -516,7 +522,7 @@ test('staff cards and session rows show the check pill: partial count with open 
     const initialHost = initial.filter((pill) => pill.text === `2 of ${total} checks`)
     const initialTrial = initial.filter((pill) => pill.text === `1 of ${total} checks`)
     expect(initial).toHaveLength(initialHost.length + initialTrial.length)
-    expect(initialHost).toHaveLength(3)
+    expect(initialHost).toHaveLength(2)
     for (const pill of initialHost) {
       const classes = pill.classes.split(/\s+/)
       expect(classes).toContain('partial')
@@ -536,14 +542,14 @@ test('staff cards and session rows show the check pill: partial count with open 
     expect(yield* recordStaffCheck(journal, state, live.key, { _tag: 'Started' })).toBeNull()
     const partial = staffCheckPills(viewOf(state))
     const partialHost = partial.filter((pill) => pill.text === `3 of ${total} checks`)
-    expect(partialHost).toHaveLength(3)
+    expect(partialHost).toHaveLength(2)
     for (const pill of partialHost) {
       expect(pill.classes.split(/\s+/)).toContain('partial')
       expect(pill.title).toBe('Open checks: Stopped, Metered')
     }
     expect(partial.filter((pill) => pill.text === `1 of ${total} checks`)).toHaveLength(2)
     const partialSessions = staffCheckPills(sessionsOf(state))
-    expect(partialSessions).toHaveLength(2)
+    expect(partialSessions).toHaveLength(1)
     for (const pill of partialSessions) {
       expect(pill.text).toBe(`3 of ${total} checks`)
       expect(pill.classes.split(/\s+/)).toContain('partial')
@@ -560,7 +566,7 @@ test('staff cards and session rows show the check pill: partial count with open 
     }
     const done = staffCheckPills(viewOf(state))
     const readyPills = done.filter((pill) => pill.text === 'Ready')
-    expect(readyPills).toHaveLength(3)
+    expect(readyPills).toHaveLength(2)
     for (const pill of readyPills) {
       const classes = pill.classes.split(/\s+/)
       expect(classes).toContain('ready')
@@ -570,7 +576,7 @@ test('staff cards and session rows show the check pill: partial count with open 
     expect(done.filter((pill) => pill.text === `1 of ${total} checks`)).toHaveLength(2)
     expect(done.some((pill) => pill.text.includes('0 of'))).toBe(false)
     const readySessions = staffCheckPills(sessionsOf(state))
-    expect(readySessions).toHaveLength(2)
+    expect(readySessions).toHaveLength(1)
     for (const pill of readySessions) {
       expect(pill.text).toBe('Ready')
       expect(pill.classes.split(/\s+/)).toContain('ready')

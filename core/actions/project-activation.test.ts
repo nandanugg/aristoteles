@@ -190,7 +190,7 @@ test('a live onboarding host keeps the Activating confirm and launch candidate u
 test('rollback is repeatable, preserves later edits and keeps accepted proposals', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyActivation(path)
-    yield* agree(f.journal, f.project, f.files)
+    const agreed = yield* agree(f.journal, f.project, f.files)
     yield* f.operations.reserve(hostKey(1))
     yield* f.operations.spawn
     yield* f.operations.mark
@@ -199,7 +199,7 @@ test('rollback is repeatable, preserves later edits and keeps accepted proposals
     yield* f.operations.restore
     const rolled = yield* f.operations.reconcile
     expect(rolled?.state.phase._tag).toBe('Onboarding')
-    expect(rolled?.state.proposals).toEqual(f.project.proposals)
+    expect(rolled?.state.proposals).toEqual(agreed.state.proposals)
     expect(readFileSync(f.file, 'utf8')).toBe(newerText)
     expect(f.running.size).toBe(0)
   }))),

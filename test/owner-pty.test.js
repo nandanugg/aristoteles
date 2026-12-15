@@ -5,9 +5,11 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
-import { ProposalKey, ReadPosition, StaffingPlan } from '../core/schema/project.ts'
-import { create, open, staff, subscription } from '../src/store/project.probe.ts'
-import { cliProposal, direction, proposeStaffing } from '../src/store/proposal.probe.ts'
+import { assignProposalReview } from '../core/actions/proposal.ts'
+import { observeSession } from '../core/actions/staff-session.ts'
+import { ApprovedFiles, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, staffedIn } from '../core/schema/project.ts'
+import { create, open, ownerInput, session, staff, startSession, subscription } from '../src/store/project.probe.ts'
+import { cliProposal, direction, evidence, majorRisk, proposeStaffing } from '../src/store/proposal.probe.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
@@ -37,27 +39,57 @@ const events = (dir, db) => Effect.runPromise(Effect.scoped(Effect.gen(function*
   const journal = yield* open(db, 'Read', pathToFileURL(dir))
   return yield* journal.eventsAfter(ReadPosition.make(0))
 })))
-// Onboarding staffing and direction proposals wait for the owner directly; no fresh reviewer
-// serves them. The shipped CLI then launches the real staff session whose token moves we check.
+// Activate the project so its post-activation proposals wait for the owner after fresh review;
+// onboarding drafts are accepted only together by Accept and activate.
 const reviewedOnboarding = (dir, db, worker) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const journal = yield* open(db, 'Create', pathToFileURL(dir))
   const opened = yield* create(journal, [], worker)
 
-  const staffingKey = ProposalKey.make('proposal:staffing')
-  const staffingLine = { line: 'Proposal', key: staffingKey }
+  const initStaffingKey = ProposalKey.make('proposal:init-staffing')
   const plan = { staff: new Map([[worker.key, worker]]), subscriptions: new Map([[subscription.key, subscription]]) }
   const staffingValue = { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }
-  const proposedStaffing = yield* proposeStaffing(journal, opened.state, plan, staffingKey)
-  const submittedStaffing = yield* cliProposal(journal, proposedStaffing.state,
-    { ...staffingLine, move: 'submit', input: { value: staffingValue } })
+  const initStaffingDraft = yield* proposeStaffing(journal, opened.state, plan, initStaffingKey)
+  const initStaffingSubmitted = yield* cliProposal(journal, initStaffingDraft.state,
+    { line: 'Proposal', key: initStaffingKey, move: 'submit', input: { value: staffingValue } })
+  const initDirectionKey = ProposalKey.make('proposal:init-direction')
+  const initDirectionDraft = yield* cliProposal(journal, initStaffingSubmitted.state, {
+    line: 'Proposal', key: initDirectionKey, move: 'open',
+    input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction },
+  })
+  const initDirectionSubmitted = yield* cliProposal(journal, initDirectionDraft.state,
+    { line: 'Proposal', key: initDirectionKey, move: 'submit', input: { value: direction } })
+  const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])
+  const activating = yield* ownerInput(journal, { read: initDirectionSubmitted.state.read, line: 'Project', move: 'next', input: { files } })
+  const bootKey = StaffSessionKey.make('session:pty-boot')
+  const started = yield* startSession(journal, activating.state, {
+    key: bootKey, staff: worker.key, address: session.address, staffedIn: staffedIn(activating.state),
+  })
+  const live = started.state.sessions.get(bootKey)
+  if (live?._tag !== 'Live') throw new Error('Missing bootstrap session')
+
+  const reviewToOwner = (project, key, value, kind) => Effect.gen(function* () {
+    const line = { line: 'Proposal', key }
+    const submitted = yield* cliProposal(journal, project, { ...line, move: 'submit', input: { value } })
+    const proposal = submitted.state.proposals.get(key)
+    if (!proposal) throw new Error('Missing proposal ' + key)
+    const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+    return (yield* cliProposal(journal, assigned.state, {
+      ...line, move: 'review', input: { facts: evidence('Holds', kind), risk: majorRisk('Owner review required.') },
+    }, { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })).state
+  })
+
+  const staffingKey = ProposalKey.make('proposal:staffing')
+  const proposedStaffing = yield* proposeStaffing(journal, started.state, plan, staffingKey)
+  const reviewedStaffing = yield* reviewToOwner(proposedStaffing.state, staffingKey, staffingValue, 'Staffing')
   const directionKey = ProposalKey.make('proposal:direction')
-  const directionLine = { line: 'Proposal', key: directionKey }
-  const openedDirection = yield* cliProposal(journal, submittedStaffing.state, { ...directionLine, move: 'open',
-    input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
-  const submittedDirection = yield* cliProposal(journal, openedDirection.state,
-    { ...directionLine, move: 'submit', input: { value: direction } })
+  const openedDirection = yield* cliProposal(journal, reviewedStaffing, {
+    line: 'Proposal', key: directionKey, move: 'open',
+    input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction },
+  })
+  const reviewedDirection = yield* reviewToOwner(openedDirection.state, directionKey, direction, 'Direction')
+  const ended = yield* observeSession(journal, reviewedDirection, bootKey, 'Ended')
   for (const key of [staffingKey, directionKey])
-    if (submittedDirection.state.proposals.get(key)?.phase._tag !== 'WaitingForOwner')
+    if (ended.state.proposals.get(key)?.phase._tag !== 'WaitingForOwner')
       throw new Error('The fixture proposal ' + key + ' is not waiting for the owner.')
   return { read: (yield* journal.eventsAfter(ReadPosition.make(0))).at(-1).number, staffingKey, directionKey }
 })))

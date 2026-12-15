@@ -1,17 +1,17 @@
 import { dirname, join } from 'node:path'
 import { writeFileSync } from 'node:fs'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { projectActivationFiles, projectActivationOperations, type ProjectBootstrap } from '../../adapters/live/activation.ts'
 import { hostSessionCredentials } from '../../adapters/live/host-session.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession } from '../../core/actions/staff-session.ts'
 import {
-  Address, ApprovedFiles, Name, ProposalKey, Rationale, StaffSessionKey, type Of, type Project,
+  Address, ApprovedFiles, Name, ProposalKey, Rationale, StaffSessionKey, StaffingPlan, type Of, type Project,
 } from '../../core/schema/project.ts'
 import type { LaunchNonce } from '../files/credentials.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { create, open, ownerInput, session, staff, subscription, startFixtureSession } from './project.probe.ts'
-import { acceptStaffing, cliProposal, direction, evidence } from './proposal.probe.ts'
+import { cliProposal, direction, evidence, proposeStaffing } from './proposal.probe.ts'
 import type { Direction } from '../../core/schema/project.ts'
 
 export const approvedText = 'Read the approved project instructions.\n'
@@ -30,9 +30,13 @@ export const readyProject = (
   writeFileSync(file, approvedText)
   const journal = yield* open(path, 'Create', projectDirectory)
   const project = (yield* create(journal, [], host)).state
-  const staffed = yield* acceptStaffing(journal, project, {
-    staff: new Map([[host.key, host]]), subscriptions: new Map([[subscription.key, subscription]]),
-  })
+  const plan = { staff: new Map([[host.key, host]]), subscriptions: new Map([[subscription.key, subscription]]) }
+  const staffingKey = ProposalKey.make('proposal:staffing-' + project.read)
+  const draftedStaffing = yield* proposeStaffing(journal, project, plan, staffingKey)
+  const staffed = (yield* cliProposal(journal, draftedStaffing.state, {
+    line: 'Proposal', key: staffingKey, move: 'submit',
+    input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+  })).state
   const onboarding = { ...session, key: StaffSessionKey.make('session:onboarding') }
   const live = yield* startFixtureSession(journal, staffed, onboarding)
   const proposalKey = ProposalKey.make('proposal:activation-direction')
@@ -41,7 +45,7 @@ export const readyProject = (
   const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing activation direction')
-  // Onboarding drafts wait for the owner directly; no fresh child reviews them.
+  // Onboarding drafts wait for the owner directly; Accept and activate accepts them together.
   let current = submitted.state
   if (proposal.phase._tag === 'Reviewing') {
     const reviewing = yield* assignProposalReview(journal, proposal, onboarding, submitted.state.read)
@@ -50,9 +54,7 @@ export const readyProject = (
     }, { _tag: 'Review', session: onboarding, ...line, queuedIn: proposal.changedIn })
     current = reviewed.state
   }
-  const accepted = current.proposals.get(proposalKey)?.phase._tag === 'Accepted' ? { state: current }
-    : (yield* cliProposal(journal, current, { ...line, move: 'accept', input: {} }))
-  const ready = yield* observeSession(journal, accepted.state, onboarding.key, 'Ended')
+  const ready = yield* observeSession(journal, current, onboarding.key, 'Ended')
   const files = yield* projectActivationFiles(directory)
   return { journal, project: ready.state, files, file, directory }
 })

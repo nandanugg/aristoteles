@@ -3,12 +3,12 @@ import { projectOnboard } from '../../adapters/cli/commands/project.ts'
 import { Authority, withStaffProbe, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
-import { staffedIn,
+import { staffedIn, ApprovedFiles, hostRole, rolesOf,
   Direction, Name, ProposalKey, ReviewFacts, Risk, RoleKey, Rationale, proposalReviewRules, settings,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
-import { pretrialInput, staffProbe, startSession, host, pipeline, session, staff } from './project.probe.ts'
+import { ownerInput, pretrialInput, staffProbe, startSession, host, pipeline, session, staff } from './project.probe.ts'
 import { ownerAuthority } from './question.probe.ts'
 
 export const direction = Schema.decodeUnknownSync(Direction)({
@@ -144,7 +144,8 @@ export const acceptSettings = (
 })
 
 // Earlier capacity fixtures now install staffing through the same proposal flow: onboarding
-// submits it straight to the owner; a later staffing change still goes through its review.
+// drafts are accepted together by Accept and activate (`Project.Onboarding.next`); a later
+// staffing change on a Started project still goes through its review and accept.
 export const acceptStaffing = (journal: Journal, project: Project, plan: StaffingPlan) => Effect.gen(function* () {
   const key = ProposalKey.make('proposal:staffing-' + project.read)
   const proposed = yield* proposeStaffing(journal, project, plan, key)
@@ -152,6 +153,37 @@ export const acceptStaffing = (journal: Journal, project: Project, plan: Staffin
   const staged = yield* cliProposal(journal, proposed.state, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
   const proposal = staged.state.proposals.get(key)
   if (!proposal) throw new Error('Missing staffing proposal')
+  if (proposal.phase._tag === 'WaitingForOwner' && staged.state.phase._tag === 'Onboarding') {
+    const hasDirection = [...staged.state.proposals.values()].some((item) =>
+      item.subject._tag === 'Onboarding' && item.subject.value._tag === 'Direction' && item.phase._tag !== 'Removed')
+    let ready = staged.state
+    if (!hasDirection) {
+      const selected = Schema.decodeUnknownSync(Direction)({
+        ...direction, standards: [],
+        ...stagesAndRelations(direction, rolesOf(ready).map((entry) => ({
+          name: String(entry.name), role: entry.key,
+        }))),
+      })
+      const directionKey = ProposalKey.make('proposal:direction-' + ready.read)
+      const drafted = yield* cliProposal(journal, ready, {
+        line: 'Proposal', key: directionKey, move: 'open',
+        input: { subject: { _tag: 'Onboarding' }, value: selected, previous: { _tag: 'None' } },
+      })
+      ready = (yield* cliProposal(journal, drafted.state, {
+        line: 'Proposal', key: directionKey, move: 'submit', input: { value: selected },
+      })).state
+    }
+    const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])
+    const activating = yield* ownerInput(journal, { read: ready.read, line: 'Project', move: 'next', input: { files } })
+    const hostMember = [...plan.staff.values()].find((member) => member.roles.includes(hostRole(activating.state).key))
+    if (!hostMember) throw new Error('Missing host staff in staffing plan')
+    const bootstrapKey = StaffSessionKey.make('session:staffing-bootstrap-' + activating.state.read)
+    const started = yield* startSession(journal, activating.state, {
+      key: bootstrapKey, staff: hostMember.key, address: session.address, staffedIn: staffedIn(activating.state),
+    })
+    yield* observeSession(journal, started.state, bootstrapKey, 'Ended')
+    return yield* readOpenProject(journal)
+  }
   if (proposal.phase._tag === 'WaitingForOwner') {
     yield* cliProposal(journal, staged.state, { ...line, move: 'accept', input: {} })
     return yield* readOpenProject(journal)
