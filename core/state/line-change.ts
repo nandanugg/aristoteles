@@ -17,7 +17,8 @@ const rolesUnchanged = (before: Project['roles'], after: Project['roles']): bool
 const reopenedRole = (before: Project, previous: Proposal | undefined, event: StoredEvent): boolean =>
   event.line === 'Proposal' && event.move === 'open' && event.from === null &&
   previous?.phase._tag === 'Accepted' && previous.subject._tag === 'Onboarding' &&
-  previous.subject.value._tag === 'Role' && before.roles.removed.has(roleKeyFor(event.key))
+  previous.subject.value._tag === 'Role' && previous.subject.value.change._tag === 'Added' &&
+  before.roles.removed.has(roleKeyFor(event.key))
 
 const questionChange = (before: Project, after: Project, event: QuestionEvent): boolean => {
   const { owner, key, from, move, number } = event

@@ -74,8 +74,8 @@ test('the shipped proposal path refuses a mismatched subject and appends no even
 
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
-  expect([rules.Direction.length, rules.Responsibility.length, rules.Role.length, rules.Staffing.length,
-    rules.Contract.length]).toEqual([10, 3, 3, 2, 3])
+  expect([rules.Direction.length, rules.Role.length, rules.Staffing.length,
+    rules.Contract.length]).toEqual([10, 3, 2, 3])
   expect(Schema.is(ProposalValue)(proposalReviewDirection)).toBe(false)
   for (const rule of Object.values(rules).flat()) {
     if (rule.verification._tag !== 'Prompt') throw new Error('Expected a built-in prompt rule')
@@ -93,9 +93,32 @@ test('every reviewed proposal kind carries F1 change size and Settings has no re
   expect(proposalReviewText(base)).not.toContain('Judgement:')
   expect(changeSizeReviewRule.name).toBe(Name.make('F1 Change size'))
   expect(changeSizeReviewRule.verification._tag).toBe('Prompt')
-  for (const kind of ['Direction', 'Responsibility', 'Role', 'Staffing', 'Contract'] as const)
-    expect(proposalReviewRules(kind)).toContain(changeSizeReviewRule)
-  expect(proposalReviewRules('Settings')).toEqual([])
+  const roleAdded = Schema.decodeUnknownSync(ProposalValue)({
+    _tag: 'Role', change: {
+      _tag: 'Added', name: 'Writer', icon: 'https://example.test/roles/writer.svg',
+      summary: { lead: 'Write results', points: ['Write results'] },
+      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'],
+    },
+  })
+  const roleEdited = Schema.decodeUnknownSync(ProposalValue)({
+    _tag: 'Role', change: {
+      _tag: 'Edited', role: 'role:host', icon: 'https://example.test/roles/host.svg',
+      summary: { lead: 'Guide work', points: ['Guide work'] },
+      introduction: 'Read the brief and the direction.', duties: ['Guide the work.'],
+    },
+  })
+  const roleRemoved = Schema.decodeUnknownSync(ProposalValue)({
+    _tag: 'Role', change: { _tag: 'Removed', role: 'role:writer', why: 'No longer needed.' },
+  })
+  const staffingProposal = Schema.decodeUnknownSync(ProposalValue)({
+    _tag: 'Staffing', ...Schema.encodeSync(StaffingPlan)(initialStaffing()),
+  })
+  const contractProposal = Schema.decodeUnknownSync(ContractValue)({
+    _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
+  })
+  for (const value of [direction, roleAdded, roleEdited, roleRemoved, staffingProposal, contractProposal] as const)
+    expect(proposalReviewRules(value)).toContain(changeSizeReviewRule)
+  expect(proposalReviewRules(settingsValue(1))).toEqual([])
 })
 
 test('proposal queue launches the host’s fresh child and retains the reviewed version at acceptance', () => withJournal((path) =>
@@ -230,7 +253,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     const staffed = yield* activateTasks(journal, (yield* create(journal)).state)
     const live = yield* startFixtureSession(journal, staffed)
     const previous = responsibilityOf(live.state, hostRole(live.state).key)!
-    const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, icon: hostRole(live.state).icon, summary: Summary.make({ lead: Words.make('New owner wording'), points: [Words.make('The role names its owner-facing work.')] }) }
+    const value = { _tag: 'Role', change: { _tag: 'Edited', ...previous.value, role: hostRole(live.state).key, icon: hostRole(live.state).icon, summary: Summary.make({ lead: Words.make('New owner wording'), points: [Words.make('The role names its owner-facing work.')] }) } }
     expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
       .toMatchObject(missing('WrongActor'))
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
@@ -239,7 +262,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     if (!child) throw new Error('Missing review')
     const proposal = child.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned') throw new Error('No assigned child')
-    const reviewed = yield* cliProposal(journal, child.state, { ...first, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
+    const reviewed = yield* cliProposal(journal, child.state, { ...first, move: 'review', input: { findings: evidence('Holds', 'Edited'), risk: majorRisk() } },
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
     expect(responsibilityOf(reviewed.state, hostRole(reviewed.state).key)).toEqual(previous)
     const accepted = yield* cliProposal(journal, reviewed.state, choose())
@@ -252,7 +275,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     ])
     expect(acceptedOnly).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
-    expect(host.value.summary).toEqual(value.summary)
+    expect(host.value.summary).toEqual(value.change.summary)
     // One item per role: the edit is the role item's next version.
     expect(Number(host.number)).toBe(2)
     expect(staffingVersion(accepted.state)?.value).toEqual(staffingVersion(staffed)?.value)

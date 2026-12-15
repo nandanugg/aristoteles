@@ -56,9 +56,11 @@ test('accept and activate accepts every waiting onboarding draft and activates i
     const journal = yield* open(path)
     const { state } = yield* create(journal)
     const role = Schema.decodeUnknownSync(ProposalValue)({
-      _tag: 'Role', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
-      summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
-      introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+      _tag: 'Role', change: {
+        _tag: 'Added', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
+        summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
+        introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
+      },
     })
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,

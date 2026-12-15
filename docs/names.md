@@ -31,16 +31,16 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
 | Move | `close`, `stop`, `stopped`, `relay` |
-| Tag | `Accepted`, `Active`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Accepted`, `Active`, `Activating`, `Added`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
 | Tag | `Act`, `Answer`, `Applied`, `AddBudget`, `Back`, `Drop`, `Gone`, `Major`, `Minor`, `Remove`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Completion`, `Contract`, `ContractWrong`, `Deleted` |
-| Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
+| Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Edited`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Metered`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner`, `Quiet` |
 | Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Relaunch`, `Removed`, `Result` |
-| Tag | `Reported`, `Repository`, `Responsibility`, `Resume`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `Rollback`, `RollingBack` |
+| Tag | `Reported`, `Repository`, `Resume`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `Rollback`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Run`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Stopped`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Succeeded`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Usage`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
@@ -54,7 +54,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Activation` |
 | Tag | `Claude`, `Codex`, `T3` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
-| Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
+| Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `change`, `changed` |
 | Field | `changedIn`, `check`, `checks`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
 | Field | `environment`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `expectsBack`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `host`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
@@ -84,6 +84,8 @@ table above only.
 | Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version |
 | Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, and relations impose no completion count (the sender chooses a task's reviewer) |
 | Roles | `Roles` = `{ host, pipeline, work, removed }`: one Host role, one Pipeline role, active Work roles map, and removed Work roles map; `roleOf` resolves active work, then removed work, then Host or Pipeline, while `rolesOf` lists active roles only; a `Role` = `{ key, name, icon }` has no `_tag`, and its responsibility is read from the Role guidance item |
+| Role change | `RoleChange` = `Added { name, icon, ...Responsibility } | Edited { role, icon, ...Responsibility } | Removed { role, why }`: the change carried by a `Role` proposal (`{ _tag: 'Role', change }`); `Responsibility` = `{ summary, introduction, duties }` is the untagged shared field set |
+| Proposal value | `ProposalValue` = `Direction | Staffing | Role | Settings | Contract` (`ProjectProposal` without `Contract`) |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |

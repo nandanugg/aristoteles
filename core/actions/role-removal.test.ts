@@ -36,12 +36,7 @@ const workDirection = Schema.decodeUnknownSync(Direction)({
   ]),
 })
 const removalValue = (key: Of<typeof RoleKey>, why = 'The work no longer needs this role.') =>
-  Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Removed', role: key, why })
-const newMaker = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Maker', icon: 'https://example.test/roles/maker.svg',
-  summary: { lead: 'Make the result.', points: ['Makes the assigned result.'] },
-  introduction: 'Read the brief and the direction.', duties: ['Make the assigned result.'],
-})
+  Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', change: { _tag: 'Removed', role: key, why } })
 
 const started = (journal: Journal) => Effect.gen(function* () {
   const created = yield* create(journal, [maker], oneMember)
@@ -76,7 +71,7 @@ test('accepting a role removal publishes the next shared Role guidance version',
     const removed = yield* removeRole(journal, active, makerKey)
     const latest = journalGuidance(journal).latest('Role', Name.make(String(makerKey)))
     expect(Number(latest?.version)).toBe(2)
-    expect(latest?.value).toMatchObject({ _tag: 'Removed', role: makerKey })
+    expect(latest?.value).toMatchObject({ _tag: 'Role', change: { _tag: 'Removed', role: makerKey } })
     const events = yield* journal.eventsAfter(active.read)
     const updates = sessionUpdates(removed.state, session, events, active.read)
     expect(updates.map((event) => sessionUpdateWords(removed.state, session, event)).join('\n'))
@@ -220,7 +215,11 @@ test('a removed role can be added back by a new Role proposal with the same key'
     const active = yield* started(journal)
     const solverKey = RoleKey.make('role:solver')
     const solverValue = Schema.decodeUnknownSync(ProposalValue)({
-      ...newMaker, name: 'Solver', icon: 'https://example.test/roles/solver.svg',
+      _tag: 'Role', change: {
+        _tag: 'Added', name: 'Solver', icon: 'https://example.test/roles/solver.svg',
+        summary: { lead: 'Make the result.', points: ['Makes the assigned result.'] },
+        introduction: 'Read the brief and the direction.', duties: ['Make the assigned result.'],
+      },
     })
     const roleKeyProposal = ProposalKey.make('proposal:solver')
     const line = { line: 'Proposal', key: roleKeyProposal } as const
@@ -233,7 +232,7 @@ test('a removed role can be added back by a new Role proposal with the same key'
       if (!proposal) throw new Error('Missing solver role proposal')
       const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
       const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-        input: { findings: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+        input: { findings: evidence('Holds', 'Added'), risk: majorRisk('A role is added.') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
       return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     })
@@ -315,8 +314,8 @@ test('a role removal reviews by change size only', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
-    yield* removalProposal(journal, active, ProposalKey.make('proposal:remove-maker-review'))
-    expect(proposalReviewRules('Removed')).toEqual([changeSizeReviewRule])
+    const proposal = yield* removalProposal(journal, active, ProposalKey.make('proposal:remove-maker-review'))
+    expect(proposalReviewRules(proposal.subject.value)).toEqual([changeSizeReviewRule])
   })))), 30_000)
 
 test('the Roles decoder refuses a removed role in the wrong place', () => {

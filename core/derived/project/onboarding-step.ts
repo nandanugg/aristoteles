@@ -4,18 +4,20 @@ import type { WaitKind } from './wait-kind.ts'
 type Step = Extract<ProposalValue, { _tag: 'Direction' | 'Role' | 'Staffing' }>['_tag'] | Extract<WaitKind, 'Activation'>
 type ProposalStep = Extract<Step, 'Direction' | 'Role' | 'Staffing'>
 
-// The onboarding steps in the order the page shows them. A proposal's value names its step;
-// a Responsibility is a Role edit, as the old Roles step held both. Only a proposal about the
-// project's onboarding is a step card; a Fix or Contract is task work on the board.
+// The onboarding steps in the order the page shows them. A proposal's value names its step.
+// Only a proposal about the project's onboarding is a step card; a Fix or Contract is task work on the board.
 const stepOf = (proposal: Proposal): ProposalStep | undefined => {
   if (proposal.subject._tag !== 'Onboarding') return undefined
-  switch (proposal.subject.value._tag) {
+  const value = proposal.subject.value
+  switch (value._tag) {
     case 'Direction': return 'Direction'
-    case 'Role':
-    case 'Removed':
-    case 'Responsibility': return 'Role'
+    case 'Role': return 'Role'
     case 'Staffing': return 'Staffing'
-    default: return undefined
+    case 'Settings': return undefined
+    default: {
+      const _never: never = value
+      return _never
+    }
   }
 }
 

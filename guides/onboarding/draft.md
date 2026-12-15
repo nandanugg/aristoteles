@@ -40,8 +40,8 @@ staff instruction on a task, stage, direction, standard, rule or artifact. A rel
 never shown to the owner where the summary exists. A role keeps its `summary`, `introduction`
 and `duties`; its `introduction` and `duties` are the staff instruction. A role also carries
 its `icon`: an http or https URL the host finds. The owner sees the icon, or a plain
-placeholder when the URL is unreachable. The host changes it through the normal role or
-responsibility proposal flow.
+placeholder when the URL is unreachable. The host changes it through the normal role proposal
+flow.
 
 The opening file has `owner`, `roles`, `staff` (the initial AI staff assigned to the host), and
 `subscription`. `roles` is `{ host, pipeline, work }`: one Host role record, one Pipeline role
@@ -184,37 +184,41 @@ itself in its own pane, then collects its own credential. The owner never runs i
 ## Adding a work role after the assessment
 
 The assessment shows the work the project needs. When that work does not fit the Host or
-Pipeline, propose a Work role as a Role value. The value carries the role's name, its `icon`
-(an http or https URL), and the same responsibility fields as a responsibility change:
+Pipeline, propose a Work role as a `Role` value with `change._tag: Added`. The change carries
+the role's name, its `icon` (an http or https URL), and the same responsibility fields as a
+role edit:
 
 ```yaml
 # schema: ProposalValue
 _tag: Role
-name: Builder
-icon: https://example.com/icons/builder.svg
-summary:
-  lead: Turns an accepted direction into its declared deliverable.
-  points:
-    - Builds the assigned artifact against the direction.
-    - Reports the files and evidence its result rests on.
-introduction: Read the brief and the accepted direction.
-duties: [Build the assigned deliverable against its artifacts.]
+change:
+  _tag: Added
+  name: Builder
+  icon: https://example.com/icons/builder.svg
+  summary:
+    lead: Turns an accepted direction into its declared deliverable.
+    points:
+      - Builds the assigned artifact against the direction.
+      - Reports the files and evidence its result rests on.
+  introduction: Read the brief and the accepted direction.
+  duties: [Build the assigned deliverable against its artifacts.]
 ```
 
-A Role proposal carries the built-in rules R1–R3 from `work onboard rules` (a wide verb and
-object, no method, and the output it owns). A new role is a Major change: the page shows the
-proposal read-only, and the owner decides through the host's relayed `Accept`, `SendBack`, or
-`Remove` with their words. The proposal key names the new role key: `proposal:builder` adds
-`role:builder`. Accepting it adds one entry to the roles map; it never changes another role. A
-role is edited by a Responsibility proposal and removed by a Role removal proposal. Both Role
-and Responsibility proposals carry the role's `icon`; the owner sees that icon on the page, or
-a plain placeholder when its URL is unreachable.
+A Role proposal (`Added` or `Edited`) carries the built-in rules R1–R3 from `work onboard rules`
+(a wide verb and object, no method, and the output it owns). A new role is a Major change: the
+page shows the proposal read-only, and the owner decides through the host's relayed `Accept`,
+`SendBack`, or `Remove` with their words. The proposal key names the new role key:
+`proposal:builder` adds `role:builder`. Accepting it adds one entry to the roles map; it never
+changes another role. A role is edited by a `Role` proposal with `change._tag: Edited` and
+removed by one with `change._tag: Removed`. Both `Added` and `Edited` changes carry the role's
+`icon`; the owner sees that icon on the page, or a plain placeholder when its URL is unreachable.
 
-A role removal is a Role proposal with a `Removed` value carrying the active work role and a
-`why`. It is always Major and applies folder-wide through that role's shared guidance item. Host
-and Pipeline cannot be removed. Work at a removed role may finish or be moved, and its staff
+A role removal is a `Role` proposal with `change._tag: Removed` carrying the active work role
+and a `why`. It is always Major and applies folder-wide through that role's shared guidance item.
+Host and Pipeline cannot be removed. Work at a removed role may finish or be moved, and its staff
 keep serving it until that work ends; no new task, part or review may be sent to it, and a new
-Direction cannot name it. A removed role may be added back later by a new Role proposal.
+Direction cannot name it. A removed role may be added back later by a new `Role` (`Added`)
+proposal.
 
 The new role is uncovered until a staffing proposal assigns it to AI staff. No stage may be
 worked while its role has no staff, so propose the staffing change after the role is accepted.
@@ -269,7 +273,7 @@ to itself. The sender chooses each task's `reviewer` role when sending it; it is
 task and never derived from a relation. Write every summary in Pyramid order and never open it
 by repeating the item's own name. Only a declared label may appear on a task or scope a Standard, and every
 artifact reference must name a declared artifact. Draft and submit the
-directions, staffing, responsibility changes, and role proposals through the journal.
+directions, staffing, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
 `work onboard show <proposal-key>` to inspect a draft. A staffing consultation is a Question
 about the staffing proposal at its current basis. Use `work question owner` and address the
@@ -387,22 +391,24 @@ input:
 After the draft exists, submit the exact candidate with `move: submit` and
 `input: { value: <the same value> }` under the same `line`, `key`, and `move` file shape.
 
-A responsibility value uses `_tag: Responsibility`, the role key, the role's `icon`, and the
-responsibility's owner summary, staff introduction, and duties. Write the summary in Pyramid
+A role edit uses `_tag: Role` with `change._tag: Edited`, the role key, the role's `icon`, and
+the responsibility's owner summary, staff introduction, and duties. Write the summary in Pyramid
 order and never open it by repeating the role's own name.
 
 ```yaml
 # schema: ProposalValue
-_tag: Responsibility
-role: role:builder
-icon: https://example.com/icons/builder.svg
-summary:
-  lead: Turns an accepted direction into its declared deliverable.
-  points:
-    - Builds the assigned artifact against the direction.
-    - Reports the files and evidence its result rests on.
-introduction: Read the brief and the accepted direction.
-duties: [Build the assigned deliverable against its artifacts.]
+_tag: Role
+change:
+  _tag: Edited
+  role: role:builder
+  icon: https://example.com/icons/builder.svg
+  summary:
+    lead: Turns an accepted direction into its declared deliverable.
+    points:
+      - Builds the assigned artifact against the direction.
+      - Reports the files and evidence its result rests on.
+  introduction: Read the brief and the accepted direction.
+  duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 A staffing value uses `_tag: Staffing`, the single subscriptions list, and all staff

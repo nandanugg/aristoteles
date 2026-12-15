@@ -227,7 +227,7 @@ const reviewMajorFix = (journal: Journal, project: Project) => Effect.gen(functi
   const { state } = yield* assignProposalReview(journal, draft, live, project.read)
   return (yield* cliProposal(journal, state, {
     ...fixProposalLine, move: 'review',
-    input: { findings: evidence('Holds', draft.subject.value._tag), risk: majorRisk('The change is Major.') },
+    input: { findings: evidence('Holds', draft.subject.value), risk: majorRisk('The change is Major.') },
   }, { _tag: 'Review', session: live, ...fixProposalLine, queuedIn: draft.changedIn })).state
 })
 const waitingGuidanceFix = (journal: Journal) => Effect.gen(function* () {

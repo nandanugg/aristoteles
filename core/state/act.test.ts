@@ -267,7 +267,7 @@ const waitingProposal = (journal: Journal, state: Project, value: ProposalValue)
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix proposal')
   const assigned = yield* assignProposalReview(journal, draft, live, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...proposalLine, move: 'review',
-    input: { findings: evidence('Holds', value._tag), risk: majorRisk('The change is Major.') } },
+    input: { findings: evidence('Holds', value), risk: majorRisk('The change is Major.') } },
   { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
   return reviewed.state
 })
@@ -296,7 +296,7 @@ const waitingOnboarding = (
   if (!proposal || live?._tag !== 'Live') throw new Error('Missing project proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
   return (yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { findings: evidence('Holds', value._tag), risk: majorRisk('The change is Major.') } },
+    input: { findings: evidence('Holds', value), risk: majorRisk('The change is Major.') } },
   { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })).state
 })
 
@@ -411,9 +411,9 @@ test('a relayed accept applies a responsibility edit at once', () => withJournal
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:host-responsibility')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key, icon: host.icon,
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', change: { _tag: 'Edited', role: host.key, icon: host.icon,
       summary: { lead: 'Guide the whole project', points: ['Owns the project guidance.'] }, introduction: 'Read the project and its evidence.',
-      duties: ['Guide the work to its direction.'] })
+      duties: ['Guide the work to its direction.'] } })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const accepted = yield* relay(journal, waiting, actKey('responsibility'), { _tag: 'Accept', proposal: key })
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
@@ -434,8 +434,8 @@ test('a relayed accept adds a new work role at once', () => withJournal((path) =
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:writer')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['The role owns its output.'] },
-      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', change: { _tag: 'Added', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['The role owns its output.'] },
+      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] } })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const accepted = yield* relay(journal, waiting, actKey('new-role'), { _tag: 'Accept', proposal: key })
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
@@ -455,8 +455,8 @@ test('a relayed Remove removes a waiting proposal at once', () => withJournal((p
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:relayed-writer')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['The role owns its output.'] },
-      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', change: { _tag: 'Added', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['The role owns its output.'] },
+      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] } })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     expect(waiting.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     const removed = yield* relay(journal, waiting, actKey('remove-proposal'),

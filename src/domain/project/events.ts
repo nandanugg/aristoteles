@@ -5,7 +5,7 @@ import { Assessment } from './fix.ts'
 import { ContractSubject, ContractValue } from './contract.ts'
 import { Direction } from './direction.ts'
 import {
-  FixKind, OnboardingKind, ProposalBasis, ProjectProposal, ProposalValue, roleProposal, roleRemoval, settings,
+  FixKind, OnboardingKind, ProposalBasis, ProjectProposal, ProposalValue, roleProposal, settings,
 } from './proposal.ts'
 import { ReviewFindings, TaskReviewFindings, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
@@ -42,9 +42,7 @@ const StaffingInput = Schema.TaggedStruct('Staffing', {
   subscriptions: StaffingPlan.fields.subscriptions,
 })
 const ProjectProposalInput = Schema.Union([
-  Direction, StaffingInput,
-  Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey, icon: Address.Web }),
-  roleProposal, roleRemoval, settings,
+  Direction, StaffingInput, roleProposal, settings,
 ])
 const ProposalValueInput = Schema.Union([...ProjectProposalInput.members, ContractValue])
 const configuration = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: Staff, subscription: Subscription,

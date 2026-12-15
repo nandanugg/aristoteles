@@ -110,13 +110,12 @@ Onboarding is made of proposals. Each draft has a subject and a value:
 - **Staffing** — subscriptions and every staff assignment, with each staff's `brief` custom
   instruction (`None` or `Present { text }`), `subagents` entry or `None`, and its subscription
   key.
-- **Responsibility** — a role's icon, summary, introduction, and duties.
-- **Role** — a new work role with its icon.
-- **Removed** — a work role removal with its role key and why.
+- **Role** — a role change (`change._tag` is `Added`, `Edited`, or `Removed`): adding a new work
+  role with its icon and responsibility, editing a role's icon and responsibility, or removing an
+  active work role with its role key and why.
 - **Settings** — project-wide retry limit and host wait.
 - **Contract** — promises between dependent parts of one parent task.
-- **Fix** — a direction, staffing, responsibility, settings, or contract change tied to a
-  raised task.
+- **Fix** — a direction, staffing, role, settings, or contract change tied to a raised task.
 
 Draft with `work onboard submit` and `move: open` or `move: submit`. Outside onboarding, a
 submitted proposal gets a fresh child review, except a Settings change: after activation the
@@ -154,11 +153,12 @@ results. The Major rule is that a change is Major when it:
 - adds or removes a staff member or changes a staff member's model;
 - removes an artifact.
 
-Every other change is Minor. A Role proposal is always Major. Settings stays the owner's own act
-through a relayed `Settings`. A role removal is always Major and applies folder-wide through the
-role's shared guidance item. Host and Pipeline cannot be removed. Existing work at a removed
-role may finish or move, its staff keep serving it until that work ends, no new task or review
-may be sent to it, and a later Role proposal may add it back.
+Every other change is Minor. A Role addition (`Added`) or removal (`Removed`) is always Major,
+while a Role edit (`Edited`) is judged by its change. Settings stays the owner's own act through
+a relayed `Settings`. A role removal applies folder-wide through the role's shared guidance item.
+Host and Pipeline cannot be removed. Existing work at a removed role may finish or move, its
+staff keep serving it until that work ends, no new task or review may be sent to it, and a later
+Role (`Added`) proposal may add it back.
 
 The Project page is read-only after onboarding. It shows the live workflow canvas, the
 guidance pipeline (including a Major proposal's change diff), the staff sidebar with usage and

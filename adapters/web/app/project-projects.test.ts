@@ -94,11 +94,14 @@ const proposal = proposalOf('proposal:plan', proposalValue, 4)
 
 const roleValue = Schema.decodeUnknownSync(ProposalValue)({
   _tag: 'Role',
-  name: 'Writer',
-  icon: 'https://example.test/roles/writer.svg',
-  summary,
-  introduction: 'Write the notes.',
-  duties: ['Write the notes.'],
+  change: {
+    _tag: 'Added',
+    name: 'Writer',
+    icon: 'https://example.test/roles/writer.svg',
+    summary,
+    introduction: 'Write the notes.',
+    duties: ['Write the notes.'],
+  },
 })
 const roleProposal = proposalOf('proposal:writer', roleValue, 5)
 

@@ -33,12 +33,14 @@ type ModelRole = 'Host' | 'Pipeline' | 'NewRole'
 const modelRoles = ['Host', 'Pipeline', 'NewRole'] as const
 const makerKey = RoleKey.make('role:maker')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Maker', icon: 'https://example.test/roles/maker.svg',
-  summary: { lead: 'Make the result.', points: ['Makes the assigned result.'] },
-  introduction: 'Read the brief and the direction.', duties: ['Make the assigned result.'],
+  _tag: 'Role', change: {
+    _tag: 'Added', name: 'Maker', icon: 'https://example.test/roles/maker.svg',
+    summary: { lead: 'Make the result.', points: ['Makes the assigned result.'] },
+    introduction: 'Read the brief and the direction.', duties: ['Make the assigned result.'],
+  },
 })
 const removalValue = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Removed', role: makerKey, why: 'The work no longer needs this role.',
+  _tag: 'Role', change: { _tag: 'Removed', role: makerKey, why: 'The work no longer needs this role.' },
 })
 const workDirection = Schema.decodeUnknownSync(Direction)({ ...direction, standards: [] })
 const traceOf = (kind: Kind) =>
@@ -113,7 +115,7 @@ const addRole = (journal: Journal, project: Project) => Effect.gen(function* () 
   if (!proposal) throw new Error('Missing role proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { findings: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+    input: { findings: evidence('Holds', 'Added'), risk: majorRisk('A role is added.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
   expect(roleOf(accepted.state.roles, makerKey)).toMatchObject({ name: 'Maker' })

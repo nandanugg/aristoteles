@@ -265,8 +265,11 @@ const flowDirection = Schema.decodeUnknownSync(Direction)({
 
 const roleGuidance = (owner: Role, lead: string, points: readonly string[]) =>
   Schema.decodeUnknownSync(ProposalValue)({
-    _tag: 'Role', name: String(owner.name), icon: owner.icon,
-    summary: { lead, points }, introduction: 'PRIVATE ROLE INTRODUCTION', duties: ['PRIVATE ROLE DUTY'],
+    _tag: 'Role',
+    change: {
+      _tag: 'Added', name: String(owner.name), icon: owner.icon,
+      summary: { lead, points }, introduction: 'PRIVATE ROLE INTRODUCTION', duties: ['PRIVATE ROLE DUTY'],
+    },
   })
 const staffFor = (workRoles: readonly Role[]) => Schema.decodeUnknownSync(Staff)({
   _tag: 'Staff', key: 'staff:worker', name: 'Worker', model: 'test-model', launch: 'agent',

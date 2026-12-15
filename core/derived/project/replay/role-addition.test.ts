@@ -17,8 +17,10 @@ const check = 'roleAddition'
 const kinds = ['success', 'fault', 'mutant'] as const
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
-  duties: ['Write the assigned result.'],
+  _tag: 'Role', change: {
+    _tag: 'Added', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
+    duties: ['Write the assigned result.'],
+  },
 })
 const traceOf = (kind: (typeof kinds)[number]) =>
   readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
@@ -61,7 +63,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           if (!proposal) throw new Error('Missing role proposal')
           const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
           const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-            input: { findings: evidence('Holds', 'Role'), risk: majorRisk() } },
+            input: { findings: evidence('Holds', 'Added'), risk: majorRisk() } },
             { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
           const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
           expect(roleOf(accepted.state.roles, roleKey)).toMatchObject({ name: 'Writer' })

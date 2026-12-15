@@ -130,13 +130,16 @@ const secondDirection = Schema.decodeUnknownSync(Direction)({
 })
 
 const checkerRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Checker', icon: 'http://127.0.0.1:1/checker.svg',
-  summary: {
-    lead: 'Checks every result against the evidence.',
-    points: ['It names each unmet rule.', 'It sends a failing result back with feedback.'],
+  _tag: 'Role',
+  change: {
+    _tag: 'Added', name: 'Checker', icon: 'http://127.0.0.1:1/checker.svg',
+    summary: {
+      lead: 'Checks every result against the evidence.',
+      points: ['It names each unmet rule.', 'It sends a failing result back with feedback.'],
+    },
+    introduction: privateText.roleIntroduction,
+    duties: [privateText.roleDuty],
   },
-  introduction: privateText.roleIntroduction,
-  duties: [privateText.roleDuty],
 })
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({
@@ -318,7 +321,7 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       const roleExpectations = [
         { name: 'Host', summary: hostRole.responsibility.value.summary, initial: 'H' },
         { name: 'Pipeline', summary: pipelineRole.responsibility.value.summary, initial: 'P' },
-        { name: 'Checker', summary: checkerRole.summary, initial: 'C' },
+        { name: 'Checker', summary: checkerRole.change.summary, initial: 'C' },
       ]
       for (const { name, summary, initial } of roleExpectations) {
         const card = roleCards.filter({ hasText: name }).first()

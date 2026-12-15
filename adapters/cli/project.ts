@@ -9,7 +9,7 @@ import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory, recordStaffCheck } from '../../core/actions/staff-session.ts'
 import { taskViewerModel } from '../../core/actions/task.ts'
 import {
-  Assessment, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFindings, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFindings, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFindings, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFindings, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type ProposalValue, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -357,6 +357,30 @@ const deleteProjectCommand = (
 }))
 
 
+const guidanceEntryLabel = (value: ProposalValue): string => {
+  switch (value._tag) {
+    case 'Role': {
+      switch (value.change._tag) {
+        case 'Added':
+        case 'Edited': return 'Role'
+        case 'Removed': return 'Removed'
+        default: {
+          const exhaustive: never = value.change
+          return exhaustive
+        }
+      }
+    }
+    case 'Direction':
+    case 'Staffing':
+    case 'Settings':
+    case 'Contract': return value._tag
+    default: {
+      const exhaustive: never = value
+      return exhaustive
+    }
+  }
+}
+
 const projectCommand = (
   parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1], name: ProjectName,
 ) => Effect.gen(function* () {
@@ -406,7 +430,7 @@ const projectCommand = (
       if (!existsSync(path)) return ['No shared guidance yet.']
       const entries = yield* Effect.scoped(Effect.map(openGuidanceStore(io.cwd, 'Read'), (store) => store.list()))
       return entries.length
-        ? entries.map((entry) => `${entry.kind}/${entry.name} v${entry.version}  ${entry.value._tag}`)
+        ? entries.map((entry) => `${entry.kind}/${entry.name} v${entry.version}  ${guidanceEntryLabel(entry.value)}`)
         : ['No shared guidance yet.']
     }
     if (act === 'show' && subject !== undefined && known([])) {
@@ -704,7 +728,7 @@ const projectCommand = (
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       return [...updates, 'Draft for review (proposal.json)', proposalReviewText(proposal.subject),
         proposalReviewDirection.name,
-        JSON.stringify(proposalReviewRules(proposal.subject.value._tag), null, 2),
+        JSON.stringify(proposalReviewRules(proposal.subject.value), null, 2),
         guideText('pointer/Review', { key: proposal.key, read: view.read }),
         continuation(view.read),
       ]

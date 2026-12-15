@@ -82,8 +82,8 @@ const draftedDirections = (project: Project): readonly Direction[] => {
 }
 
 // The roles in force for the owner: accepted project roles read through the shared guidance
-// snapshot, then the latest live onboarding Role/Responsibility proposals on top. An entry
-// without an owner-facing summary is not shown.
+// snapshot, then the latest live onboarding Role proposals on top. An entry without an
+// owner-facing summary is not shown.
 const effectiveRoles = (project: Project, guidance: Guidance) => {
   type RoleEntry = {
     readonly role: Role
@@ -110,25 +110,39 @@ const effectiveRoles = (project: Project, guidance: Guidance) => {
     .sort(byChanged)
   for (const proposal of proposals) {
     const value = proposal.subject.value
-    if (value._tag === 'Responsibility') {
-      const current = byKey.get(String(value.role))
-      if (current === undefined || !value.summary) continue
-      byKey.set(String(value.role), {
-        role: { ...current.role, icon: value.icon },
-        summary: value.summary,
-        fixed: current.fixed,
-      })
-    } else if (value._tag === 'Role') {
-      if (!value.summary) continue
-      const key = roleKeyFor(proposal.key)
-      const current = byKey.get(String(key))
-      byKey.set(String(key), {
-        role: current === undefined
-          ? { key, name: value.name, icon: value.icon }
-          : { ...current.role, name: value.name, icon: value.icon },
-        summary: value.summary,
-        fixed: current?.fixed ?? false,
-      })
+    if (value._tag !== 'Role') continue
+    switch (value.change._tag) {
+      case 'Added': {
+        if (!value.change.summary) break
+        const key = roleKeyFor(proposal.key)
+        const current = byKey.get(String(key))
+        byKey.set(String(key), {
+          role: current === undefined
+            ? { key, name: value.change.name, icon: value.change.icon }
+            : { ...current.role, name: value.change.name, icon: value.change.icon },
+          summary: value.change.summary,
+          fixed: current?.fixed ?? false,
+        })
+        break
+      }
+      case 'Edited': {
+        const current = byKey.get(String(value.change.role))
+        if (current === undefined || !value.change.summary) break
+        byKey.set(String(value.change.role), {
+          role: { ...current.role, icon: value.change.icon },
+          summary: value.change.summary,
+          fixed: current.fixed,
+        })
+        break
+      }
+      case 'Removed': {
+        byKey.delete(String(value.change.role))
+        break
+      }
+      default: {
+        const exhaustive: never = value.change
+        return exhaustive
+      }
     }
   }
   const entries: RoleEntry[] = []

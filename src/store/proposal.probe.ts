@@ -4,8 +4,9 @@ import { Authority, withStaffProbe, type AuthenticatedActor } from '../../core/a
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn, ApprovedFiles, hostRole, rolesOf,
-  Direction, Name, ProposalKey, ReviewFindings, Risk, RoleKey, Rationale, proposalReviewRules, settings,
-  type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
+  Direction, Name, ProposalKey, ReviewFindings, Risk, RoleKey, Rationale,
+  changeSizeReviewRule, proposalReviewDirection, proposalReviewRules, settings,
+  type ProposalValue, type Refusal, type RoleChange, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { ownerInput, pretrialInput, staffProbe, startSession, host, pipeline, session, staff } from './project.probe.ts'
@@ -98,13 +99,44 @@ export const stageNameFor = (
   if (!stage) throw new Error(`No stage with role ${role} reviewed by ${reviewer} in direction ${value.name}`)
   return stage.name
 }
+export type EvidenceSubject =
+  | ProposalValue
+  | Exclude<ProposalValue['_tag'], 'Role'>
+  | RoleChange['_tag']
+
+const rulesAndTag = (
+  target: EvidenceSubject,
+): Readonly<{ rules: ReturnType<typeof proposalReviewRules>; tag: ProposalValue['_tag'] }> => {
+  if (typeof target !== 'string')
+    return { rules: proposalReviewRules(target), tag: target._tag }
+  switch (target) {
+    case 'Settings':
+      return { rules: [], tag: 'Settings' }
+    case 'Direction':
+      return { rules: [...proposalReviewDirection.rules.Direction, changeSizeReviewRule], tag: 'Direction' }
+    case 'Staffing':
+      return { rules: [...proposalReviewDirection.rules.Staffing, changeSizeReviewRule], tag: 'Staffing' }
+    case 'Contract':
+      return { rules: [...proposalReviewDirection.rules.Contract, changeSizeReviewRule], tag: 'Contract' }
+    case 'Added':
+    case 'Edited':
+      return { rules: [...proposalReviewDirection.rules.Role, changeSizeReviewRule], tag: 'Role' }
+    case 'Removed':
+      return { rules: [changeSizeReviewRule], tag: 'Role' }
+    default: { const never: never = target; return never }
+  }
+}
+
 export const evidence = (
-  verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction',
-): ReviewFindings => Schema.decodeUnknownSync(ReviewFindings)({
-  outcomes: proposalReviewRules(kind).map((criterion) => ({ _tag: verdict, criterion, evidence: {
-    _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(kind),
-  } })), notes: [],
-})
+  verdict: 'Holds' | 'Breaks', target: EvidenceSubject = 'Direction',
+): ReviewFindings => {
+  const { rules, tag } = rulesAndTag(target)
+  return Schema.decodeUnknownSync(ReviewFindings)({
+    outcomes: rules.map((criterion) => ({ _tag: verdict, criterion, evidence: {
+      _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(tag),
+    } })), notes: [],
+  })
+}
 export const minorRisk: Of<typeof Risk> = { _tag: 'Minor' }
 export const majorRisk = (why = 'This changes the workflow.'): Of<typeof Risk> =>
   ({ _tag: 'Major', why: Rationale.make(why) })

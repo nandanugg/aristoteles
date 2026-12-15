@@ -61,7 +61,7 @@ relations and its standards carry what differs.
    evidence for the work, and the app-harness changes the owner must make.
 2. **Open and draft.** The host writes the opening file with the owner, the Host and Pipeline
    roles, the initial staff, and the subscription. It opens the project, then drafts the
-   Direction, Staffing, Responsibility, Role, Settings, and (when needed) Contract proposals.
+   Direction, Staffing, Role, Settings, and (when needed) Contract proposals.
    The page shows the drafts read-only; the owner answers Questions and asks for draft changes
    in conversation, and the host relays each checked act with their words.
 3. **Owner review and acceptance.** Onboarding runs once per folder. During onboarding the

@@ -13,20 +13,22 @@ import {
 import type { Project } from './records.ts'
 
 export const staffing = Schema.TaggedStruct('Staffing', StaffingPlan.fields)
-export const roleProposal = Schema.TaggedStruct('Role', { name: Name, icon: Address.Web, ...Responsibility.fields })
-export const roleRemoval = Schema.TaggedStruct('Removed', { role: RoleKey, why: Rationale })
+export const RoleChange = Schema.Union([
+  Schema.TaggedStruct('Added', { name: Name, icon: Address.Web, ...Responsibility.fields }),
+  Schema.TaggedStruct('Edited', { role: RoleKey, icon: Address.Web, ...Responsibility.fields }),
+  Schema.TaggedStruct('Removed', { role: RoleKey, why: Rationale }),
+])
+export type RoleChange = Of<typeof RoleChange>
+export const roleProposal = Schema.TaggedStruct('Role', { change: RoleChange })
 // A settings change is project-wide; each staff's model and launch stay in the staffing plan.
 export const settings = Schema.TaggedStruct('Settings', { retryLimit: RetryLimit, hostWait: HostWait })
 export type Settings = Of<typeof settings>
-const responsibility = Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey, icon: Address.Web })
 // A project proposal changes one of the project's own values; a contract proposal
 // carries promises and belongs to one parent task.
 export const ProjectProposal = Schema.Union([
   Direction,
   staffing,
-  responsibility,
   roleProposal,
-  roleRemoval,
   settings,
 ])
 export type ProjectProposal = Of<typeof ProjectProposal>
@@ -50,13 +52,19 @@ export const proposalItem = (proposal: Proposal): { readonly kind: Version['kind
   const value = proposal.subject.value
   switch (value._tag) {
     case 'Direction': return { kind: 'Direction', name: value.name }
-    case 'Role': return { kind: 'Role', name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
-    // One item per role: a responsibility edit or a removal is the role item's next version.
-    case 'Responsibility': return { kind: 'Role', name: Name.make(String(value.role)) }
-    case 'Removed': return { kind: 'Role', name: Name.make(String(value.role)) }
+    case 'Role': {
+      // One item per role: adding names role:<proposal>, editing or removing is that role's next version.
+      switch (value.change._tag) {
+        case 'Added': return { kind: 'Role', name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
+        case 'Edited':
+        case 'Removed': return { kind: 'Role', name: Name.make(String(value.change.role)) }
+        default: { const never: never = value.change; return never }
+      }
+    }
     case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
     case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
-    default: return undefined
+    case 'Contract': return undefined
+    default: { const never: never = value; return never }
   }
 }
 

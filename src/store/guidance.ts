@@ -12,7 +12,7 @@ import { Version, guidanceKey } from '../domain/project/version.ts'
 // The shared guidance store. It is one SQLite file per repository folder, separate from the
 // work journal: guidance accepted by any project in the folder is one item with numbered
 // versions, and every project follows the latest shared guidance.
-export const GUIDANCE_FORMAT = 8
+export const GUIDANCE_FORMAT = 9
 export const GUIDANCE_APPLICATION = 0x47554944 // "GUID"
 
 // A row is written Pending before its journal transaction, so it reserves the item's next
@@ -231,9 +231,7 @@ const store = (db: Database): GuidanceStore => {
   const checkValue = (input: { kind: Version['kind']; value: ProposalValue }): void => {
     if (input.value._tag === 'Contract')
       throw new GuidanceError(invalid('The guidance store holds no contract.'))
-    const matches = input.value._tag === input.kind ||
-      (input.kind === 'Role' && input.value._tag === 'Removed')
-    if (!matches)
+    if (input.value._tag !== input.kind)
       throw new GuidanceError(invalid(`A ${input.kind} item needs a ${input.kind} value.`))
   }
 

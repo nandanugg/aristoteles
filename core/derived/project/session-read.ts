@@ -37,13 +37,29 @@ export const sessionUpdates = (
           const proposal = event.input._tag === 'Proposal' ? project.proposals.get(event.input.proposal) : undefined
           if (proposal?.phase._tag !== 'Accepted') return false
           const value = proposal.subject.value
-          return value._tag === 'Responsibility' ? staff.roles.includes(value.role)
-            : value._tag === 'Role' ? pipeline || boundHost
-            : value._tag === 'Removed' ? pipeline || boundHost
-            : value._tag === 'Settings' ? pipeline || boundHost
+          switch (value._tag) {
+            case 'Role': {
+              const { change } = value
+              switch (change._tag) {
+                case 'Edited': return staff.roles.includes(change.role)
+                case 'Added':
+                case 'Removed': return pipeline || boundHost
+                default: {
+                  const _never: never = change
+                  return _never
+                }
+              }
+            }
+            case 'Settings': return pipeline || boundHost
             // A direction's artifact change is the whole project's admission basis.
-            : value._tag === 'Direction' ? true
-            : value._tag === 'Staffing' && (value.staff.has(staff.key) || addressed(actorFor(project, proposal.proposer)))
+            case 'Direction': return true
+            case 'Staffing': return value.staff.has(staff.key) || addressed(actorFor(project, proposal.proposer))
+            case 'Contract': return false
+            default: {
+              const _never: never = value
+              return _never
+            }
+          }
         }
         return event.from === 'Activating' && event.move === 'next' && event.input.session === session.key
       }

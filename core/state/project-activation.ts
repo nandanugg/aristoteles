@@ -58,9 +58,9 @@ const applyProjectPhaseRaw = (
       const removed = new Set<Of<typeof RoleKey>>([
         ...project.roles.removed.keys(),
         ...[...project.proposals.values()].flatMap(({ key, phase, subject }) =>
-          phase._tag === 'Removed' && subject.value._tag === 'Role' ? [roleKeyFor(key)] : []),
+          phase._tag === 'Removed' && subject.value._tag === 'Role' && subject.value.change._tag === 'Added' ? [roleKeyFor(key)] : []),
         ...[...project.proposals.values()].flatMap(({ phase, subject }) =>
-          phase._tag === 'Accepted' && subject.value._tag === 'Removed' ? [subject.value.role] : []),
+          phase._tag === 'Accepted' && subject.value._tag === 'Role' && subject.value.change._tag === 'Removed' ? [subject.value.change.role] : []),
       ])
       return Result.fail(refuse('InvalidInput', Rationale.make(missing.map((key) => removed.has(key)
         ? `${key} was removed; accept a direction and staffing that don't name it, or propose the role again`

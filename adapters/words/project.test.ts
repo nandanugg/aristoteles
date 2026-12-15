@@ -854,10 +854,13 @@ const applied = RelayedAct.make({
 describe('an accepted new role', () => {
   test('names the role and the duties the project accepts with it', () => {
     const text = roleEffectLines({
-      _tag: 'Role', name: Name.make('Writer'), icon: Address.Web.make('https://example.test/icons/writer.svg'),
-      summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
-      introduction: Introduction.make('Own the notes from draft to release.'),
-      duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
+      _tag: 'Role',
+      change: {
+        _tag: 'Added', name: Name.make('Writer'), icon: Address.Web.make('https://example.test/icons/writer.svg'),
+        summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
+        introduction: Introduction.make('Own the notes from draft to release.'),
+        duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
+      },
     }).join('\n')
 
     expect(text).toContain('Accept the role Writer')

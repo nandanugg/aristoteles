@@ -32,15 +32,45 @@ const versionFor = (proposal: Proposal): Of<typeof Version> | undefined => {
   return item ? { kind: item.kind, name: item.name, number: proposal.phase.number } : undefined
 }
 
-// A responsibility edit is the next version of its role's one Role item, so the stored value
-// is the whole role value the item holds.
+// A role edit is the next version of its role's one Role item, so the stored value
+// is the whole Role Added value the item holds.
 const storedValue = (project: Project, proposal: Proposal): Proposal['subject']['value'] | undefined => {
   const value = valueOfProposal(proposal)
-  if (value._tag === 'Contract') return undefined
-  if (value._tag !== 'Responsibility') return value
-  const role = roleOf(project.roles, value.role)
-  return role ? { _tag: 'Role', name: role.name, icon: value.icon,
-    summary: value.summary, introduction: value.introduction, duties: value.duties } : undefined
+  switch (value._tag) {
+    case 'Contract': return undefined
+    case 'Direction':
+    case 'Staffing':
+    case 'Settings': return value
+    case 'Role': {
+      const { change } = value
+      switch (change._tag) {
+        case 'Added':
+        case 'Removed': return value
+        case 'Edited': {
+          const role = roleOf(project.roles, change.role)
+          return role ? {
+            _tag: 'Role',
+            change: {
+              _tag: 'Added',
+              name: role.name,
+              icon: change.icon,
+              summary: change.summary,
+              introduction: change.introduction,
+              duties: change.duties,
+            },
+          } : undefined
+        }
+        default: {
+          const _never: never = change
+          return _never
+        }
+      }
+    }
+    default: {
+      const _never: never = value
+      return _never
+    }
+  }
 }
 
 const discardAll = (store: GuidanceStore, reserved: readonly ReservedGuidance[]): Effect.Effect<void, Refusal> =>
@@ -116,10 +146,15 @@ export const appendOpeningGuidance = (
     ]
     for (const role of openingRoles) {
       yield* keep('Role', Name.make(String(role.key)), {
-        _tag: 'Role', name: role.name, icon: role.icon,
-        summary: role.responsibility.value.summary,
-        introduction: role.responsibility.value.introduction,
-        duties: role.responsibility.value.duties,
+        _tag: 'Role',
+        change: {
+          _tag: 'Added',
+          name: role.name,
+          icon: role.icon,
+          summary: role.responsibility.value.summary,
+          introduction: role.responsibility.value.introduction,
+          duties: role.responsibility.value.duties,
+        },
       })
     }
     const plan = staffing.make({ staff: new Map([[input.staff.key, input.staff]]),

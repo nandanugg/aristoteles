@@ -67,8 +67,8 @@ test('the host sends a checked brief once activation starts work and its basis s
     expect(taskReviewer(task)).toBe(pipeline.key)
     expect(task.reviewerResponsibility).toMatchObject({ number: pipeline.responsibility.number, value: pipeline.responsibility.value })
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:new-worker-responsibility') } as const
-    const value = { _tag: 'Responsibility', role: host.key, icon: host.icon, ...host.responsibility.value,
-      summary: Summary.make({ lead: Words.make('A newer role summary'), points: [Words.make('The role describes its output.')] }) }
+    const value = { _tag: 'Role', change: { _tag: 'Edited', role: host.key, icon: host.icon, ...host.responsibility.value,
+      summary: Summary.make({ lead: Words.make('A newer role summary'), points: [Words.make('The role describes its output.')] }) } }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value } })
     const edits = submitted.state.proposals.get(line.key)!
@@ -76,10 +76,10 @@ test('the host sends a checked brief once activation starts work and its basis s
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
     const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() },
+      ...line, move: 'review', input: { findings: evidence('Holds', 'Edited'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(responsibilityOf(edited.state, host.key)?.value.summary).toEqual(value.summary)
+    expect(responsibilityOf(edited.state, host.key)?.value.summary).toEqual(value.change.summary)
     expect(edited.state.tasks.get(draft.key)?.responsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
     const revised = yield* acceptDirection(journal, edited.state, {
       ...task.direction.value,
@@ -171,10 +171,10 @@ test('staff output carries staff text and no owner summary lead', () => withJour
     const sent = yield* sendDraft(journal, started)
     const task = sent.state.tasks.get(taskKey)!
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:staff-output-responsibility') } as const
-    const value = { _tag: 'Responsibility', role: host.key, icon: host.icon, ...host.responsibility.value,
+    const value = { _tag: 'Role', change: { _tag: 'Edited', role: host.key, icon: host.icon, ...host.responsibility.value,
       summary: Summary.make({ lead: Words.make('Responsibility owner lead.'), points: [Words.make('Responsibility owner point.')] }),
       introduction: 'Responsibility staff introduction',
-      duties: ['Responsibility staff duty'] }
+      duties: ['Responsibility staff duty'] } }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value } })
     const edits = submitted.state.proposals.get(line.key)!
@@ -182,7 +182,7 @@ test('staff output carries staff text and no owner summary lead', () => withJour
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
     const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() },
+      ...line, move: 'review', input: { findings: evidence('Holds', 'Edited'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     const staffDirection = Schema.decodeUnknownSync(Direction)({

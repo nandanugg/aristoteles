@@ -98,10 +98,12 @@ const direction = Schema.decodeUnknownSync(Direction)({
 
 const guidanceEntries: ReadonlyArray<readonly [Of<typeof Name>, ProposalValue]> = [
   [Name.make(`Role/${host.key}@1`), Schema.decodeUnknownSync(ProposalValue)({
-    _tag: 'Role', name: host.name, icon: host.icon, ...host.responsibility.value,
+    _tag: 'Role',
+    change: { _tag: 'Added', name: host.name, icon: host.icon, ...host.responsibility.value },
   })],
   [Name.make(`Role/${pipeline.key}@1`), Schema.decodeUnknownSync(ProposalValue)({
-    _tag: 'Role', name: pipeline.name, icon: pipeline.icon, ...pipeline.responsibility.value,
+    _tag: 'Role',
+    change: { _tag: 'Added', name: pipeline.name, icon: pipeline.icon, ...pipeline.responsibility.value },
   })],
   [Name.make('Staffing/staffing@1'), Schema.decodeUnknownSync(ProposalValue)({
     _tag: 'Staffing',

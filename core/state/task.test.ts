@@ -924,7 +924,7 @@ const acceptResponsibility = (
   if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
     throw new Error('Missing assigned responsibility review')
   const reviewed = yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Edited'), risk: minorRisk },
   }, { _tag: 'Review', session: live, ...line, queuedIn: reviewing.phase.assignment.queuedIn })
   if (reviewed.state.proposals.get(key)?.phase._tag === 'Accepted') return reviewed.state
   return (yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })).state
@@ -936,10 +936,12 @@ const acceptedHostResponsibility = (journal: Journal) => Effect.gen(function* ()
   const role = hostRole(started)
   const previous = responsibilityOf(started, role.key)!
   const value = Schema.decodeUnknownSync(ProposalValue)({
-    _tag: 'Responsibility', role: role.key, icon: role.icon,
-    summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
-    introduction: 'Read the result first',
-    duties: ['Write the result', 'Name the evidence'],
+    _tag: 'Role', change: {
+      _tag: 'Edited', role: role.key, icon: role.icon,
+      summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
+      introduction: 'Read the result first',
+      duties: ['Write the result', 'Name the evidence'],
+    },
   })
   const accepted = yield* acceptResponsibility(journal, started, value, ProposalKey.make('proposal:responsibility-host'))
   const current = responsibilityOf(accepted, role.key)!

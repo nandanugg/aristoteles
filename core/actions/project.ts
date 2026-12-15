@@ -96,9 +96,20 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   const moves: MoveInput[] = []
   const from = project.phase._tag
   const value = proposal.subject.value
-  if (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
-      value._tag === 'Removed' || value._tag === 'Settings')
-    moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
+  switch (value._tag) {
+    case 'Staffing':
+    case 'Role':
+    case 'Settings':
+      moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
+      break
+    case 'Direction':
+    case 'Contract':
+      break
+    default: {
+      const _never: never = value
+      void _never
+    }
+  }
   const applyDirection = directionApplyMove(project, history.guidance, proposal)
   if (applyDirection) moves.push(applyDirection)
   if (proposal.subject._tag === 'Fix')
@@ -715,13 +726,30 @@ const moveFor = (
         if (current.retryLimit === value.retryLimit && current.hostWait === value.hostWait)
           return Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
       }
-      const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
-        : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
-          : value._tag === 'Removed' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
-          : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
-            : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
-              : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + request.key.slice('proposal:'.length)) }
-                : undefined
+      const item: { readonly kind: Version['kind']; readonly name: Of<typeof Name> } | undefined = (() => {
+        switch (value._tag) {
+          case 'Direction': return { kind: 'Direction', name: value.name }
+          case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
+          case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
+          case 'Role': {
+            const { change } = value
+            switch (change._tag) {
+              case 'Added': return { kind: 'Role', name: Name.make('role:' + request.key.slice('proposal:'.length)) }
+              case 'Edited':
+              case 'Removed': return { kind: 'Role', name: Name.make(String(change.role)) }
+              default: {
+                const _never: never = change
+                return _never
+              }
+            }
+          }
+          case 'Contract': return undefined
+          default: {
+            const _never: never = value
+            return _never
+          }
+        }
+      })()
       const latest = item ? latestGuidance(history.guidance, item.kind, item.name) : undefined
       const previous = latest && item
         ? { _tag: 'Version' as const, version: { ...item, number: latest.number } }
@@ -1016,12 +1044,19 @@ const openingDiffers = (
 ): string | undefined => {
   const roles = new Map<string, ProposalValue>()
   for (const { name, value } of latestGuidanceItems(guidance, 'Role'))
-    if (value._tag === 'Role') roles.set(String(name), value)
+    if (value._tag === 'Role' && value.change._tag === 'Added') roles.set(String(name), value)
   const openingRoles = [input.roles.host, input.roles.pipeline, ...input.roles.work.values()]
   if (openingRoles.length !== roles.size) return 'The opening roles differ from the folder guidance.'
   for (const role of openingRoles) {
-    const value: ProposalValue = { _tag: 'Role', name: role.name, icon: role.icon,
-      ...role.responsibility.value }
+    const value: ProposalValue = {
+      _tag: 'Role',
+      change: {
+        _tag: 'Added',
+        name: role.name,
+        icon: role.icon,
+        ...role.responsibility.value,
+      },
+    }
     const stored = roles.get(String(role.key))
     if (!stored || !sameGuidanceValue(stored, value))
       return 'The opening roles differ from the folder guidance.'

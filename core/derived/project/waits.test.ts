@@ -782,10 +782,12 @@ test('projectTaskWords renders a sent task’s pinned responsibility', () => wit
     const proposalKey = ProposalKey.make('proposal:responsibility-brief')
     const proposalLine = { line: 'Proposal', key: proposalKey } as const
     const value = Schema.decodeUnknownSync(ProposalValue)({
-      _tag: 'Responsibility', role: role.key, icon: role.icon,
-      summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
-      introduction: 'Read the result first',
-      duties: ['Write the result', 'Name the evidence'],
+      _tag: 'Role', change: {
+        _tag: 'Edited', role: role.key, icon: role.icon,
+        summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
+        introduction: 'Read the result first',
+        duties: ['Write the result', 'Name the evidence'],
+      },
     })
     const drafted = yield* cliProposal(journal, started, {
       ...proposalLine, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
@@ -796,7 +798,7 @@ test('projectTaskWords renders a sent task’s pinned responsibility', () => wit
     if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
       throw new Error('Missing assigned responsibility review')
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...proposalLine, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: minorRisk },
+      ...proposalLine, move: 'review', input: { findings: evidence('Holds', 'Edited'), risk: minorRisk },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: reviewing.phase.assignment.queuedIn })
     const accepted = reviewed.state.proposals.get(proposalKey)?.phase._tag === 'Accepted'
       ? reviewed.state
