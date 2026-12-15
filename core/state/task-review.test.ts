@@ -6,7 +6,7 @@ import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   CommandOutcome, ContractText, Direction, LiveSession, ProposalKey, ReadPosition, StaffKey, StaffSessionKey, TaskKey,
-  staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project,
+  acceptedContract, staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { fold } from './project.ts'
@@ -143,6 +143,79 @@ test('a recheck review on a Parallel leaf that breaks a Contract promise raises 
       cause: { _tag: 'Work', reason: 'ContractWrong' },
       retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise', promises: [{ text: promises('v2')[0] }] } },
     })
+  })))))
+
+const contractQuote = (file: string) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 } },
+})
+const contractFacts = (criteria: readonly { readonly _tag: string }[], file: string) =>
+  criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => ({
+    _tag: 'Holds' as const, criterion, evidence: contractQuote(file),
+  }))
+const assignedContractRecheck = (journal: Journal, keyName: string) => Effect.gen(function* () {
+  const partKey = TaskKey.make('task:' + keyName)
+  const file = `${keyName}.txt`
+  let project = yield* projectFor(journal)
+  project = yield* openParent(journal, project, parentKey, plan(part(keyName), part(`${keyName}-sibling`)))
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1', makerSession)
+  const previous = acceptedContract(project, parentKey)!
+  project = yield* finishPart(journal, project, partKey, file)
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v2'), 'v2', makerSession)
+  const current = acceptedContract(project, parentKey)!
+  const ready = yield* recordTaskCommands(journal, partKey, project.read, [])
+  const assigned = yield* startChild(journal, ready.state, partKey, session, 'Review')
+  return { state: assigned.state, partKey, file, previous, current }
+})
+
+test('taskReviewCriteria on an assigned contract recheck returns only the current contract’s promises', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, partKey } = yield* assignedContractRecheck(journal, 'recheck-criteria')
+    const criteria = taskReviewCriteria(state, state.tasks.get(partKey)!)
+    expect(criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) =>
+      criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
+  })))))
+
+test('submitting a contract recheck review with withdrawn contract promises is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, partKey, file } = yield* assignedContractRecheck(journal, 'recheck-withdrawn')
+    const withdrawn = contractFacts(promises('v1').map((text) => ({ _tag: 'Contract' as const, text })), file)
+    const refused = yield* Effect.result(submitReview(journal, state, partKey, { outcomes: withdrawn, findings: [] }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))))
+
+test('submitting a contract recheck review with the current contract’s promises completes the part to Done with those outcomes', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, partKey, file } = yield* assignedContractRecheck(journal, 'recheck-complete')
+    const current = contractFacts(taskReviewCriteria(state, state.tasks.get(partKey)!), file)
+    const done = yield* submitReview(journal, state, partKey, { outcomes: current, findings: [] })
+    const phase = done.state.tasks.get(partKey)?.phase
+    expect(phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
+    if (phase?._tag !== 'Done' || phase.result._tag !== 'Attempt')
+      throw new Error('Expected the recheck to complete on the current contract')
+    expect(phase.outcomes.flatMap((outcome) => 'criterion' in outcome && outcome.criterion._tag === 'Contract'
+      ? [outcome.criterion.text] : [])).toEqual([...promises('v2')])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
+  })))))
+
+test('completing a contract recheck preserves the attempt’s original contract version without storing a reviewed pin', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, partKey, file, previous, current } = yield* assignedContractRecheck(journal, 'recheck-pin')
+    const outcomes = contractFacts(taskReviewCriteria(state, state.tasks.get(partKey)!), file)
+    const done = yield* submitReview(journal, state, partKey, { outcomes, findings: [] })
+    const phase = done.state.tasks.get(partKey)?.phase
+    if (phase?._tag !== 'Done' || phase.result._tag !== 'Attempt')
+      throw new Error('Expected the recheck to complete on the current contract')
+    expect(current.acceptedIn).toBeGreaterThan(previous.acceptedIn)
+    expect(phase.result.attempt.contract).toMatchObject({
+      _tag: 'Present', version: { acceptedIn: previous.acceptedIn },
+    })
+    expect(phase).not.toHaveProperty('reviewed')
   })))))
 
 const serialFirst = TaskKey.make('task:serial-overlap-first')
