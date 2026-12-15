@@ -95,7 +95,7 @@ const encodeTask = Schema.encodeSync(Task)
 const projectOf = (tasks: readonly Task[]): Project =>
   Schema.decodeUnknownSync(Project)({
     owner: { _tag: 'Human' },
-    roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole] },
+    roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole], removed: [] },
     openedIn: 1,
     proposals: [], sessions: [],
     tasks: tasks.map((task) => encodeTask(task)),
@@ -155,7 +155,7 @@ test('a finished task takes its finished time from the event named by changedIn'
     doneEvent(String(key), Number(number), at),
   ]
   const [row] = finishedTasks(projectOf([task]), events)
-  expect(row?.finishedAt).toBe(at)
+  expect(row?.finishedAt.epochMilliseconds).toBe(at)
 })
 
 test('a replaced Done part is left out of finished tasks', () => {

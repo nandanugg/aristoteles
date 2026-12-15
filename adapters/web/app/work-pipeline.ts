@@ -39,12 +39,12 @@ export { pipelineHeaderWords } from '../../words/project.ts'
 
 // The pipeline's stages fix order and wording; Accepted and Removed are not shown (P7).
 export const PIPELINE_STAGES = [
-  { stage: 'Drafting', label: pipelineStageWords('Drafting') },
-  { stage: 'Reviewing', label: pipelineStageWords('Reviewing') },
-  { stage: 'WaitingForOwner', label: pipelineStageWords('WaitingForOwner') },
+  { stage: 'Drafting', label: Words.make(pipelineStageWords('Drafting')) },
+  { stage: 'Reviewing', label: Words.make(pipelineStageWords('Reviewing')) },
+  { stage: 'WaitingForOwner', label: Words.make(pipelineStageWords('WaitingForOwner')) },
 ] as const satisfies readonly {
   readonly stage: 'Drafting' | 'Reviewing' | 'WaitingForOwner'
-  readonly label: string
+  readonly label: Of<typeof Words>
 }[]
 export type PipelineStage = (typeof PIPELINE_STAGES)[number]['stage']
 
@@ -118,7 +118,7 @@ export const pipelineSummary = (value: ProposalValue): Summary | undefined =>
     ? value.summary
     : undefined
 
-export interface PipelineCard {
+interface PipelineCard {
   readonly key: Proposal['key']
   readonly proposal: Proposal
   readonly stage: PipelineStage
@@ -155,9 +155,9 @@ export const pipelineCards = (
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = guidanceOfProject(project),
 ): readonly PipelineCard[] => pipelineProposals(project).map((proposal) => cardOf(project, guidance, proposal))
 
-export interface PipelineColumn {
+interface PipelineColumn {
   readonly stage: PipelineStage
-  readonly label: (typeof PIPELINE_STAGES)[number]['label']
+  readonly label: Of<typeof Words>
   readonly cards: readonly PipelineCard[]
 }
 
@@ -171,7 +171,7 @@ export const pipelineColumns = (
   }))
 }
 
-export interface PipelineSelection {
+interface PipelineSelection {
   readonly columns: readonly PipelineColumn[]
   readonly cards: readonly PipelineCard[]
   readonly waiting: readonly PipelineCard[]
@@ -187,7 +187,7 @@ export const selectPipeline = (
   return { columns, cards, waiting }
 }
 
-export interface PipelineDiffLine {
+interface PipelineDiffLine {
   readonly kind: 'add' | 'remove'
   readonly text: Of<typeof Words>
 }
@@ -470,11 +470,6 @@ export const pipelineDiff = (
   return lines
 }
 
-export interface WorkPipelineProps {
-  readonly project: Project
-  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-}
-
 const canOpenDiff = (card: PipelineCard): boolean =>
   card.stage === 'WaitingForOwner' && card.risk?._tag === 'Major'
 
@@ -549,7 +544,10 @@ const diffModal = (
   })
 }
 
-function WorkPipeline({ project, guidance }: WorkPipelineProps) {
+function WorkPipeline({ project, guidance }: {
+  readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
+}) {
   const [folded, setFolded] = useState(false)
   const [selected, setSelected] = useState<Proposal['key'] | null>(null)
   const selection = selectPipeline(project, guidance)
@@ -583,7 +581,13 @@ function WorkPipeline({ project, guidance }: WorkPipelineProps) {
   </section>`
 }
 
-export const workPipeline = (props: WorkPipelineProps, key?: string | number): ReturnType<typeof html> =>
+export const workPipeline = (
+  props: Parameters<typeof WorkPipeline>[0],
+  key?: string | number,
+): ReturnType<typeof html> =>
   html`<${WorkPipeline} ...${props} key=${key} />`
-export const pipelineBar = (props: WorkPipelineProps, key?: string | number): ReturnType<typeof html> =>
+export const pipelineBar = (
+  props: Parameters<typeof WorkPipeline>[0],
+  key?: string | number,
+): ReturnType<typeof html> =>
   html`<${WorkPipeline} ...${props} key=${key} />`

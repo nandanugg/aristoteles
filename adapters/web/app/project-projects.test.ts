@@ -8,7 +8,7 @@ import {
   Direction, EventNumber, Name, ProjectName, Proposal, ProposalValue, Question, Task,
   type Of,
 } from '../../../core/schema/project.ts'
-import { projectProjects, type ProjectProjectsProps } from './project-projects.ts'
+import { projectProjects } from './project-projects.ts'
 
 const name = (value: string): Of<typeof Name> => Schema.decodeUnknownSync(Name)(value)
 const project = (value: string): Of<typeof ProjectName> => Schema.decodeUnknownSync(ProjectName)(value)
@@ -169,7 +169,9 @@ const anchors = (view: unknown) => findNodes(view, (type) => type === 'a')
 const anchorFor = (view: unknown, projectName: string): Found | undefined =>
   anchors(view).find(({ props }) => props.href === `/open?project=${projectName}`)
 
-const baseProps = (over: Partial<ProjectProjectsProps> = {}): ProjectProjectsProps => ({
+const baseProps = (
+  over: Partial<Parameters<typeof projectProjects>[0]> = {},
+): Parameters<typeof projectProjects>[0] => ({
   folder: 'my-app',
   projects: [
     card('alpha', ['First work', 'Second work', 'Third work'], [taskWait, questionWait]),

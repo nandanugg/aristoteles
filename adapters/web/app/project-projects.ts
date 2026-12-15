@@ -12,19 +12,15 @@ import {
   projectProjectsLoading, projectProjectsUnavailableWords,
 } from '../../words/project.ts'
 
-export type ProjectProjectsState =
-  | Readonly<{ readonly _tag: 'Ready' }>
-  | Readonly<{ readonly _tag: 'Loading' }>
-  | Readonly<{ readonly _tag: 'Unavailable'; readonly problem: string }>
-
-export interface ProjectProjectsProps {
+function ProjectProjects({ folder, projects, current, state }: {
   readonly folder: string
   readonly projects: readonly ProjectCard[]
   readonly current: Of<typeof ProjectName>
-  readonly state: ProjectProjectsState
-}
-
-function ProjectProjects({ folder, projects, current, state }: ProjectProjectsProps) {
+  readonly state:
+    | Readonly<{ readonly _tag: 'Ready' }>
+    | Readonly<{ readonly _tag: 'Loading' }>
+    | Readonly<{ readonly _tag: 'Unavailable'; readonly problem: string }>
+}) {
   const body = state._tag === 'Loading'
     ? html`<p class="prn">${projectProjectsLoading}</p>`
     : state._tag === 'Unavailable'
@@ -56,5 +52,8 @@ function ProjectProjects({ folder, projects, current, state }: ProjectProjectsPr
   </section>`
 }
 
-export const projectProjects = (props: ProjectProjectsProps, key?: string | number): ReturnType<typeof html> =>
+export const projectProjects = (
+  props: Parameters<typeof ProjectProjects>[0],
+  key?: string | number,
+): ReturnType<typeof html> =>
   html`<${ProjectProjects} ...${props} key=${key} />`

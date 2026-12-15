@@ -1,10 +1,11 @@
 // The left slide-in sidebar: finished tasks and browser-local display settings. Nothing here
 // changes the project; the finished list derives from the project and its journal events.
+import { DateTime } from 'effect'
 import { html } from 'htm/preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import {
   runRoot, taskMembership,
-  type Of, type Project, type StoredEvent, type Task, type TaskKey,
+  type Name, type Of, type Project, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../../../core/schema/project.ts'
 import { icon, icons } from './icons.ts'
 import { ticketColour } from './ticket-colour.ts'
@@ -22,15 +23,14 @@ export { finishedTimeWords } from '../../words/project.ts'
 
 export const FINISHED_TASKS_LIMIT = 10
 
-export interface FinishedTask {
+type FinishedTask = Readonly<{
   readonly task: Task
   readonly key: Of<typeof TaskKey>
-  readonly title: string
+  readonly title: Of<typeof Name>
   readonly ticket: Of<typeof TaskKey>
-  readonly ticketTitle: string
-  readonly colour: string
-  readonly finishedAt: number
-}
+  readonly ticketTitle: Of<typeof Name>
+  readonly finishedAt: Of<typeof Timestamp>
+}>
 
 // Done current tasks, newest first by the time of the event that finished them, at most the
 // last ten. Replaced parts are history and do not appear.
@@ -45,27 +45,24 @@ export const finishedTasks = (
       return {
         task,
         key: task.key,
-        title: String(task.name),
+        title: task.name,
         ticket: root.key,
-        ticketTitle: String(root.name),
-        colour: ticketColour(root.key),
-        finishedAt: eventByNumber.get(task.changedIn)?.at.epochMilliseconds ?? 0,
+        ticketTitle: root.name,
+        finishedAt: eventByNumber.get(task.changedIn)?.at ?? DateTime.makeUnsafe(0),
       }
     })
-    .sort((left, right) => right.finishedAt - left.finishedAt
+    .sort((left, right) => right.finishedAt.epochMilliseconds - left.finishedAt.epochMilliseconds
       || Number(right.task.changedIn) - Number(left.task.changedIn)
       || String(left.key).localeCompare(String(right.key)))
     .slice(0, FINISHED_TASKS_LIMIT)
 }
 
-export interface WorkSidebarProps {
+function WorkSidebar({ project, events, openTask, onClose }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
   readonly openTask: (key: Of<typeof TaskKey>) => void
   readonly onClose: () => void
-}
-
-function WorkSidebar({ project, events, openTask, onClose }: WorkSidebarProps) {
+}) {
   const { preferences, setTheme, setAnimation, setSound, setAlert, testSound } = useDisplayPreferences()
   const close = useRef<HTMLButtonElement>(null)
   // The listener is attached before paint, so an Escape pressed as soon as the drawer appears
@@ -95,8 +92,8 @@ function WorkSidebar({ project, events, openTask, onClose }: WorkSidebarProps) {
           : html`<ol class="dlist">
               ${finished.map((row) => html`<li key=${row.key}>
                 <button class="dt" type="button" onClick=${() => openTask(row.key)}>
-                  <span><i style=${{ background: row.colour }} aria-hidden="true"></i>${row.title}</span>
-                  <small>${finishedTaskLineWords(row.ticketTitle, row.finishedAt)}</small>
+                  <span><i style=${{ background: ticketColour(row.ticket) }} aria-hidden="true"></i>${row.title}</span>
+                  <small>${finishedTaskLineWords(row.ticketTitle, row.finishedAt.epochMilliseconds)}</small>
                 </button>
               </li>`)}
               <li class="prn">${sidebarOlderWorkWords}</li>

@@ -8,7 +8,6 @@ import {
 import {
   PIPELINE_STAGES, isPipelineProposal, pipelineAuthor, pipelineColumns, pipelineDiff, pipelineHeaderWords,
   pipelineProposals, pipelineRisk, pipelineTitle, previousAcceptedValue, selectPipeline,
-  type PipelineDiffLine,
 } from './work-pipeline.ts'
 
 
@@ -164,7 +163,9 @@ const project = (
 const guidance = (entries: readonly (readonly [string, ProposalValue])[]) =>
   new Map<Of<typeof Name>, ProposalValue>(entries.map(([key, value]) => [Name.make(key), value]))
 
-const hasLine = (lines: readonly PipelineDiffLine[], kind: PipelineDiffLine['kind'], text: string): boolean =>
+type DiffLine = ReturnType<typeof pipelineDiff>[number]
+
+const hasLine = (lines: readonly DiffLine[], kind: DiffLine['kind'], text: string): boolean =>
   lines.some((line) => line.kind === kind && line.text.includes(text))
 
 describe('pipeline selection', () => {
@@ -198,7 +199,7 @@ describe('pipeline selection', () => {
     expect(isPipelineProposal(proposals[8]!)).toBe(false)
 
     const selection = selectPipeline(current, new Map())
-    expect(PIPELINE_STAGES.map(({ stage, label }) => [stage, label])).toEqual([
+    expect(PIPELINE_STAGES.map(({ stage, label }) => [stage, String(label)])).toEqual([
       ['Drafting', 'Drafting'], ['Reviewing', 'Reviewing'], ['WaitingForOwner', 'Waits for you'],
     ])
     expect(selection.columns.map((column) => column.stage)).toEqual(['Drafting', 'Reviewing', 'WaitingForOwner'])

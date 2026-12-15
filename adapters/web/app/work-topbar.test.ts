@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
 import { Name, TaskKey, type Of } from '../../../core/schema/project.ts'
 import { TICKET_PALETTE, ticketColour } from './ticket-colour.ts'
-import { workTopbar, type WorkTopbarProps } from './work-topbar.ts'
+import { workTopbar } from './work-topbar.ts'
 
 const key = (value: string): Of<typeof TaskKey> => Schema.decodeUnknownSync(TaskKey)(value)
 const name = (value: string): Of<typeof Name> => Schema.decodeUnknownSync(Name)(value)
@@ -52,7 +52,9 @@ const findNodes = (
 const ticketAlpha = { key: key('task:alpha'), name: name('Alpha ticket') }
 const ticketBeta = { key: key('task:beta'), name: name('Beta ticket') }
 
-const baseProps = (over: Partial<WorkTopbarProps> = {}): WorkTopbarProps => ({
+const baseProps = (
+  over: Partial<Parameters<typeof workTopbar>[0]> = {},
+): Parameters<typeof workTopbar>[0] => ({
   folder: 'my-app',
   project: 'behaviour-tickets',
   screen: 'work',

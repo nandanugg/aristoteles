@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 import { expect, test } from 'bun:test'
+import { DateTime } from 'effect'
 import type { VNode } from 'preact'
 import {
   connectionAfterFailure, connectionAfterSuccess, connectionAgeMs, connectionBanner,
@@ -10,25 +11,25 @@ const firstSuccess = (now: number): PageConnection => connectionAfterSuccess(now
 
 test('a successful read is live at its time', () => {
   const connection = firstSuccess(1_700_000_000_000)
-  expect(connection).toEqual({ _tag: 'Live', at: 1_700_000_000_000 })
+  expect(connection).toEqual({ _tag: 'Live', at: DateTime.makeUnsafe(1_700_000_000_000) })
   expect(connectionStale(connection)).toBe(false)
 })
 
 test('failure after success uses the last success time and keeps it across retries', () => {
   const live = firstSuccess(1_000)
   const firstFailure = connectionAfterFailure(live, 2_000)
-  expect(firstFailure).toEqual({ _tag: 'Stale', since: 1_000 })
+  expect(firstFailure).toEqual({ _tag: 'Stale', since: DateTime.makeUnsafe(1_000) })
   expect(connectionSince(firstFailure)).toBe(1_000)
   expect(connectionStale(firstFailure)).toBe(true)
   expect(connectionAfterFailure(firstFailure, 5_000)).toEqual({
-    _tag: 'Stale', since: 1_000,
+    _tag: 'Stale', since: DateTime.makeUnsafe(1_000),
   })
 })
 
 test('a later success clears stale and becomes live at the new time', () => {
   const stale = connectionAfterFailure(firstSuccess(1_000), 2_000)
   const recovered = connectionAfterSuccess(3_000)
-  expect(recovered).toEqual({ _tag: 'Live', at: 3_000 })
+  expect(recovered).toEqual({ _tag: 'Live', at: DateTime.makeUnsafe(3_000) })
   expect(connectionStale(recovered)).toBe(false)
   expect(connectionBannerText(stale)).not.toBeNull()
   expect(connectionBannerText(recovered)).toBeNull()
@@ -36,7 +37,7 @@ test('a later success clears stale and becomes live at the new time', () => {
 
 test('failure before any success uses the first failure time', () => {
   expect(connectionAfterFailure(null, 2_500)).toEqual({
-    _tag: 'Stale', since: 2_500,
+    _tag: 'Stale', since: DateTime.makeUnsafe(2_500),
   })
 })
 

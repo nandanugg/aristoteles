@@ -14,29 +14,23 @@ import {
 import { icon, icons } from './icons.ts'
 import { ticketColour } from './ticket-colour.ts'
 
-export interface WorkTopbarTicket {
-  readonly key: Of<typeof TaskKey>
-  readonly name: Of<typeof Name>
-}
-
-export type WorkTopbarScreen = 'onboarding' | 'work' | 'projects'
-
-export interface WorkTopbarProps {
-  readonly folder: string
-  readonly project: string
-  readonly screen: WorkTopbarScreen
-  readonly sidebarOpen: boolean
-  readonly onToggleSidebar: () => void
-  readonly onShowProjects: () => void
-  readonly tickets: readonly WorkTopbarTicket[]
-  readonly selectedTicket: Of<typeof TaskKey> | null
-  readonly onSelectTicket: (key: Of<typeof TaskKey> | null) => void
-}
-
 function WorkTopbar({
   folder, project, screen, sidebarOpen, onToggleSidebar, onShowProjects,
   tickets, selectedTicket, onSelectTicket,
-}: WorkTopbarProps) {
+}: {
+  readonly folder: string
+  readonly project: string
+  readonly screen: 'onboarding' | 'work' | 'projects'
+  readonly sidebarOpen: boolean
+  readonly onToggleSidebar: () => void
+  readonly onShowProjects: () => void
+  readonly tickets: readonly {
+    readonly key: Of<typeof TaskKey>
+    readonly name: Of<typeof Name>
+  }[]
+  readonly selectedTicket: Of<typeof TaskKey> | null
+  readonly onSelectTicket: (key: Of<typeof TaskKey> | null) => void
+}) {
   const projects = screen === 'projects'
   return html`<header class="lean wp-topbar">
     <div class="hd">
@@ -68,5 +62,8 @@ function WorkTopbar({
   </header>`
 }
 
-export const workTopbar = (props: WorkTopbarProps, key?: string | number): ReturnType<typeof html> =>
+export const workTopbar = (
+  props: Parameters<typeof WorkTopbar>[0],
+  key?: string | number,
+): ReturnType<typeof html> =>
   html`<${WorkTopbar} ...${props} key=${key} />`

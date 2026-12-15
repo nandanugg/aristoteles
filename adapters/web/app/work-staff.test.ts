@@ -8,8 +8,8 @@ import {
   rememberProjectGuidance, runnerId, type Of, type ProposalValue, type Project as ProjectRecord, type Task as TaskRecord,
 } from '../../../core/schema/project.ts'
 import {
-  SHORT_TITLE_LENGTH, orderedStaff, shortTitle, staffInitials, staffRoleNames, staffRows, staffRunnerView, staffTasks,
-  workStaff,
+  SHORT_TITLE_LENGTH, orderedStaff, shortTitle, staffActive, staffInitials, staffRoleNames, staffRows,
+  staffRunnerView, staffTasks, workStaff,
 } from './work-staff.ts'
 import { threadHref } from './model.ts'
 
@@ -142,25 +142,25 @@ describe('staff ordering and roles', () => {
     ])
   })
   test('staffRoleNames resolves each staff role through the project roles', () => {
-    expect(staffRoleNames(project, hostStaff)).toEqual(['Host', 'Pipeline', 'Prover'])
+    expect(staffRoleNames(project, hostStaff).map(String)).toEqual(['Host', 'Pipeline', 'Prover'])
   })
   test('staffRows keeps a staff member with no session as an idle row', () => {
     const row = staffRows(project).find(({ staff }) => staff.key === idleStaff.key)
     expect(row?.session).toBeUndefined()
     expect(row?.current).toEqual([])
     expect(row?.subagents).toEqual([])
-    expect(row?.active).toBe(false)
+    expect(staffActive(row!)).toBe(false)
   })
 })
 
 describe('current tasks and subagents', () => {
   test('staffTasks puts a session Working attempt at its worker role', () => {
     const row = staffTasks(project, hostStaff).current.find((task) => String(task.key) === 'task:work')
-    expect(row?.roleName).toBe('Host')
+    expect(String(row?.roleName)).toBe('Host')
   })
   test('staffTasks puts an assigned review at its reviewer role', () => {
     const row = staffTasks(project, hostStaff).current.find((task) => String(task.key) === 'task:review')
-    expect(row?.roleName).toBe('Pipeline')
+    expect(String(row?.roleName)).toBe('Pipeline')
   })
   test('staffTasks leaves a waiting review out of the staff current tasks', () => {
     const keys = staffTasks(project, hostStaff).current.map((task) => String(task.key))
@@ -168,7 +168,7 @@ describe('current tasks and subagents', () => {
   })
   test('staffTasks shows only a Working Subagent attempt whose actor belongs to the staff', () => {
     expect(staffTasks(project, hostStaff).subagents.map((task) => ({
-      key: String(task.key), role: task.roleName, model: String(task.model), short: task.short,
+      key: String(task.key), role: String(task.roleName), model: String(task.model), short: String(task.short),
     }))).toEqual([
       { key: 'task:sub', role: 'Prover', model: 'haiku', short: shortTitle('Prove the export cases') },
     ])

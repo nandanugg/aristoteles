@@ -5,7 +5,10 @@
 import { html } from 'htm/preact'
 import type { ComponentChildren } from 'preact'
 import type { History } from '../../../core/state/history.ts'
-import { hostRole, latestSession, projectStaff, roleOf, runnerId, staffModelForRole, staffOfSession, taskReviewer, taskRole } from '../../../core/schema/project.ts'
+import {
+  Address, Words, hostRole, latestSession, projectStaff, roleOf, runnerId, staffModelForRole,
+  staffOfSession, taskReviewer, taskRole,
+} from '../../../core/schema/project.ts'
 import type {
   ModelName, Name, Of, Project, RoleKey, Staff, StaffSession, StaffSessionKey, StoredEvent, Task, TaskKey,
 } from '../../../core/schema/project.ts'
@@ -22,59 +25,49 @@ type ThreadReads = ReadonlyMap<Of<typeof StaffSessionKey>, Readonly<{
   readonly href: string
 }>>
 
-export type StaffTaskRow = Readonly<{
+type StaffTaskRow = Readonly<{
   readonly key: Of<typeof TaskKey>
   readonly task: Task
-  readonly title: string
-  readonly short: string
+  readonly title: Of<typeof Name>
+  readonly short: Of<typeof Words>
   readonly role: Of<typeof RoleKey>
-  readonly roleName: string
+  readonly roleName: Of<typeof Words>
 }>
 
-export type StaffSubagentRow = StaffTaskRow & Readonly<{
+type StaffSubagentRow = StaffTaskRow & Readonly<{
   readonly model: Of<typeof ModelName>
 }>
 
-export type StaffRow = Readonly<{
+type StaffRow = Readonly<{
   readonly staff: Staff
   readonly roles: readonly Of<typeof RoleKey>[]
-  readonly roleNames: readonly string[]
+  readonly roleNames: readonly Of<typeof Words>[]
   readonly current: readonly StaffTaskRow[]
   readonly subagents: readonly StaffSubagentRow[]
   readonly session: StaffSession | undefined
-  readonly active: boolean
 }>
 
-export type StaffRunnerView =
+export const staffActive = (row: Pick<StaffRow, 'current' | 'subagents'>): boolean =>
+  row.current.length > 0 || row.subagents.length > 0
+
+type StaffRunnerView =
   | Readonly<{ readonly _tag: 'None' }>
   | Readonly<{ readonly _tag: 'Pane'; readonly key: Of<typeof StaffSessionKey> }>
   | Readonly<{
     readonly _tag: 'Thread'
     readonly key: Of<typeof StaffSessionKey>
     readonly name: Of<typeof Name> | null
-    readonly label: string
-    readonly href: string
+    readonly label: Of<typeof Words>
+    readonly href: Of<typeof Address.Web>
   }>
-
-export type WorkStaffProps = Readonly<{
-  readonly project: Project
-  readonly history: History
-  readonly events: readonly StoredEvent[]
-  readonly threads: ThreadReads
-  readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
-  readonly openTask: (key: Of<typeof TaskKey>) => void
-  // W7/W6 slots: the shell supplies a down warning and a usage node per staff member.
-  readonly downFor: (staff: Staff) => string | undefined
-  readonly usageFor: (staff: Staff) => ComponentChildren | null | undefined
-}>
 
 export const SHORT_TITLE_LENGTH = 18
 
 export const shortTitle = (title: string, max = SHORT_TITLE_LENGTH): string =>
   title.length > max ? title.slice(0, Math.max(1, max - 1)) + staffTitleEllipsis : title
 
-export const roleName = (project: Project, key: Of<typeof RoleKey>): string =>
-  roleOf(project.roles, key)?.name ?? key
+export const roleName = (project: Project, key: Of<typeof RoleKey>): Of<typeof Words> =>
+  Words.make(roleOf(project.roles, key)?.name ?? key)
 
 // A deterministic order: the staff member serving the host role first (P8's design), then
 // the staffing plan's own order. Every staff in the plan appears, even with no session yet.
@@ -85,7 +78,7 @@ export const orderedStaff = (project: Project): readonly Staff[] => {
   return host === undefined ? staff : [host, ...staff.filter((member) => member.key !== host.key)]
 }
 
-export const staffRoleNames = (project: Project, staff: Staff): readonly string[] =>
+export const staffRoleNames = (project: Project, staff: Staff): readonly Of<typeof Words>[] =>
   staff.roles.map((key) => roleName(project, key))
 
 const actorStaff = (project: Project, key: Of<typeof StaffSessionKey>): Staff | undefined => {
@@ -96,8 +89,8 @@ const actorStaff = (project: Project, key: Of<typeof StaffSessionKey>): Staff | 
 const taskRow = (project: Project, task: Task, role: Of<typeof RoleKey>): StaffTaskRow => ({
   key: task.key,
   task,
-  title: String(task.name),
-  short: shortTitle(String(task.name)),
+  title: task.name,
+  short: Words.make(shortTitle(String(task.name))),
   role,
   roleName: roleName(project, role),
 })
@@ -153,7 +146,6 @@ export const staffRows = (project: Project): readonly StaffRow[] =>
       current,
       subagents,
       session: latestSession(project, staff),
-      active: current.length > 0 || subagents.length > 0,
     }
   })
 
@@ -178,8 +170,8 @@ export const staffRunnerView = (
         _tag: 'Thread',
         key: session.key,
         name,
-        label: name === null ? String(id) : String(name),
-        href: read?.href ?? threadHref(id),
+        label: Words.make(name === null ? String(id) : String(name)),
+        href: Address.Web.make(read?.href ?? threadHref(id)),
       }
     }
     default:
@@ -208,9 +200,9 @@ function TaskLink({ row, openTask }: {
 function StaffCard({ project, row, threads, openTerminal, openTask, down, usage }: {
   readonly project: Project
   readonly row: StaffRow
-  readonly threads: WorkStaffProps['threads']
-  readonly openTerminal: WorkStaffProps['openTerminal']
-  readonly openTask: WorkStaffProps['openTask']
+  readonly threads: ThreadReads
+  readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
+  readonly openTask: (key: Of<typeof TaskKey>) => void
   readonly down: string | undefined
   readonly usage: ComponentChildren | null | undefined
 }) {
@@ -218,7 +210,7 @@ function StaffCard({ project, row, threads, openTerminal, openTask, down, usage 
   const runner = staffRunnerView(project, staff, threads)
   const warning = down === undefined || down === '' ? null : staffDownWords(down)
   const warn = warning !== null
-  const hasWork = row.current.length > 0 || row.subagents.length > 0
+  const hasWork = staffActive(row)
   return html`<div class=${`sr2${warn ? ' warn' : ''}`} data-staff=${staff.key}>
     ${warning === null ? null : html`<p class="sw2">${warning}</p>`}
     <div class="srh">
@@ -257,7 +249,16 @@ export const staffCard = (props: Parameters<typeof StaffCard>[0], key?: string |
 
 function WorkStaff({
   project, threads, openTerminal, openTask, downFor, usageFor,
-}: WorkStaffProps) {
+}: {
+  readonly project: Project
+  readonly history: History
+  readonly events: readonly StoredEvent[]
+  readonly threads: ThreadReads
+  readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
+  readonly openTask: (key: Of<typeof TaskKey>) => void
+  readonly downFor: (staff: Staff) => string | undefined
+  readonly usageFor: (staff: Staff) => ComponentChildren | null | undefined
+}) {
   const rows = staffRows(project)
   return html`<section class="panel" aria-label=${staffPanelLabel}>
     <div class="sl">
@@ -269,5 +270,8 @@ function WorkStaff({
   </section>`
 }
 
-export const workStaff = (props: WorkStaffProps, key?: string | number): ReturnType<typeof html> =>
+export const workStaff = (
+  props: Parameters<typeof WorkStaff>[0],
+  key?: string | number,
+): ReturnType<typeof html> =>
   html`<${WorkStaff} ...${props} key=${key} />`
