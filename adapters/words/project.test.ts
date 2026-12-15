@@ -12,7 +12,7 @@ import {
   pipelineDiffFieldWords, pipelineDiffLabels, pipelineDiffMarkedWords, pipelineHeaderWords, pipelineRiskWords,
   pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords,
   recheckingWords, relayedActWords, sidebarAlertEventWords, sidebarHeadingWords, sidebarThemeOptions,
-  staffInstructionLabel, staffInstructionWords, taskEventWords, taskFixWords, taskRaisedWaitsWords,
+  staffInstructionLabel, staffInstructionWords, staffLivenessCardWords, taskEventWords, taskFixWords, taskRaisedWaitsWords,
   tellHostWords, withStaffBrief, workCanvasQueuedMoreWords, workCanvasRemovedRoleWords,
   workCanvasWaitsForWords, workCanvasWorkingStackWords,
 } from './project.ts'
@@ -480,4 +480,21 @@ test('canvas queued stack wording names the hidden queued count', () => {
 test('canvas removed role wording names the finishing task count', () => {
   expect(workCanvasRemovedRoleWords(1)).toBe('Removed · finishing 1 task')
   expect(workCanvasRemovedRoleWords(3)).toBe('Removed · finishing 3 tasks')
+})
+
+
+test('staff liveness card words state the quiet warning', () => {
+  const since = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(staffLivenessCardWords({ _tag: 'Quiet', since })).toBe('Quiet since 09:05 · check that staff')
+})
+
+test('staff liveness card words state the gone warning', () => {
+  const since = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(staffLivenessCardWords({ _tag: 'Gone', since }))
+    .toBe('Stops answering since 09:05 · check the pane or thread')
+})
+
+test('staff liveness card words are empty for an active staff', () => {
+  const at = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(staffLivenessCardWords({ _tag: 'Active', at })).toBeUndefined()
 })

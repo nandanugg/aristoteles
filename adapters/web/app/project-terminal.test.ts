@@ -1,6 +1,10 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
-import { newHistoryText } from './project-terminal.ts'
+import { options, toChildArray, type VNode } from 'preact'
+import { Effect } from 'effect'
+import { readOpenProject } from '../../../core/actions/staff-session.ts'
+import { create, open, session, startFixtureSession, withJournal } from '../../../src/store/project.probe.ts'
+import { newHistoryText, terminalDialog } from './project-terminal.ts'
 
 describe("the pane's scrollback", () => {
   const history = (...args: Parameters<typeof newHistoryText>) => String(newHistoryText(...args))
@@ -20,3 +24,89 @@ describe("the pane's scrollback", () => {
     expect(history(['a', 'b'], ['x', 'y'], ['1', '2', '3'], ['1', '2', '3'])).toBe('')
   })
 })
+
+
+type HostNode = Readonly<{ type: unknown; props: Record<string, unknown> }>
+
+const hookOptions = options as unknown as {
+  __r?: (node: unknown) => void
+  diffed?: (node: unknown) => void
+  __s?: boolean
+}
+
+const expandNode = (node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map(expandNode)
+  if (node === null || typeof node !== 'object') return node
+  const vnode = node as VNode<Record<string, unknown>>
+  if (typeof vnode.type === 'function') {
+    const component = {
+      props: vnode.props,
+      __h: [],
+      __v: { __m: [0, 0], __: null },
+      setState: () => {},
+    }
+    const fake = { ...vnode, __c: component }
+    const prior = hookOptions.__s
+    hookOptions.__s = true
+    try {
+      hookOptions.__r?.(fake)
+      const rendered = (vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props)
+      return expandNode(rendered)
+    } finally {
+      hookOptions.__s = prior
+      hookOptions.diffed?.(fake)
+    }
+  }
+  const props = vnode.props ?? {}
+  if (props.children === undefined) return vnode
+  return { ...vnode, props: { ...props, children: expandNode(props.children) } }
+}
+
+const findNodes = (root: unknown, match: (node: HostNode) => boolean): HostNode[] => {
+  const found: HostNode[] = []
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) { for (const item of value) walk(item); return }
+    if (value === null || typeof value !== 'object') return
+    const vnode = value as VNode<Record<string, unknown>>
+    const props = vnode.props ?? {}
+    const node = { type: vnode.type, props }
+    if (match(node)) found.push(node)
+    walk(toChildArray(props.children ?? []))
+  }
+  walk(root)
+  return found
+}
+
+const textOf = (node: unknown): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (node !== null && typeof node === 'object') {
+    const vnode = node as VNode<Record<string, unknown>>
+    return textOf(vnode.props?.children ?? '')
+  }
+  return ''
+}
+
+test('the pane terminal dialog renders watch-only', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    yield* startFixtureSession(journal, created.state)
+    const project = yield* readOpenProject(journal)
+    const view = terminalDialog({ project, sessionKey: session.key, onClose: () => {} })
+    const tree = expandNode(view)
+    const dialog = findNodes(tree, (node) => node.props.role === 'dialog')[0]!
+    expect(dialog.props['aria-label']).toBe('Terminal · Worker')
+    const bar = findNodes(dialog.props.children, (node) =>
+      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('term-bar'))[0]!
+    expect(textOf(bar)).toContain('Worker · pane %2')
+    expect(textOf(bar)).toContain('runs · connecting')
+    expect(findNodes(dialog.props.children, (node) =>
+      ['form', 'input', 'select', 'textarea'].includes(String(node.type)))).toHaveLength(0)
+    expect(findNodes(dialog.props.children, (node) =>
+      node.type === 'button' && /page up|page down|write|send/iu.test(String(node.props.title ?? node.props.children ?? ''))))
+      .toHaveLength(0)
+    const buttons = findNodes(dialog.props.children, (node) => node.type === 'button')
+      .map((node) => String(node.props['aria-label'] ?? textOf(node)))
+    expect(buttons).toEqual(expect.arrayContaining(['Close', 'Fit to box']))
+  })))))

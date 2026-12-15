@@ -181,6 +181,27 @@ describe('current tasks and subagents', () => {
   test('staffTasks keeps a Working Subagent attempt out of the staff current tasks', () => {
     expect(staffTasks(project, hostStaff).current.map((task) => String(task.key))).not.toContain('task:sub')
   })
+  test('staffTasks shows no subagent line when subagents are allowed but no subagent task is active', () => {
+    const capable = staffOf('capable', 'Capable Staff', [prover.key], 'capable-model',
+      { _tag: 'Present', count: 2, model: 'capable-sub', roles: [prover.key] })
+    const sessionKey = StaffSessionKey.make('session:' + '3'.repeat(32))
+    const sessionProject = build(
+      [{ _tag: 'Live', key: sessionKey, staff: capable.key, staffedIn: 1, startedIn: 1, changedIn: 1,
+        address: { _tag: 'Pane', id: Address.Pane.make('%3') } }],
+      [taskOf('task:normal', 'Normal prover work', 'Prove', pipeline.key, working(sessionKey, 'Session'))],
+      [capable],
+    )
+    const rows = staffTasks(sessionProject, capable)
+    expect(rows.current.map((task) => String(task.key))).toEqual(['task:normal'])
+    expect(rows.subagents).toEqual([])
+    const view = workStaff({
+      project: sessionProject, history: noHistory, events: [], threads: new Map(),
+      openTerminal: () => {}, openTask: () => {}, downFor: () => undefined, usageFor: () => undefined,
+    })
+    expect(renderedText(view)).toContain(shortTitle('Normal prover work'))
+    expect(find(view, (props) => props.class === 'sa')).toHaveLength(0)
+  })
+
   test('staffTasks shows no subagent line when the staff has no subagents ability', () => {
     const noSubagents = staffOf('other', 'Other Staff', [prover.key], 'plain-model', { _tag: 'None' })
     const sub = build([{ _tag: 'Live', key: hostSession, staff: noSubagents.key, staffedIn: 1, startedIn: 1, changedIn: 1,

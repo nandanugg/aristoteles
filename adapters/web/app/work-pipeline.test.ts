@@ -1,13 +1,14 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
+import { options, toChildArray, type VNode } from 'preact'
 import {
   ContractValue, Direction, LiveSession, Name, Project, Proposal, ProposalValue, Role,
   Staff, Subscription, Summary, type Of,
 } from '../../../core/schema/project.ts'
 import {
   PIPELINE_STAGES, isPipelineProposal, pipelineAuthor, pipelineColumns, pipelineDiff, pipelineHeaderWords,
-  pipelineProposals, pipelineRisk, pipelineTitle, previousAcceptedValue, selectPipeline,
+  pipelineProposals, pipelineRisk, pipelineTitle, previousAcceptedValue, selectPipeline, workPipeline,
 } from './work-pipeline.ts'
 
 
@@ -480,3 +481,286 @@ describe('pipeline diffs', () => {
   })
 })
 
+
+
+// ---- rendered pipeline bar (browser-safe hooks harness) ----
+
+type HostNode = Readonly<{ type: unknown; props: Record<string, unknown> }>
+
+const hookOptions = options as unknown as {
+  __r?: (node: unknown) => void
+  diffed?: (node: unknown) => void
+  __s?: boolean
+}
+
+const withHookContext = <A>(node: VNode<Record<string, unknown>>, run: () => A): A => {
+  const component = {
+    props: node.props,
+    __h: [],
+    __v: { __m: [0, 0], __: null },
+    setState: () => {},
+  }
+  const fake = { ...node, __c: component }
+  const prior = hookOptions.__s
+  hookOptions.__s = true
+  try {
+    hookOptions.__r?.(fake)
+    return run()
+  } finally {
+    hookOptions.__s = prior
+    hookOptions.diffed?.(fake)
+  }
+}
+
+const expandNode = (node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map(expandNode)
+  if (node === null || typeof node !== 'object') return node
+  const vnode = node as VNode<Record<string, unknown>>
+  if (typeof vnode.type === 'function') {
+    const rendered = withHookContext(vnode, () =>
+      (vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+    return expandNode(rendered)
+  }
+  const props = vnode.props ?? {}
+  if (props.children === undefined) return vnode
+  return { ...vnode, props: { ...props, children: expandNode(props.children) } }
+}
+
+const mountPipeline = (props: Parameters<typeof workPipeline>[0]) => {
+  const factory = workPipeline(props) as VNode<Record<string, unknown>>
+  const view = factory.type as unknown as (props: Record<string, unknown>) => unknown
+  const component = {
+    props: factory.props,
+    __h: [],
+    __v: { __m: [0, 0], __: null },
+    setState: () => {},
+  }
+  const node = { ...factory, __c: component }
+  const render = (): unknown => {
+    const prior = hookOptions.__s
+    hookOptions.__s = true
+    try {
+      hookOptions.__r?.(node)
+      return expandNode(view(factory.props))
+    } finally {
+      hookOptions.__s = prior
+      hookOptions.diffed?.(node)
+    }
+  }
+  return { render }
+}
+
+const findVNodes = (root: unknown, match: (node: HostNode) => boolean): HostNode[] => {
+  const found: HostNode[] = []
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) { for (const item of value) walk(item); return }
+    if (value === null || typeof value !== 'object') return
+    const vnode = value as VNode<Record<string, unknown>>
+    const props = vnode.props ?? {}
+    const node = { type: vnode.type, props }
+    if (match(node)) found.push(node)
+    walk(toChildArray(props.children ?? []))
+  }
+  walk(root)
+  return found
+}
+
+const textOf = (node: unknown): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (node !== null && typeof node === 'object') {
+    const vnode = node as VNode<Record<string, unknown>>
+    return textOf(vnode.props?.children ?? '')
+  }
+  return ''
+}
+
+const guideDirection = Schema.decodeUnknownSync(Direction)({
+  ...directionAfter,
+  name: 'Guide the release',
+})
+
+const renderPipelineFixture = () => project([
+  proposal({ key: 'proposal:base', value: baseDirection, phase: accepted(1), changedIn: 1 }),
+  proposal({ key: 'proposal:writer', value: roleValue('Writer'), phase: drafting(), changedIn: 2 }),
+  proposal({ key: 'proposal:resp-draft', value: responsibilityValue(), phase: drafting(), changedIn: 3 }),
+  proposal({ key: 'proposal:staffing', value: staffing(), phase: reviewing(), changedIn: 4 }),
+  proposal({
+    key: 'proposal:major', value: guideDirection,
+    phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'The direction purpose changes' } }),
+    basis: { _tag: 'Version', version: { kind: 'Direction', name: baseDirection.name, number: 1 } },
+    changedIn: 5,
+  }),
+  proposal({
+    key: 'proposal:resp-wait', value: responsibilityValue(),
+    phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'The role responsibility changes' } }),
+    changedIn: 6,
+  }),
+  proposal({ key: 'proposal:settings', value: settingsValue(), phase: waiting(), changedIn: 7 }),
+  contractProposal,
+  proposal({ key: 'proposal:removed', value: roleValue('Old role'), phase: removed(), changedIn: 8 }),
+])
+
+const pipelineProps = () => ({ project: renderPipelineFixture(), guidance: guidance([]) })
+
+const pipelineCardLabels = (root: unknown): string[] =>
+  findVNodes(root, (node) => {
+    const classes = String(node.props.class ?? '').split(/\s+/u)
+    return classes.includes('cc')
+  }).map((node) => String(node.props['aria-label'] ?? node.props.title ?? ''))
+
+describe('workPipeline rendering', () => {
+  test('workPipeline renders the three live guidance stages with counts', () => {
+    const { render } = mountPipeline(pipelineProps())
+    const tree = render()
+    const header = findVNodes(tree, (node) => node.props.class === 'pipet')[0]!
+    expect(header.props['aria-label']).toBe('Pipeline · 5 changes · 2 waits for you')
+    expect(header.props['aria-expanded']).toBe(true)
+    const stages = findVNodes(tree, (node) =>
+      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('seg'))
+    expect(stages).toHaveLength(3)
+    expect(stages.map((stage) => {
+      const head = findVNodes(stage.props.children, (node) => node.props.class === 'segh')[0]!
+      const parts = toChildArray(head.props.children as never)
+      return [textOf(parts[0]), textOf(parts[1])]
+    })).toEqual([
+      ['Drafting', '2'], ['Reviewing', '1'], ['Waits for you', '2'],
+    ])
+  })
+
+  test('workPipeline card labels show kind, title, author, risk', () => {
+    const { render } = mountPipeline(pipelineProps())
+    const tree = render()
+    const labels = pipelineCardLabels(tree)
+    expect(labels).toEqual(expect.arrayContaining([
+      expect.stringContaining('Role · Writer · by you · Major — A role is added.'),
+      expect.stringContaining('Responsibility · Host · by you'),
+      expect.stringContaining('Staffing · Staffing · by you'),
+      expect.stringContaining('Direction · Guide the release · by you · Major — The direction purpose changes'),
+    ]))
+    const cards = findVNodes(tree, (node) =>
+      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('cc'))
+    const writerCard = cards.find((card) => String(card.props.class).includes('cc') &&
+      String(card.props['aria-label'] ?? card.props.title).includes('Role · Writer'))!
+    expect(textOf(findVNodes(writerCard.props.children, (node) => node.props.class === 'ck2')[0]!))
+      .toContain('Role · Major — A role is added.')
+    expect(findVNodes(writerCard.props.children, (node) => node.type === 'small')[0]?.props.children).toBe('by you')
+  })
+
+  test('the pipeline fold button toggles the bar', () => {
+    const { render } = mountPipeline(pipelineProps())
+    let tree = render()
+    const sectionOf = () => findVNodes(tree, (node) =>
+      node.type === 'section' && String(node.props.class ?? '').includes('pipe'))[0]!
+    const headerOf = () => findVNodes(tree, (node) => node.props.class === 'pipet')[0]!
+    expect(String(sectionOf().props.class)).not.toContain('shut')
+    expect(headerOf().props['aria-expanded']).toBe(true)
+    ;(headerOf().props.onClick as () => void)()
+    tree = render()
+    expect(String(sectionOf().props.class)).toContain('shut')
+    expect(headerOf().props['aria-expanded']).toBe(false)
+    ;(headerOf().props.onClick as () => void)()
+    tree = render()
+    expect(String(sectionOf().props.class)).not.toContain('shut')
+    expect(headerOf().props['aria-expanded']).toBe(true)
+  })
+
+  test('a stage with several changes shows a stack', () => {
+    const { render } = mountPipeline(pipelineProps())
+    const stack = findVNodes(render(), (node) => node.props.class === 'cstack')[0]!
+    expect(stack.props['aria-label']).toBe('2 changes in Drafting')
+    expect(stack.props.title).toBe('Writer · Role, by you\nHost · Responsibility, by you')
+    const more = findVNodes(stack.props.children, (node) => node.props.class === 'more')[0]!
+    expect(textOf(more)).toBe('+1 more')
+  })
+
+  test('the pipeline stack list carries every change', () => {
+    const { render } = mountPipeline(pipelineProps())
+    const stack = findVNodes(render(), (node) => node.props.class === 'cstack')[0]!
+    const list = findVNodes(stack.props.children, (node) =>
+      node.type === 'ul' && node.props.class === 'pipe-stack-list')[0]!
+    expect(list.props.role).toBe('list')
+    expect(list.props['aria-label']).toBe('Changes in Drafting')
+    const items = findVNodes(list.props.children, (node) => node.type === 'li')
+    expect(items).toHaveLength(2)
+    expect(items.map((item) => pipelineCardLabels(item.props.children))).toEqual([
+      [expect.stringContaining('Role · Writer')],
+      [expect.stringContaining('Responsibility · Host')],
+    ])
+  })
+
+  test('the Major waiting card opens the change diff', () => {
+    const { render } = mountPipeline(pipelineProps())
+    let tree = render()
+    const open = findVNodes(tree, (node) =>
+      String(node.props['aria-label'] ?? '').includes('Guide the release') &&
+      String(node.props['aria-label'] ?? '').endsWith('Open the change diff.'))[0]!
+    expect(open).toBeDefined()
+    ;(open.props.onClick as () => void)()
+    tree = render()
+    const dialog = findVNodes(tree, (node) => node.type === 'div' && node.props.role === 'dialog')[0]!
+    expect(dialog.props['aria-label']).toBe('Guide the release')
+    const chip = findVNodes(dialog.props.children, (node) =>
+      String(node.props.class ?? '').includes('chip'))[0]!
+    expect(textOf(chip)).toBe('Major — The direction purpose changes')
+    const text = textOf(dialog)
+    expect(text).toContain('Show evidence for every result with proof.')
+    expect(text).toContain('Each result names what it changed and the check that passed.')
+  })
+
+  test('the Major change diff shows added/removed lines', () => {
+    const { render } = mountPipeline(pipelineProps())
+    let tree = render()
+    const open = findVNodes(tree, (node) =>
+      String(node.props['aria-label'] ?? '').includes('Guide the release') &&
+      String(node.props['aria-label'] ?? '').endsWith('Open the change diff.'))[0]!
+    ;(open.props.onClick as () => void)()
+    tree = render()
+    const added = findVNodes(tree, (node) =>
+      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('add')).map(textOf)
+    const removed = findVNodes(tree, (node) =>
+      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('del')).map(textOf)
+    expect(added).toEqual(expect.arrayContaining([
+      '+ Name: Guide the release',
+      '+ Summary: Show evidence for every result with proof.',
+      '+ Brief: A direction with a scoped rule and a security check.',
+      '+ Label: stage-name',
+    ]))
+    expect(removed).toEqual(expect.arrayContaining([
+      '− Name: Write a document',
+      '− Summary: Show the evidence for every result.',
+      '− Brief: A direction with a scoped rule.',
+    ]))
+  })
+
+  test('the Major change dialog shows no decision controls', () => {
+    const { render } = mountPipeline(pipelineProps())
+    let tree = render()
+    const open = findVNodes(tree, (node) =>
+      String(node.props['aria-label'] ?? '').includes('Guide the release') &&
+      String(node.props['aria-label'] ?? '').endsWith('Open the change diff.'))[0]!
+    ;(open.props.onClick as () => void)()
+    tree = render()
+    const dialog = findVNodes(tree, (node) => node.type === 'div' && node.props.role === 'dialog')[0]!
+    expect(findVNodes(dialog.props.children, (node) =>
+      ['form', 'input', 'select', 'textarea'].includes(String(node.type)))).toHaveLength(0)
+    const buttons = findVNodes(dialog.props.children, (node) => node.type === 'button')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]?.props['aria-label']).toBe('Close')
+    expect(findVNodes(dialog.props.children, (node) =>
+      node.type === 'button' && /accept|send back|remove|decide/iu.test(String(node.props['aria-label'] ?? '')))).toHaveLength(0)
+  })
+
+  test('the Major change dialog tells the host to decide', () => {
+    const { render } = mountPipeline(pipelineProps())
+    let tree = render()
+    const open = findVNodes(tree, (node) =>
+      String(node.props['aria-label'] ?? '').includes('Guide the release') &&
+      String(node.props['aria-label'] ?? '').endsWith('Open the change diff.'))[0]!
+    ;(open.props.onClick as () => void)()
+    tree = render()
+    const tell = findVNodes(tree, (node) =>
+      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('tell-host'))[0]!
+    expect(textOf(tell)).toBe('Tell the host what you decide.')
+  })
+})
