@@ -28,6 +28,17 @@ or a plain detached process. A session's usage comes from the store of the CLI o
 ran it: a tmux session from the launched CLI's store, a T3 Code thread from
 `~/.t3/userdata/statev2.sqlite` and that thread's native Claude transcript or Codex rollout.
 
+## Staff heartbeat
+
+While working, a staff session runs `work ping` about every minute as part of its work, not a
+shell loop. Ping authenticates the staff session with its credential, touches that session's
+local liveness record beside the journal, prints `Pong <session> <at>`, and never writes the
+journal or changes its read position. Any staff `work` command also counts as activity; owner
+commands do not. The owner shell, an unknown or retired credential, and extra arguments or
+flags are refused. If the liveness record cannot be written, `work ping` is refused as
+`Unavailable`; for any other staff command the heartbeat is best effort and never refuses the
+act.
+
 ## A ticket over an artifact set
 
 A live ticket is the common runtime shape (Shape C): one deliverable worked across a multi-repo

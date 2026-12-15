@@ -22,6 +22,7 @@ import { bootstrapPane, briefedProjectBootstrap, NONCE_ENV, observeBootstrap, PR
 import { installSkill } from '../live/skill-install.ts'
 import { pageAlive, pageRecordUrl, pageServerUrl, readPageRecord, stopPageUnit } from '../live/project-page.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
+import { noteStaffActivity } from '../live/liveness.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { commandHelp, guideLines } from './guide.ts'
 import { schemaTextLines } from './schema-text.ts'
@@ -481,11 +482,15 @@ const projectCommand = (
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'add-budget', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
+  const allowed = ['onboard', 'status', 'ping', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'add-budget', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
+  const ping = command === 'ping'
+  if (ping && (act !== undefined || subject !== undefined || parsed.flags.length > 0))
+    return yield* Effect.fail(invalid())
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
-  // A fresh host start creates the journal at the current format; any other command opens it.
-  const journal = yield* openProjectJournal(directory, name, startRequest ? 'Create' : 'Write', env)
+  // A fresh host start creates the journal at the current format; ping reads it without
+  // opening a writer; any other command opens it for writing.
+  const journal = yield* openProjectJournal(directory, name, startRequest ? 'Create' : ping ? 'Read' : 'Write', env)
   if (startRequest) {
     const synced = yield* Effect.result(syncGuidance(journal))
     if (Result.isFailure(synced)) io.err(`Guidance sync: ${synced.failure.code} · ${synced.failure.why}`)
@@ -494,8 +499,17 @@ const projectCommand = (
   const runs = projectRuns(io.cwd, journal, env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
   }, withStaffBrief)
-  const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
+  const authenticate: Effect.Effect<AuthenticatedActor, Refusal> = token
+    ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerShell() ? activationOwner(journal) : Effect.fail(ownerProblem())
+  // Any authenticated staff, host or review session act counts as activity. The local
+  // liveness write is best effort: a failure never refuses the act.
+  const noteActivity = (by: AuthenticatedActor): Effect.Effect<void> => by._tag === 'Human'
+    ? Effect.void
+    : Effect.sync(() => {
+      try { noteStaffActivity(io.cwd, name, by.session.staff, by.session.key) } catch { /* best effort */ }
+    })
+  const actor = authenticate.pipe(Effect.tap(noteActivity))
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
     withStaffProbe(runs.staffProbe),
@@ -517,6 +531,15 @@ const projectCommand = (
       'address' in event.input && event.input.address._tag === 'Thread' &&
       event.input.address.thread === env.T3CODE_THREAD_ID)
     if (endedThread) return yield* Effect.fail(refuse('RetiredSession', Rationale.make('This T3 Code thread’s session has ended.')))
+  }
+  if (ping) {
+    const by = yield* authenticate
+    if (by._tag === 'Human')
+      return yield* Effect.fail(refuse('WrongActor', Rationale.make('Only a staff session can ping the liveness record.')))
+    const record = yield* Effect.sync(() => noteStaffActivity(io.cwd, name, by.session.staff, by.session.key))
+    if (record === null)
+      return yield* Effect.fail(refuse('Unavailable', Rationale.make('The staff liveness record could not be written.')))
+    return [`Pong ${record.session} ${new Date(record.at.epochMilliseconds).toISOString()}`]
   }
   if (startRequest) {
     const address = yield* currentRunner(env)

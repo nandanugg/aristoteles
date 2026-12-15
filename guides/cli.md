@@ -81,6 +81,7 @@ prints the same address.
 ## Work
 
 ```sh
+work ping
 work wait "$ARISTOTELES_TOKEN" --on=<read>
 work brief "$ARISTOTELES_TOKEN" task:example
 work send "$ARISTOTELES_TOKEN" --on=<read> --file=task.yaml
@@ -104,6 +105,12 @@ work question "$ARISTOTELES_TOKEN" staff:host --on=<read> --file=question.yaml
 work answer "$ARISTOTELES_TOKEN" task:example/question:catalog --on=<read> --file=answer.yaml
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
 ```
+
+While working, a staff session runs `work ping` about every minute as part of its work, not a
+shell loop. Ping authenticates the staff session, touches its local liveness record beside the
+journal, prints `Pong <session> <at>`, and never writes the journal or changes its read position.
+Any staff `work` command also counts as activity; owner commands do not. The owner shell, a
+retired credential, and extra ping arguments or flags are refused.
 
 ## Input files
 

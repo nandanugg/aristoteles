@@ -146,6 +146,13 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 Provider quota (Claude OAuth usage endpoint, Codex rollouts, T3 provider state) is a live,
 best-effort read by `adapters/live/provider-quota.ts` with the shared `Quota`/`Provider` types
 in `core/derived/project/quota.ts`; it is never stored in the journal.
+Staff liveness is a local record beside the journal, one private JSON file per staff session
+under `.work/<name>/liveness` (`adapters/live/liveness.ts`); it is never journaled and changes no
+journal format version. `work ping` touches the authenticated staff session’s `at` without
+writing the journal or changing its read position, any staff `work` CLI act also counts as
+activity, and while working a staff runs `work ping` about every minute as part of its work, not
+a shell loop; `core/derived/project/liveness.ts` derives `StaffLiveness` (`Waiting`, `Active`,
+`Quiet`, `Gone`) from the record, the journal’s session acts and the runner observation.
 
 ## Where things live
 

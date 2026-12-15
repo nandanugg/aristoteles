@@ -63,7 +63,7 @@ test('command pointers are shown only through the guide registry', () => {
     'adapters/cli/guide.ts', 'adapters/cli/project.ts', 'adapters/words/project.ts',
     'adapters/live/bootstrap.ts', 'adapters/live/project-runs.ts',
   ]
-  const command = /\bwork (guide|wait|report|review|split|join-parts|redistribute|send-back|assess|try-again|take-as-is|drop|stopped|question|answer|onboard|project|session|usage|send|brief|act|status|doctor|start|stop|help|skill)\b/u
+  const command = /\bwork (guide|wait|ping|report|review|split|join-parts|redistribute|send-back|assess|try-again|take-as-is|drop|stopped|question|answer|onboard|project|session|usage|send|brief|act|status|doctor|start|stop|help|skill)\b/u
   for (const file of pointers) {
     const inline = literals(join(ROOT, file)).filter((value) => command.test(value))
     expect(inline, file).toEqual([])

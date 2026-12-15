@@ -15,6 +15,19 @@ The page and `work status` show the current projection and its read basis. The j
 source of truth; `.work/<name>/assess` and `.work/<name>/drafts` are local working folders, not
 journal data. Another project in the same folder has its own area and is untouched.
 
+## Staff liveness
+
+Each staff session has a local liveness record beside the journal at
+`.work/<name>/liveness/`, one private JSON file per session. It is never journaled: `work ping`
+and any staff `work` command touch its `at` without a journal event or a read-position change,
+and the journal format does not change. While working, a staff session runs `work ping` about
+every minute as part of its work, not a shell loop; any staff `work` command also counts as
+activity, and owner commands do not.
+
+The derived `StaffLiveness` (`Waiting`, `Active`, `Quiet`, `Gone`) reads this record with the
+staff member's latest Live or Paused session, its journal session acts and the latest runner
+observation. `Quiet` begins after three minutes without activity.
+
 ## Deliverables and artifacts
 
 Work is one **deliverable** against an **artifact set**. An artifact is a named thing the project may
