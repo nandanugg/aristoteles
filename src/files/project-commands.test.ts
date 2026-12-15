@@ -1,0 +1,132 @@
+import { expect, test } from 'bun:test'
+import { dirname, join } from 'node:path'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { Deferred, Effect, Fiber, Schema } from 'effect'
+import { readOpenProject } from '../../core/actions/staff-session.ts'
+import { Direction, OptionIndex, taskCommandRules, type Project } from '../../core/schema/project.ts'
+import type { CommandRecord, Journal } from '../../core/services/project.ts'
+import { runTaskCommands } from '../../core/effects/project-commands.ts'
+import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
+import { open, staffInput, withJournal } from '../store/project.probe.ts'
+import { promptDirection, resultInput, taskKey, toWorking } from '../store/task.probe.ts'
+import { readCommandCapture } from './project-commands.ts'
+
+const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard,
+    rules: [
+      standard.rules[0]!,
+      { ...standard.rules[0]!, name: 'Command check', brief: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
+    ],
+  })),
+})
+
+const occurrences = (rules: ReturnType<typeof taskCommandRules>) => {
+  const seen = new Map<string, number>()
+  return rules.map((rule) => {
+    if (rule.verification._tag !== 'Command') return 0
+    const text = JSON.stringify(rule)
+    const occurrence = seen.get(text) ?? 0
+    seen.set(text, occurrence + 1)
+    return occurrence
+  })
+}
+
+const receiptsFor = (journal: Journal, project: Project) => {
+  const task = project.tasks.get(taskKey)
+  if (!task) throw new Error('Expected the task')
+  const phase = task.phase
+  if (phase._tag !== 'ReadyToReview') throw new Error('Expected a result awaiting review')
+  const rules = taskCommandRules(project, task)
+  const slots = occurrences(rules)
+  return rules.flatMap((rule, index): CommandRecord[] => rule.verification._tag !== 'Command' ? [] : [{
+    directory: journal.directory, database: journal.database,
+    reportedIn: phase.result.reportedIn, slot: OptionIndex.make(slots[index]!), rule,
+  }])
+}
+
+// A second scheduler never starts the same command while the first is alive. Both calls
+// use the shipped effect and the real journal receipt store; no authority is injected.
+test('A concurrent runTaskCommands call fails with Unavailable without re-running the command while a live run guard is held', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'output'), '7')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, mixedDirection('printf "ran\\n" >> runs'))
+    yield* staffInput(journal, resultInput(working.state.read))
+    const commands = liveTaskCommands(directory)
+    const first = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    let invocations = 0
+    const paused = {
+      ...commands,
+      run: (command: Parameters<typeof commands.run>[0]) => Effect.gen(function* () {
+        invocations++
+        yield* Deferred.succeed(first, undefined)
+        yield* Deferred.await(release)
+        return yield* commands.run(command)
+      }),
+    }
+    const a = yield* Effect.forkScoped(Effect.result(runTaskCommands(journal, taskKey, paused)))
+    yield* Deferred.await(first)
+    const b = yield* Effect.forkScoped(Effect.result(runTaskCommands(journal, taskKey, paused)))
+    expect(yield* Fiber.join(b)).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+    expect(invocations).toBe(1)
+    yield* Deferred.succeed(release, undefined)
+    expect(yield* Fiber.join(a)).toMatchObject({ _tag: 'Success' })
+    expect(invocations).toBe(1)
+    expect(readFileSync(join(directory, 'runs'), 'utf8')).toBe('ran\n')
+  })))), 30_000)
+
+// The guard is a lock row naming the runner and, while a command runs, its whole observation
+// group. A runner process killed mid-run no longer owns the row, and the issued receipt is
+// then run again (B20) once the observation group has ended.
+test('Killing a child process holding a reserveCommandCapture lock with SIGKILL releases the lock so a subsequent runTaskCommands call captures the command', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const root = join(import.meta.dir, '../..')
+    writeFileSync(join(directory, 'output'), '7')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, mixedDirection('printf "ran\\n" >> runs'))
+    yield* staffInput(journal, resultInput(working.state.read))
+    const [receipt] = receiptsFor(journal, yield* readOpenProject(journal))
+    if (!receipt) throw new Error('Expected a command receipt')
+    const child = Bun.spawn(['bun', '-e', `
+      import { Effect } from 'effect'
+      import { reserveCommandCapture } from ${JSON.stringify(join(root, 'src/files/project-commands.ts'))}
+      const [dir, raw] = process.argv.slice(1)
+      const receipt = JSON.parse(raw)
+      receipt.database = new URL(receipt.database)
+      receipt.directory = new URL(receipt.directory)
+      const result = await Effect.runPromise(reserveCommandCapture(dir, receipt))
+      console.log(result._tag === 'Reserved' ? 'HELD' : 'EXISTS')
+      await new Promise((resolve) => setTimeout(resolve, 60000))
+    `, directory, JSON.stringify(receipt)], { cwd: root, stdout: 'pipe', stderr: 'pipe' })
+    try {
+      const reader = child.stdout.getReader()
+      const decoder = new TextDecoder()
+      let seen = ''
+      yield* Effect.promise(async () => {
+        while (!seen.includes('HELD') && !seen.includes('EXISTS')) {
+          const { value, done } = await reader.read()
+          if (done) break
+          seen += decoder.decode(value)
+        }
+      })
+      expect(seen).toContain('HELD')
+      const commands = liveTaskCommands(directory)
+      expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+      expect(existsSync(join(directory, 'runs'))).toBe(false)
+      child.kill('SIGKILL')
+      yield* Effect.promise(() => child.exited)
+      const committed = yield* runTaskCommands(journal, taskKey, commands)
+      expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
+      expect(yield* readCommandCapture(directory, receipt)).toMatchObject({ _tag: 'Captured' })
+      expect(readFileSync(join(directory, 'runs'), 'utf8')).toBe('ran\n')
+    } finally {
+      child.kill('SIGKILL')
+      yield* Effect.promise(() => child.exited)
+    }
+  })))), 30_000)
