@@ -245,17 +245,22 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       expect(yield* Effect.promise(() => page.locator('.directions-step .sintro').innerText()))
         .toBe('Directions are the principles that guide the work and every result it produces.')
 
-      // Directions start folded; Open all and Fold all work (with reduced motion respected).
+      // Directions start folded; there is no bulk foldbar, and each column summary toggles
+      // on its own (with reduced motion respected).
+      expect(yield* Effect.promise(() => page.locator('.foldbar').count())).toBe(0)
+      expect(yield* Effect.promise(() => page.getByRole('button', { name: 'Open all', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => page.getByRole('button', { name: 'Fold all', exact: true }).count())).toBe(0)
       let directions = page.locator('details.col')
       expect(yield* Effect.promise(() => directions.count())).toBe(2)
-      expect(yield* Effect.promise(() => detailsOpen(directions))).toEqual([false, false])
-      yield* Effect.promise(() => page.getByRole('button', { name: 'Open all', exact: true }).click())
-      expect(yield* Effect.promise(() => detailsOpen(directions))).toEqual([true, true])
-      yield* Effect.promise(() => page.getByRole('button', { name: 'Fold all', exact: true }).click())
       expect(yield* Effect.promise(() => detailsOpen(directions))).toEqual([false, false])
       const first = directions.first()
       yield* Effect.promise(() => first.locator('summary').click())
       expect(yield* Effect.promise(() => first.evaluate((node) => node.open))).toBe(true)
+      expect(yield* Effect.promise(() => detailsOpen(directions))).toEqual([true, false])
+      yield* Effect.promise(() => first.locator('summary').click())
+      expect(yield* Effect.promise(() => detailsOpen(directions))).toEqual([false, false])
+      yield* Effect.promise(() => first.locator('summary').click())
+      expect(yield* Effect.promise(() => detailsOpen(directions))).toEqual([true, false])
       const firstText = yield* Effect.promise(() => first.innerText())
       expect(firstText).toContain(richDirection.summary.lead)
       for (const point of richDirection.summary.points) expect(firstText).toContain(point)

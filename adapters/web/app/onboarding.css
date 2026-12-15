@@ -272,11 +272,6 @@ button.review-card:hover { border-color: var(--focus); background: var(--surface
 
 /* Direction columns, folded under their titles. */
 .onboarding-next .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
-.onboarding-next .foldbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 12px; font-size: 14px; color: var(--muted); }
-.onboarding-next .foldbar button {
-  min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--surface); color: var(--text); font: 600 13.5px var(--sans); cursor: pointer;
-}
 .onboarding-next .col {
   scroll-snap-align: start; width: auto; flex: initial; gap: 0;
   border: 1px solid var(--line); border-radius: 10px; background: var(--bg); display: flex; flex-direction: column;

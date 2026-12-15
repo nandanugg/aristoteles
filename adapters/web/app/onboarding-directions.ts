@@ -103,9 +103,6 @@ function OnboardingDirections({ directions, roles }: {
 }) {
   const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set())
 
-  const setAll = (open: boolean) => {
-    setOpened(open ? new Set(directions.map((_, index) => index)) : new Set())
-  }
   const toggle = (index: number) => {
     setOpened((current) => {
       const next = new Set(current)
@@ -119,11 +116,7 @@ function OnboardingDirections({ directions, roles }: {
     <p class="sintro">Directions are the principles that guide the work and every result it produces.</p>
     ${directions.length === 0
       ? html`<p class="muted" role="status">The host is drafting the directions.</p>`
-      : html`<div class="foldbar">
-          <button type="button" onClick=${() => setAll(true)}>Open all</button>
-          <button type="button" onClick=${() => setAll(false)}>Fold all</button>
-        </div>
-        <div class="cols">${directions.map((direction, index) => directionColumn({
+      : html`<div class="cols">${directions.map((direction, index) => directionColumn({
           key: `${direction.name}:${index}`,
           direction,
           directions,
