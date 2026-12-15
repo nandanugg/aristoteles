@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
-import { Effect } from 'effect'
-import { acceptStaffing, cliProposal } from '../../src/store/proposal.probe.ts'
-import { cancelSession, readOpenProject } from '../../core/actions/staff-session.ts'
-import { hostRole, staffingVersion, staffedIn, Address, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
-import { open, staff, withJournal } from '../../src/store/project.probe.ts'
+import { Effect, Schema } from 'effect'
+import { acceptStaffing, cliProposal, direction, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { cancelSession, readOpenProject, startChild } from '../../core/actions/staff-session.ts'
+import { Direction, hostRole, staffOfSession, staffingVersion, staffedIn, subagentCapacity, Address, ProposalKey, Rationale, Staff, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
+import { create, host, open, pipeline, session, staff, subscription, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
-import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
+import { initialStaffing, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 import { threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
 
@@ -273,3 +273,90 @@ test('a thread acknowledged after its Starting session changed reports the link'
       .toContain('https://app.t3.codes/threads/environment-1/thread-1')
   }))),
 ))
+
+const twoSlotHostStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff,
+  roles: [host.key],
+  subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+})
+const noSubagentMakerStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff,
+  key: 'staff:capacity-queue',
+  roles: [maker.key],
+  subagents: { _tag: 'None' },
+})
+const oneSlotPipelineStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff,
+  key: 'staff:capacity-pipeline',
+  roles: [pipeline.key],
+  subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+})
+
+const readyTwoSlots = (path: string) => Effect.gen(function* () {
+  const journal = yield* open(path)
+  const created = yield* create(journal, [maker], twoSlotHostStaff)
+  const staffed = yield* acceptStaffing(journal, created.state, {
+    staff: new Map([
+      [twoSlotHostStaff.key, twoSlotHostStaff],
+      [noSubagentMakerStaff.key, noSubagentMakerStaff],
+      [oneSlotPipelineStaff.key, oneSlotPipelineStaff],
+    ]),
+    subscriptions: new Map([[subscription.key, subscription]]),
+  })
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction,
+    ...stagesAndRelations(direction, [{ name: 'Write', role: host.key, reviewer: maker.key }]),
+  })
+  const started = yield* activateTasks(journal, staffed, selected)
+  const live = started.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+  return { journal, project: started, live }
+})
+
+const capacityTaskKeys = ['cap-a', 'cap-b', 'cap-c'].map((name) => TaskKey.make('task:' + name))
+
+test('startChild refuses a third first work attempt with NoCapacity after two separate first attempts fill a two-slot staff', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* readyTwoSlots(path)
+    let state = base
+    for (const key of capacityTaskKeys.slice(0, 2)) {
+      state = (yield* send(journal, state.read, key, host, maker)).state
+      state = (yield* startChild(journal, state, key, live, 'Work')).state
+    }
+    state = (yield* send(journal, state.read, capacityTaskKeys[2]!, host, maker)).state
+    expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(2)
+
+    const refused = yield* Effect.result(startChild(journal, state, capacityTaskKeys[2]!, live, 'Work'))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))))
+
+test('staffSessionOperations.child refuses a work child with NoCapacity before invoking provider.child when subagent capacity is full', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* readyTwoSlots(path)
+    let state = base
+    for (const key of capacityTaskKeys.slice(0, 2)) {
+      state = (yield* send(journal, state.read, key, host, maker)).state
+    }
+    let launches = 0
+    const provider: Sessions = {
+      reconcile: () => Effect.void,
+      launch: () => Effect.succeed(null),
+      stop: () => Effect.void,
+      observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
+      child: () => Effect.sync(() => { launches += 1 }),
+    }
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
+    for (const key of capacityTaskKeys.slice(0, 2)) {
+      state = (yield* operations.child(live.key, key, 'Work', staffedIn(state))).state
+    }
+    state = (yield* send(journal, state.read, capacityTaskKeys[2]!, host, maker)).state
+    const before = state.read
+
+    const refused = yield* Effect.result(operations.child(live.key, capacityTaskKeys[2]!, 'Work', staffedIn(state)))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
+    expect(launches).toBe(2)
+    expect(yield* journal.eventsAfter(before)).toEqual([])
+  })))))
