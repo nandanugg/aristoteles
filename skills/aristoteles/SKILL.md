@@ -20,3 +20,15 @@ standards; a task names one stage of its direction version, its `labels`, and it
 role is that stage's role, the sender chooses its stored `reviewer` role (any role, including
 its own for self-review), and evidence is `{ source, observed }` citing that artifact. Only the one
 owner can access the project. The owner reviews guidance proposals, never Task results.
+
+The five staff checks are recorded per staff member: `Started`, `Answered`, `Watched`,
+`Stopped`, and `Counted`. `Answered` is a real message round trip; the host is the first staff
+member. The page shows green **Ready** only when all five checks pass and yellow **n of 5
+checks** otherwise, with no red or 0 state.
+
+Characteristics notes are files under
+`.aristoteles/characteristics/<own-model>-to-<other-model>/` for different models only. Read
+them before briefing, reviewing, or reporting to that model and update them when something new
+is learned. A staff session reads `.aristoteles/characteristics/<own-model>-to-<subagent-model>/`
+before briefing its subagents. Never use a same-model folder; the notes are files only, with no
+engine store, evidence, or acceptance.

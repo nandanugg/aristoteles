@@ -133,6 +133,17 @@ report what it would change as a finding. Every Command criterion is re-observed
 review and recheck; an observation is a receipt of its moment and is never reused
 (work guide review).
 
+## Characteristics notes
+
+Use the project folder `.aristoteles/characteristics/<own-model>-to-<other-model>/` to keep
+notes about working with another model. Read it before briefing, reviewing, or reporting to
+that model, and update it when something new is learned. Use it only for different models;
+never read or create a same-model folder. A staff session with subagents reads
+`.aristoteles/characteristics/<own-model>-to-<subagent-model>/` before briefing its subagents.
+A working or reviewing child's brief prints the exact folder paths to read and update.
+
+The notes are files only: no engine store, evidence, or acceptance.
+
 ## Questions
 
 The addressed recipient answers with the form and read basis printed by wait. Staff use
