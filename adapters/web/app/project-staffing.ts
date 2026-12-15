@@ -121,7 +121,7 @@ function StaffingView({ plan, project, onSend }: {
     const member = { _tag: 'Staff' as const, key, name: Name.make('Staff ' + index),
       model: template.model, launch: template.launch, subagents: { _tag: 'None' as const },
       subscription: [...draft.subscriptions.keys()][0]!,
-      why: Rationale.make('Runs the roles this plan assigns.') }
+      why: Rationale.make('Runs the roles this plan assigns.'), checks: template.checks }
     setExtra([...extra, member])
   }
   const addSubscription = (plan: string) => {
