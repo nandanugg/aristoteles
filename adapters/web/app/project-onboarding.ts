@@ -1,416 +1,290 @@
+// The view-only onboarding shell: a stepper over the host's drafted directions, roles, staff
+// and workflow, then the one acceptance (accept and activate). Every revision goes through the
+// host; the owner only confirms, and only by accepting and activating in one transaction.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
-import { Result, Schema } from 'effect'
+import { Result } from 'effect'
 
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
-  Answer, Name, ProposalKey, ProposalSubmission, ProposalValue, StaffingPlan, acceptedDirections, projectStaffing, responsibilityOf, roleOf, rolesOf,
-  staffOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
-  type StaffingPlan as ProjectStaffing,
+  hostRole, projectStaffing, responsibilityOf, roleKeyFor, rolesOf, staffOf,
+  type Direction, type Project, type Proposal, type Role, type Staff, type Submission,
+  type Summary,
 } from '../../../core/schema/project.ts'
-import { randomKey } from './keys.ts'
-import { modal } from './modal.ts'
-import { questionAnswerSubmission, questionCard } from './project-question.ts'
-import { reviewInput } from './review-input.ts'
-import { proposalStateWords, summaryWords } from '../../words/project.ts'
-import { actCard } from './project-act.ts'
-import { activationPanel } from './project-activation.ts'
-import { proposalCard, proposalTitle } from './project-proposal.ts'
-import { roleKindWords, roleModel, subagentLimit, subagentRolesWords } from './model.ts'
-import { roleIcon } from './role-icon.ts'
-import { summaryView } from './summary.ts'
-import { staffingView } from './project-staffing.ts'
-import type { ProposalReply } from './project-api.ts'
+import { onboardingActivate } from './onboarding-activate.ts'
+import { onboardingDirections } from './onboarding-directions.ts'
+import { onboardingRoles } from './onboarding-roles.ts'
+import { onboardingStaff } from './onboarding-staff.ts'
+import { onboardingWorkflow } from './onboarding-workflow.ts'
+import { questionCard } from './project-question.ts'
 import type { ScreenProps } from './project-shell.ts'
 
-type Step = 'Direction' | 'Role' | 'Staffing' | 'Activation'
+type StepId = 'direction' | 'roles' | 'staff' | 'workflow' | 'activate'
+type Guidance = ScreenProps['history']['guidance']
 
-const stepTitle = (step: Step): string => step === 'Direction' ? 'Directions'
-  : step === 'Role' ? 'Roles' : step === 'Staffing' ? 'Staffing' : 'Activation'
-const roleLabel = (project: Project, role: Role): string => roleKindWords(project, role) === 'Host' ? 'Host'
-  : roleKindWords(project, role) === 'Pipeline' ? 'Pipeline role' : role.name
-// The old principle tags: each accepted standard whose scope names this role (or everyone),
-// with the standard's owner summary as the hover question.
-const principlesFor = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, role: Role) => {
-  const seen = new Set<string>()
-  return acceptedDirections(project, guidance).flatMap((version) => version.value._tag !== 'Direction' ? [] :
-    version.value.standards.flatMap((standard) => {
-      const scope = standard.scope
-      const applies = scope._tag === 'Everywhere' ||
-        (scope.role._tag === 'Anyone' || scope.role.key === role.key)
-      if (!applies || seen.has(String(standard.name))) return []
-      seen.add(String(standard.name))
-      return [{ name: standard.name, summary: standard.summary }]
-    }))
-}
-const waiting = (proposals: readonly Proposal[]) =>
-  proposals.filter(({ phase }) => phase._tag === 'WaitingForOwner')
-// One proposal's questions, in the modal that shows the proposal, so a question sits on the
-// card it asks about. A project-owned question is the only one that shows above the tabs.
-const questionCards = (project: Project, proposal: Proposal, submit: (submission: Submission) => Promise<ProposalReply>) =>
-  [...proposal.questions.values()].filter((question) => question.state._tag === 'Open').map((question) =>
-    questionCard({ key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },
-      project, read: project.read,
-      submit: async (submission: Submission) => {
-        const result = await submit(submission)
-        return Result.isFailure(result) ? result.failure : null
-      } }))
+const STEPS = [
+  {
+    id: 'direction', title: 'Directions', hint: 'What good work looks like',
+    ask: 'When these directions look right, the host drafts the roles from them.',
+    next: 'Draft roles',
+  },
+  {
+    id: 'roles', title: 'Roles', hint: 'Who does what',
+    ask: 'If a role looks wrong, tell the host: it reworks the directions and redrafts from there.',
+    next: 'Draft staff',
+  },
+  {
+    id: 'staff', title: 'Staff', hint: 'Who serves each role',
+    ask: 'If the staff look wrong, tell the host; it redrafts them.',
+    next: 'Draft the workflow',
+  },
+  {
+    id: 'workflow', title: 'Workflow', hint: 'How work moves',
+    ask: 'If the flow looks wrong, tell the host: it reworks the directions and redrafts from there.',
+    next: 'Review everything',
+  },
+  {
+    id: 'activate', title: 'Activate', hint: 'Start the project',
+    ask: '', next: '',
+  },
+] as const satisfies readonly {
+  readonly id: StepId
+  readonly title: string
+  readonly hint: string
+  readonly ask: string
+  readonly next: string
+}[]
 
-// A relayed act belongs on the card of the record it changes: its move's line and key name
-// that record. A proposal modal shows the asks that accept or send back this proposal; the
-// activation step shows the project's own start ask.
-const proposalActs = (project: Project, proposal: Proposal) =>
-  [...project.acts.values()].filter((act) =>
-    (act.move._tag === 'Accept' || act.move._tag === 'SendBack') && act.move.proposal === proposal.key ||
-    act.move._tag === 'Answer' && act.move.owner._tag === 'Proposal' && act.move.owner.key === proposal.key)
-
-function ProposalModal({ proposalKey, project, guidance, submit, onClose }: {
-  readonly proposalKey: Of<typeof ProposalKey>
-  readonly project: Project
-  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly onClose: () => void
-}) {
-  const proposal = project.proposals.get(proposalKey)
-  if (proposal === undefined) return null
-  return modal({
-    title: Name.make(proposalTitle(project, proposal.subject.value)), kind: Name.make('wide'), headingAside: null, onClose,
-    children: html`<div class="review-detail">
-      ${proposalCard({ proposal, project, guidance, read: project.read, submit, openDirection: () => {}, stateWords: proposalStateWords })}
-      ${questionCards(project, proposal, submit).length ? html`<section class="review-questions" aria-label="Questions">
-        ${questionCards(project, proposal, submit)}</section>` : null}
-      ${proposalActs(project, proposal).map((act) => actCard({
-        act, project, read: project.read, submit }, act.key))}
-    </div>`,
-  })
+// The intro for Directions is rendered inside onboardingDirections; the other steps carry it
+// here so the shell owns the step heading and its one-line explanation.
+const INTRO: Readonly<Record<Exclude<StepId, 'direction'>, string>> = {
+  roles: 'Each role is one kind of work the directions need. Host and Pipeline are in every project.',
+  staff: 'Staff are the AI sessions that do the work. Green means ready; yellow means some checks are still open.',
+  workflow: 'Each card is a role with the staff member who does it. Arrows are relations: blue sends work out, orange brings it back. Hover or tap to read one.',
+  activate: 'One last look. Accepting here accepts everything you have seen, and starts the work.',
 }
 
-// The old direction card: its name, summary, the standards and stages it carries, its
-// accepted version and basis. It has no edit or add button; revisions go through the host.
-function DirectionStep({ project, onDirection, onNext }: {
-  readonly project: Project
-  readonly onDirection: (key: Of<typeof ProposalKey>) => void
-  readonly onNext: () => void
-}) {
+const byChanged = (left: Proposal, right: Proposal): number =>
+  Number(left.changedIn) - Number(right.changedIn)
+
+// Every live host-drafted direction for this project, oldest change first.
+const draftedDirections = (project: Project): readonly Direction[] => {
+  const directions: Direction[] = []
   const proposals = onboardingProposals(project, 'Direction')
-  return html`<section class="review-stage" aria-label="Directions">
-    <header class="review-heading"><div><h2>Review the directions</h2>
-      ${proposals.length ? html`<p>Review the draft directions for this repository.</p>` : ''}</div></header>
-    ${proposals.length ? html`<div class="review-grid">${proposals.map((proposal) => {
-      const value = proposal.subject.value
-      if (value._tag !== 'Direction') return null
-      const state = proposalStateWords(proposal)
-      const open = [...proposal.questions.values()].find((question) => question.state._tag === 'Open')
-      const loading = proposal.phase._tag === 'Drafting' || proposal.phase._tag === 'Reviewing'
-      const title = loading ? 'Assessing new direction…' : value.name
-      return html`<button class="review-card" key=${proposal.key} id=${proposal.key} data-state=${proposal.phase._tag}
-        onClick=${() => onDirection(proposal.key)}>
-        <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span></span>
-        <strong>${title}</strong>
-        ${open ? html`<span class="review-description">${open.text}</span>`
-          : loading ? null : html`<span class="review-description">${summaryView({ summary: value.summary })}</span>`}
-        ${loading ? html`<div class="review-progress" role="progressbar" aria-label=${state}></div>` : null}
-      </button>`
-    })}</div>`
-      : html`<div class="review-empty" role="status"><span>Analyzing your project directory…</span>
-        <div class="review-progress" aria-hidden="true"></div></div>`}
-    ${proposals.length ? html`<footer class="review-footer">
-      <button class="btn primary" onClick=${onNext}>Continue to roles</button>
-    </footer>` : null}
-  </section>`
-}
-
-// A question or a revision in progress on a role, from the Role and Responsibility proposals
-// that name it. A new role is a Role proposal not yet accepted; it shows as its own card.
-const heldBy = (project: Project, role: Role) => onboardingProposals(project, 'Role').filter((proposal) => {
-  const value = proposal.subject.value
-  return value._tag === 'Responsibility' ? value.role === role.key
-    : value._tag === 'Role' && 'role:' + proposal.key.slice('proposal:'.length) === role.key
-})
-
-function RoleStep({ project, guidance, onRole, onNewRole, onNext }: {
-  readonly project: Project
-  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly onRole: (role: Role) => void
-  readonly onNewRole: (proposal: Proposal) => void
-  readonly onNext: () => void
-}) {
-  const proposals = onboardingProposals(project, 'Role')
-  const roles = rolesOf(project)
-  const newRoles = proposals.filter((proposal) => proposal.subject.value._tag === 'Role' &&
-    proposal.phase._tag !== 'Accepted' && proposal.phase._tag !== 'Removed')
-  return html`<section class="review-stage" aria-label="Roles">
-    <header class="review-heading"><div><h2>Review the roles</h2>
-      <p>Check who does the work and who reviews it.</p></div></header>
-    <div class="review-grid">
-      ${roles.map((role) => {
-        const responsibility = responsibilityOf(project, role.key, guidance)?.value
-        if (!responsibility) return null
-        const related = heldBy(project, role)
-        const open = related.some((proposal) => [...proposal.questions.values()].some((question) => question.state._tag === 'Open'))
-        const awaiting = related.some(({ phase }) => phase._tag === 'WaitingForOwner')
-        const revising = related.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')
-        const state = open ? 'Question' : awaiting ? 'Ready' : revising ? 'Revising' : 'Accepted'
-        const staff = staffOf(project, role.key)
-        return html`<button class="review-card" key=${role.key} data-state=${state} onClick=${() => onRole(role)}>
-          <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span>
-            ${roleKindWords(project, role) === 'Work' ? null : html`<span class="muted">Built in</span>`}</span>
-          <span class="review-card-head">${roleIcon({ icon: role.icon, name: role.name })}<strong>${roleLabel(project, role)}</strong></span>
-          <span class="review-description">${summaryView({ summary: responsibility.summary })}</span>
-          ${staff ? html`<span class="muted">Model · ${roleModel(staff, role.key)} · Allowed subagents · ${subagentLimit(staff)}${staff.subagents._tag === 'Present'
-            ? ` · ${subagentRolesWords(project, staff)}` : ''}</span>` : null}
-          ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
-            ${principlesFor(project, guidance, role).map((principle) => html`<span class="chip" key=${principle.name}
-              title=${summaryWords(principle.summary)}>${principle.name}</span>`)}</div>` : null}
-          ${revising ? html`<div class="review-progress" role="progressbar" aria-label="Revising role"></div>` : null}
-        </button>`
-      })}
-      ${newRoles.map((proposal) => {
-        const value = proposal.subject.value
-        if (value._tag !== 'Role') return null
-        const state = proposalStateWords(proposal)
-        const loading = proposal.phase._tag === 'Drafting'
-        return html`<button class="review-card" key=${proposal.key} id=${proposal.key} data-state=${proposal.phase._tag}
-          onClick=${() => onNewRole(proposal)}>
-          <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span></span>
-          <span class="review-card-head">${roleIcon({ icon: value.icon, name: value.name })}
-            <strong>${loading ? 'Assessing new role…' : value.name}</strong></span>
-          <span class="review-description">${summaryView({ summary: value.summary })}</span>
-          ${loading ? html`<div class="review-progress" role="progressbar" aria-label="Assessing role"></div>` : null}
-        </button>`
-      })}
-    </div>
-    ${roles.length === 0 && newRoles.length === 0
-      ? html`<p class="review-empty" role="status">The host is drafting the roles.</p>` : null}
-    <footer class="review-footer">
-      <button class="btn primary" onClick=${onNext}>Continue to staffing</button>
-    </footer>
-  </section>`
-}
-
-// The role modal renders the Role record and its responsibility version, its questions and the
-// directions that name it. Onboarding revisions go through the host, never through this page.
-function RoleModal({ role, project, guidance, submit, openDirection, onClose }: {
-  readonly role: Role
-  readonly project: Project
-  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly openDirection: (key: Of<typeof ProposalKey>) => void
-  readonly onClose: () => void
-}) {
-  const [failure, setFailure] = useState<string | null>(null)
-  const responsibility = responsibilityOf(project, role.key, guidance)?.value
-  if (!responsibility) return null
-  const related = heldBy(project, role)
-  const questions = related.flatMap((proposal) =>
-    [...proposal.questions.values()].filter((question) => question.state._tag === 'Open')
-      .map((question) => ({ question, proposal })))
-  const directions = acceptedDirections(project, guidance).flatMap((version) => {
-    const value = version.value
-    if (value._tag !== 'Direction') return []
-    const names = value.stages.some((stage) => stage.role === role.key) ||
-      value.standards.some((standard) => standard.scope._tag === 'Where' &&
-        standard.scope.role._tag === 'Role' && standard.scope.role.key === role.key)
-    if (!names) return []
-    const proposal = [...project.proposals.values()].find((candidate) =>
-      candidate.phase._tag === 'Accepted' &&
-      candidate.subject.value._tag === 'Direction' && candidate.subject.value.name === value.name &&
-      Number(candidate.phase.number) === Number(version.number))
-    return proposal ? [{ proposal, name: value.name }] : []
-  })
-  return modal({
-    title: Name.make(roleLabel(project, role)), kind: Name.make('onboarding-modal'), headingAside: null, onClose,
-    children: html`<div class="review-detail">
-      <div class="role-modal-head">${roleIcon({ icon: role.icon, name: role.name })}
-        <strong>${roleLabel(project, role)}</strong></div>
-      <p class="role-responsibility">${summaryView({ summary: responsibility.summary })}</p>
-      <p class="muted">${responsibility.introduction}</p>
-      <ul>${responsibility.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
-      ${staffOf(project, role.key) ? html`<p class="muted">Model · ${roleModel(staffOf(project, role.key)!, role.key)} ·
-        Allowed subagents · ${subagentLimit(staffOf(project, role.key)!)}${staffOf(project, role.key)!.subagents._tag === 'Present'
-          ? ` · ${subagentRolesWords(project, staffOf(project, role.key)!)}` : ''}</p>` : null}
-      ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
-        ${principlesFor(project, guidance, role).map((principle) => html`<details class="principle-tag" key=${principle.name}>
-          <summary class="chip" title=${summaryWords(principle.summary)}>${principle.name}</summary>
-          <div>${summaryView({ summary: principle.summary })}</div></details>`)}</div>` : null}
-      ${related.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')
-        ? html`<p class="muted" role="status">The host is revising this role.</p>` : null}
-      ${directions.length ? html`<section><h3>Directions</h3><div class="review-tags">
-        ${directions.map(({ proposal, name }) => html`<button class="btn" key=${proposal.key}
-          onClick=${() => openDirection(proposal.key)}>${name}</button>`)}</div></section>` : null}
-      ${questions.length ? html`<section class="review-questions" aria-label="Questions">
-        ${questions.map(({ question, proposal }) => question.expects._tag === 'ShortAnswer' || question.expects._tag === 'Markdown'
-          ? html`<div key=${question.changedIn} class="review-question">
-              <p class="role-question-text">${question.text}</p>
-              ${reviewInput({ label: 'Answer in your own words', action: 'Send words', onSubmit: async (words) => {
-                const result = await submit(questionAnswerSubmission(
-                  { owner: { _tag: 'Proposal', key: proposal.key }, key: question.key },
-                  project.read, Schema.decodeUnknownSync(Answer)({
-                    _tag: question.expects._tag, text: words,
-                  })))
-                setFailure(Result.isFailure(result) ? result.failure.why : null)
-              } })}
-            </div>`
-          : questionCard({ key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },
-            project, read: project.read,
-            submit: async (submission: Submission) => {
-              const result = await submit(submission)
-              return Result.isFailure(result) ? result.failure : null
-            } }))}
-      </section>` : null}
-      ${failure ? html`<p role="alert">${failure}</p>` : null}
-    </div>`,
-  })
-}
-
-// The staffing step: the old Host's proposed arrangement when a staffing proposal waits, drawn
-// as the role-to-staff graph and its cost; then Accept all and the confirmation. The editor is
-// secondary, behind New staff. With no proposal and no accepted plan it is the drafting state.
-function StaffingStep({ project, guidance, submit }: {
-  readonly project: Project
-  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-}) {
-  const proposals = onboardingProposals(project, 'Staffing')
-  const waitingProposal = waiting(proposals)[0]
-  const draft = proposals.find(({ phase }) => phase._tag === 'Drafting')
-  const reviewing = proposals.some(({ phase }) => phase._tag === 'Reviewing')
-  const version = staffingVersion(project, guidance)
-  const plan = waitingProposal?.subject.value._tag === 'Staffing'
-    ? waitingProposal.subject.value
-    : version?.value._tag === 'Staffing' ? version.value : projectStaffing(project, guidance)
-  if (!plan) return html`<section class="review-stage staffing-stage" aria-label="Staffing">
-    <header class="review-heading"><div><h2>Staffing</h2></div></header>
-    <p class="muted" role="status">The shared guidance has no staffing plan yet.</p>
-  </section>`
-  const proposed = waitingProposal !== undefined || version === undefined
-  // B68: the host proposes the staffing; the opening plan is not the owner's to send.
-  const opening = waitingProposal === undefined && version === undefined
-  const roleKeys = rolesOf(project).map((role) => role.key)
-  const assigned = [...plan.staff.values()].flatMap((staff) => staff.roles)
-  const gate = assigned.length !== roleKeys.length || new Set(assigned).size !== assigned.length
-    ? 'Assign each project role exactly once.'
-    : [...plan.staff.values()].some((staff) =>
-      staff.roles.some((key) => {
-        const role = roleOf(project.roles, key)
-        return role !== undefined && roleKindWords(project, role) !== 'Work' &&
-          (staff.subagents._tag === 'None' || !staff.subagents.roles.includes(key))
-      }))
-      ? 'Host and pipeline each need access to a subagent.'
-      : null
-  const questionProposal = waitingProposal ?? draft ?? proposals.find(({ phase }) => phase._tag === 'Reviewing')
-  const questions = questionProposal
-    ? [...questionProposal.questions.values()].filter((question) => question.state._tag === 'Open')
-    : []
-  const send = async (value: ProjectStaffing): Promise<string | null> => {
-    if ([...value.staff.values()].some((member) => member.roles.length === 0))
-      return 'Assign every staff at least one role.'
-    const checked = validateStaffing(project, value, 'submit', guidance)
-    if (Result.isFailure(checked)) return checked.failure.why
-    const encoded = Schema.encodeSync(StaffingPlan)(value)
-    const rawValue = {
-      _tag: 'Staffing' as const,
-      staff: encoded.staff.map(({ checks: _checks, ...member }) => member),
-      subscriptions: encoded.subscriptions,
-    }
-    const decode = (request: unknown) => Schema.decodeUnknownResult(ProposalSubmission, { onExcessProperty: 'error' })(request)
-    const key = draft?.key ?? ProposalKey.make(randomKey('proposal'))
-    if (draft) {
-      const decoded = decode({ read: project.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
-        input: { value: rawValue, risk: { _tag: 'None' } } })
-      if (Result.isFailure(decoded)) return 'The plan is not a checked staffing plan yet.'
-      const sent = await submit(decoded.success)
-      return Result.isFailure(sent) ? sent.failure.why : null
-    }
-    const openedRequest = decode({ read: project.read, line: 'Proposal', key, _tag: 'open', move: 'open',
-      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: rawValue } })
-    if (Result.isFailure(openedRequest)) return 'The plan is not a checked staffing plan yet.'
-    const opened = await submit(openedRequest.success)
-    if (Result.isFailure(opened)) return opened.failure.why
-    const sentRequest = decode({ read: opened.success.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
-      input: { value: rawValue, risk: { _tag: 'None' } } })
-    if (Result.isFailure(sentRequest)) return 'The plan is not a checked staffing plan yet.'
-    const sent = await submit(sentRequest.success)
-    return Result.isFailure(sent) ? sent.failure.why : null
+    .filter((proposal) => proposal.phase._tag !== 'Removed')
+    .sort(byChanged)
+  for (const proposal of proposals) {
+    const value = proposal.subject.value
+    if (value._tag === 'Direction') directions.push(value)
   }
-  return html`<section class="review-stage staffing-stage" aria-label="Staffing">
-    <header class="review-heading"><div><h2>Staffing</h2></div></header>
-    ${gate ? html`<p class="error" role="status">${gate}</p>` : null}
-    ${proposed ? html`<p class="staffing-proposal muted">Host’s proposed arrangement</p>
-      ${staffingView({ plan, project, onSend: opening ? undefined : send })}
-      ${opening ? html`<p class="muted" role="status">The host proposes the staffing.</p>` : null}`
-      : html`${staffingView({ plan, project, onSend: send })}
-        <p class="staffing-saved muted" role="status">Staffing confirmed · the staffing plan is accepted</p>`}
-    ${reviewing ? html`<p class="muted" role="status">A staffing change is with the host for review.</p>` : null}
-    ${draft ? html`<p class="muted" role="status">A staffing change is a draft; edit and send it again.</p>` : null}
-    ${questions.length ? html`<section class="review-questions" aria-label="Questions">
-      ${questions.map((question) => questionCard({
-        key: question.changedIn, question, owner: { _tag: 'Proposal', key: questionProposal!.key },
-        project, read: project.read,
-        submit: async (submission: Submission) => {
-          const result = await submit(submission)
-          return Result.isFailure(result) ? result.failure : null
-        },
-      }))}</section>` : null}
-  </section>`
+  return directions
 }
 
-export const directionStep = (props: Parameters<typeof DirectionStep>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${DirectionStep} ...${props} key=${key} />`
-export const roleStep = (props: Parameters<typeof RoleStep>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${RoleStep} ...${props} key=${key} />`
-export const staffingStep = (props: Parameters<typeof StaffingStep>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${StaffingStep} ...${props} key=${key} />`
-export const roleModal = (props: Parameters<typeof RoleModal>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${RoleModal} ...${props} key=${key} />`
-export const proposalModal = (props: Parameters<typeof ProposalModal>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${ProposalModal} ...${props} key=${key} />`
+type RoleEntry = {
+  readonly role: Role
+  readonly summary: Summary
+  readonly fixed: boolean
+}
+type PendingRoleEntry = {
+  readonly role: Role
+  readonly summary: Summary | undefined
+  readonly fixed: boolean
+}
 
-function OnboardingView({ project, history, submit, markerFiles, openDirection }: Pick<ScreenProps,
-  'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
-  const [chosen, setChosen] = useState<Step>('Direction')
-  const [role, setRole] = useState<Role | null>(null)
-  const [proposalKey, setProposalKey] = useState<Of<typeof ProposalKey> | null>(null)
-  const go = (step: Step) => setChosen(step)
-  const projectQuestions = questionsFor(project, project.owner)
-    .filter(({ owner }) => owner._tag === 'Project')
-  const projectActs = chosen === 'Activation'
-    ? [...project.acts.values()].filter(({ move }) => move._tag === 'Start')
-    : []
-  const tab = (step: Step) => html`<button class="tab" role="tab" aria-selected=${chosen === step}
-    onClick=${() => go(step)}>${stepTitle(step)}</button>`
-  return html`<section class="onboarding review-shell" aria-label="Onboarding">
-    <section class="review-stage" aria-label="Setup">
-      ${projectQuestions.length ? html`<div class="onboarding-project-question" aria-label="Project question">
-        ${projectQuestions.map(({ question }) => questionCard({
-          key: question.changedIn, question, owner: { _tag: 'Project' },
-          project, read: project.read,
-          submit: async (submission: Submission) => {
-            const result = await submit(submission)
-            return Result.isFailure(result) ? result.failure : null
-          },
-        }))}</div>` : null}
-      <div class="tabs steps" role="tablist" aria-label="Onboarding steps">
-        ${tab('Direction')}${tab('Role')}${tab('Staffing')}${tab('Activation')}
+// The roles in force for the owner: accepted project roles read through the shared guidance
+// snapshot, then the latest live onboarding Role/Responsibility proposals on top. An entry
+// without an owner-facing summary is not shown.
+const effectiveRoles = (project: Project, guidance: Guidance): readonly RoleEntry[] => {
+  const byKey = new Map<string, PendingRoleEntry>()
+  const hostKey = project.roles.host.key
+  const pipelineKey = project.roles.pipeline.key
+  for (const role of rolesOf(project)) {
+    byKey.set(String(role.key), {
+      role,
+      summary: responsibilityOf(project, role.key, guidance)?.value.summary,
+      fixed: role.key === hostKey || role.key === pipelineKey,
+    })
+  }
+  const proposals = onboardingProposals(project, 'Role')
+    .filter((proposal) => proposal.phase._tag !== 'Removed')
+    .sort(byChanged)
+  for (const proposal of proposals) {
+    const value = proposal.subject.value
+    if (value._tag === 'Responsibility') {
+      const current = byKey.get(String(value.role))
+      if (current === undefined || !value.summary) continue
+      byKey.set(String(value.role), {
+        role: { ...current.role, icon: value.icon },
+        summary: value.summary,
+        fixed: current.fixed,
+      })
+    } else if (value._tag === 'Role') {
+      if (!value.summary) continue
+      const key = roleKeyFor(proposal.key)
+      const current = byKey.get(String(key))
+      byKey.set(String(key), {
+        role: current === undefined
+          ? { key, name: value.name, icon: value.icon }
+          : { ...current.role, name: value.name, icon: value.icon },
+        summary: value.summary,
+        fixed: current?.fixed ?? false,
+      })
+    }
+  }
+  const entries: RoleEntry[] = []
+  for (const { role, summary, fixed } of byKey.values()) {
+    if (summary === undefined) continue
+    entries.push({ role, summary, fixed })
+  }
+  return entries
+}
+
+// The role records a direction sequence resolves its stage roles against.
+const directionRoles = (project: Project, entries: readonly RoleEntry[]): readonly Role[] => {
+  const byKey = new Map<string, Role>()
+  for (const { role } of entries) byKey.set(String(role.key), role)
+  for (const role of rolesOf(project)) {
+    if (!byKey.has(String(role.key))) byKey.set(String(role.key), role)
+  }
+  return [...byKey.values()]
+}
+
+// The staffing plan the owner is looking at: a waiting onboarding Staffing proposal (else the
+// latest live one), falling back to the opening or accepted plan from shared guidance.
+const draftedStaffing = (project: Project): ReturnType<typeof projectStaffing> => {
+  const proposals = onboardingProposals(project, 'Staffing')
+    .filter((proposal) => proposal.phase._tag !== 'Removed' && proposal.subject.value._tag === 'Staffing')
+    .sort((left, right) => Number(right.changedIn) - Number(left.changedIn))
+  const chosen = proposals.find((proposal) => proposal.phase._tag === 'WaitingForOwner') ?? proposals[0]
+  if (chosen === undefined) return undefined
+  const value = chosen.subject.value
+  return value._tag === 'Staffing' ? value : undefined
+}
+
+const effectiveStaff = (project: Project, guidance: Guidance): readonly Staff[] => {
+  const plan = draftedStaffing(project) ?? projectStaffing(project, guidance)
+  if (plan === undefined) return []
+  const byKey = new Map<string, Staff>()
+  for (const member of plan.staff.values()) byKey.set(String(member.key), member)
+  const unique = [...byKey.values()]
+  const hostKey = hostRole(project).key
+  const acceptedHostKey = staffOf(project, hostKey, guidance)?.key
+  const host = unique.find((member) => member.roles.includes(hostKey))
+    ?? unique.find((member) => member.key === acceptedHostKey)
+  if (host === undefined) return unique
+  return [host, ...unique.filter((member) => member.key !== host.key)]
+}
+
+const directionsView = (props: Parameters<typeof onboardingDirections>[0]): ReturnType<typeof html> =>
+  html`<${onboardingDirections} ...${props} />`
+const rolesView = (props: Parameters<typeof onboardingRoles>[0]): ReturnType<typeof html> =>
+  html`<${onboardingRoles} ...${props} />`
+const staffView = (props: Parameters<typeof onboardingStaff>[0]): ReturnType<typeof html> =>
+  html`<${onboardingStaff} ...${props} />`
+const workflowView = (props: Parameters<typeof onboardingWorkflow>[0]): ReturnType<typeof html> =>
+  html`<${onboardingWorkflow} ...${props} />`
+const activateView = (props: Parameters<typeof onboardingActivate>[0]): ReturnType<typeof html> =>
+  html`<${onboardingActivate} ...${props} />`
+
+function OnboardingView({ project, history, events, submit, markerFiles }: Pick<ScreenProps,
+  'project' | 'history' | 'events' | 'submit' | 'markerFiles'>): ReturnType<typeof html> {
+  const [stepId, setStepId] = useState<StepId>('direction')
+  const [seen, setSeen] = useState<ReadonlySet<StepId>>(() => new Set())
+
+  const directions = draftedDirections(project)
+  const roleEntries = effectiveRoles(project, history.guidance)
+  const staff = effectiveStaff(project, history.guidance)
+  const roles = directionRoles(project, roleEntries)
+
+  const step = STEPS.find((candidate) => candidate.id === stepId) ?? STEPS[0]
+  const stepIndex = STEPS.indexOf(step)
+  const isSeen = seen.has(step.id)
+  const nextStep = STEPS[stepIndex + 1]
+  const opened = (index: number): boolean =>
+    STEPS.slice(0, index).every((candidate) => seen.has(candidate.id))
+
+  const onboardingKeys = new Set<string>()
+  for (const proposal of project.proposals.values()) {
+    if (proposal.subject._tag === 'Onboarding' && proposal.phase._tag !== 'Removed')
+      onboardingKeys.add(String(proposal.key))
+  }
+  const questions = questionsFor(project, project.owner).filter(({ owner }) =>
+    owner._tag === 'Project' ||
+    (owner._tag === 'Proposal' && onboardingKeys.has(String(owner.key))))
+
+  const answerQuestion = async (submission: Submission) => {
+    const result = await submit(submission)
+    return Result.isFailure(result) ? result.failure : null
+  }
+
+  const advance = (markSeen: boolean): void => {
+    if (nextStep === undefined) return
+    if (markSeen) {
+      setSeen((previous) => {
+        const updated = new Set(previous)
+        updated.add(step.id)
+        return updated
+      })
+    }
+    setStepId(nextStep.id)
+  }
+
+  const body = step.id === 'direction'
+    ? directionsView({ directions, roles })
+    : step.id === 'roles'
+      ? rolesView({ roles: roleEntries })
+      : step.id === 'staff'
+        ? staffView({ project, events, staff })
+        : step.id === 'workflow'
+          ? workflowView({ project, directions, roles: roleEntries, staff })
+          : activateView({ project, directions, roles: roleEntries, staff, submit, markerFiles })
+
+  return html`<section class="onboarding onboarding-next" aria-label="Onboarding">
+    <header class="onboarding-host-note">
+      <span class="badge from">View only · changes go through the host</span>
+      <p class="muted">To change anything, tell the host.</p>
+    </header>
+    ${questions.length === 0 ? null : html`<section class="onboarding-questions review-questions" aria-label="Questions">
+      ${questions.map(({ question, owner }) => questionCard({
+        key: question.changedIn, question, owner, project, read: project.read,
+        submit: answerQuestion,
+      }))}
+    </section>`}
+    <ol class="stepper">
+      ${STEPS.map((candidate, index) => {
+        const done = seen.has(candidate.id)
+        const isCurrent = candidate.id === step.id
+        return html`<li key=${candidate.id} class=${done ? 'done' : undefined}>
+          <button type="button" data-step=${candidate.id}
+            disabled=${!opened(index)}
+            aria-current=${isCurrent ? 'step' : undefined}
+            onClick=${() => { if (opened(index)) setStepId(candidate.id) }}>
+            <span class="n">${done ? '✓' : index + 1}</span>
+            <span><b>${candidate.title}</b><small>${candidate.hint}</small></span>
+          </button>
+        </li>`
+      })}
+    </ol>
+    <div class="panel">
+      <div class="stephead">
+        <div>
+          <h2>${`${stepIndex + 1}. ${step.title}`}</h2>
+          ${step.id === 'direction' ? null : html`<p>${INTRO[step.id]}</p>`}
+        </div>
+        <div class="st">
+          ${step.id === 'activate' ? null : html`<span class=${isSeen ? 'badge good' : 'badge'}>${isSeen ? 'Seen' : 'Draft'}</span>`}
+        </div>
       </div>
-      ${chosen === 'Direction' ? directionStep({ project,
-        onDirection: openDirection, onNext: () => go('Role') })
-        : chosen === 'Role' ? roleStep({ project, guidance: history.guidance,
-          onRole: setRole, onNewRole: (proposal: Proposal) => setProposalKey(proposal.key),
-          onNext: () => go('Staffing') })
-          : chosen === 'Staffing' ? staffingStep({ project, guidance: history.guidance, submit })
-            : html`<div class="review-stage">
-              ${activationPanel({ project, guidance: history.guidance, submit, markerFiles })}
-              ${projectActs.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}
-            </div>`}
-    </section>
-    ${role ? roleModal({ role, project, guidance: history.guidance, submit,
-      openDirection: (key: Of<typeof ProposalKey>) => { setRole(null); openDirection(key) },
-      onClose: () => setRole(null) }, role.key) : null}
-    ${proposalKey ? proposalModal({ proposalKey, project, guidance: history.guidance, submit,
-      onClose: () => setProposalKey(null) }, proposalKey) : null}
+      ${body}
+      ${step.id === 'activate' ? null : html`<div class="actions">
+        <p>${isSeen ? 'Drafted. Nothing is accepted until you activate.' : step.ask}</p>
+        <button class="btn primary" type="button"
+          onClick=${() => advance(!isSeen)}>${isSeen && nextStep !== undefined ? `Go to ${nextStep.title.toLowerCase()}` : step.next}</button>
+      </div>`}
+    </div>
   </section>`
 }
+
 export const onboardingView = (props: Parameters<typeof OnboardingView>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${OnboardingView} ...${props} key=${key} />`
