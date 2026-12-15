@@ -2044,3 +2044,51 @@ html.calm svg.cv .tstack,
 
   svg.cv .flow { display: none; }
 }
+
+/* ===== Lost-connection banner and stale drawing (P24) ===== */
+.wk .conn-banner,
+body:has(.wk) .conn-banner,
+.wp-shell .conn-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 5px 14px;
+  background: var(--amber-tint);
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font: 600 12.5px var(--sans);
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+/* Stale work dims and desaturates so it does not read as live. */
+.wk .stale,
+.wk.stale .wrap,
+.wk.stale svg.cv,
+.wk[data-stale="true"] .wrap,
+.wk[data-stale="true"] svg.cv,
+.wk .wrap[data-stale="true"],
+.wk .wrap[data-stale="true"] svg.cv,
+.wp-shell .stale .wk .wrap,
+.wp-shell .stale .wk svg.cv,
+.wp-shell[data-stale="true"] .wk .wrap,
+.wp-shell[data-stale="true"] .wk svg.cv {
+  filter: grayscale(0.8) saturate(0.45) opacity(0.55);
+}
+
+.wk.stale .busybar,
+.wk.stale .flow,
+.wk.stale .rel.flowing path.vis,
+.wk[data-stale="true"] .busybar,
+.wk[data-stale="true"] .flow,
+.wk[data-stale="true"] .rel.flowing path.vis,
+.wk .wrap[data-stale="true"] .busybar,
+.wk .wrap[data-stale="true"] .flow,
+.wk .wrap[data-stale="true"] .rel.flowing path.vis,
+.wp-shell .stale .wk .busybar,
+.wp-shell .stale .wk .rel.flowing path.vis,
+.wp-shell[data-stale="true"] .wk .busybar,
+.wp-shell[data-stale="true"] .wk .rel.flowing path.vis {
+  animation-play-state: paused;
+}

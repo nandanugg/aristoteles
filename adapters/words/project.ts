@@ -1064,3 +1064,12 @@ export const projectCardWaitLines = (waits: readonly OwnerWait[]): readonly stri
   const hidden = waits.length - visible.length
   return hidden > 0 ? [...visible, projectCardMoreWords(hidden)] : visible
 }
+
+// The work page's lost-connection banner words (P24): the page passes its stale moment
+// formatted in the browser's local clock and owns no wording of its own.
+export const connectionTimeWords = (at: number): string =>
+  new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(at))
+export const connectionNotUpdatingWords = (time: string): string =>
+  `Not updating since ${time} · retrying`
