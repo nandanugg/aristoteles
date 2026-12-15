@@ -184,20 +184,26 @@ fi
     expect(live.introduction).toContain('No accepted directions yet.')
     const introducedAt = (await state()).read
     const bodyLines = live.body.split('\n')
-    // The opening stored Started and Watched on the host, so acknowledging the live session
-    // commits only that session move; no extra check event is appended.
-    expect(bodyLines[0]).toBe('Committed event ' + introducedAt + '.')
-    expect(bodyLines[1]).toBe('Event ' + introducedAt + ' · Session ' + live.key + ' · Live.')
+    // The opening stored Started on the host from its own address; this rehearsal names a pane
+    // the opening command cannot read, so Watched arrives later, from the launch's own probe.
+    // Acknowledging the live session therefore commits only that session move.
+    const acknowledged = introducedAt - 1
+    expect(bodyLines[0]).toBe('Committed event ' + acknowledged + '.')
+    expect(bodyLines[1]).toBe('Event ' + acknowledged + ' · Session ' + live.key + ' · Live.')
     expect(bodyLines.filter((line) => line.includes(' · check '))).toEqual([])
+    expect(live.continuation).toBe('--on=' + acknowledged)
+    expect(bodyLines.at(-1)).toBe('Continue with work wait <token> --on=' + acknowledged)
+    const watched = 'Event ' + introducedAt + ' · Session ' + live.key + ' · Live · check Watched.'
     const waited = (await ok(['wait', '--noguide'], live)).trimEnd()
-    expect(waited).toBe(bodyLines.slice(1).join('\n'))
-    expect(waited).not.toContain('check Started')
-    expect(waited).not.toContain('check Watched')
-    expect(waited).not.toContain('check Answered')
-    expect(live.continuation).toBe('--on=' + introducedAt)
-    expect(live.body.split('\n').at(-1)).toBe('Continue with work wait <token> --on=' + introducedAt)
+    expect(waited).toBe([bodyLines[1], watched, ...bodyLines.slice(2, -1),
+      'Continue with work wait <token> --on=' + introducedAt].join('\n'))
+    expect(waited.split('\n').filter((line) => line.includes(' · check '))).toEqual([watched])
+    const hostChecks = (await events()).filter((event) => event.line === 'Session' &&
+      event.key === live.key && event.move === 'check')
+    expect(hostChecks.map(({ number, from, input }) => [number, from, input.check._tag]))
+      .toEqual([[introducedAt, 'Live', 'Watched']])
     expect((await ok(['wait', live.continuation, '--noguide'], live)).trim())
-      .toContain('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
+      .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
     expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()
