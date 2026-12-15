@@ -380,3 +380,45 @@ test('answering a question dropped when its owning part was dropped is refused w
     }))
     expect(answered).toMatchObject(failure('WrongMove'))
   })))))
+
+const pausedPendingDropWithQuestion = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const subject = { line: 'Question', owner: { _tag: 'Task', key: taskKey }, key: QuestionKey.make('question:drop') } as const
+  const input = { to: { _tag: 'Human' }, text: 'Should this work continue?', expects: { _tag: 'ShortAnswer' } } as const
+  const asked = (yield* staffInput(journal, { ...subject, read: working.read, move: 'open', input })).state
+  const requested = (yield* ownerInput(journal, {
+    ...taskLine, read: asked.read, move: 'drop',
+    input: { why: 'The intended work has changed.' },
+  })).state
+  const paused = (yield* observeSession(journal, requested, session.key, 'Paused')).state
+  return { subject, paused }
+})
+
+test('closing a pending drop on session end drops the task’s open question in the same append', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { subject, paused } = yield* pausedPendingDropWithQuestion(journal)
+    const ended = yield* observeSession(journal, paused, session.key, 'Ended')
+    expect(ended.following).toMatchObject([
+      { key: taskKey, move: 'close' },
+      { ...subject, from: 'Open', move: 'drop', input: { why: 'The intended work has changed.' } },
+    ])
+    expect(ended.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', observed: { _tag: 'None' }, found: { _tag: 'None' },
+    })
+    expect(ended.state.tasks.get(taskKey)?.questions.get(subject.key)?.state).toMatchObject({
+      _tag: 'Dropped', why: 'The intended work has changed.',
+    })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
+  })))))
+
+test('answering a question dropped when session end closed a pending drop is refused with WrongMove', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { subject, paused } = yield* pausedPendingDropWithQuestion(journal)
+    const ended = yield* observeSession(journal, paused, session.key, 'Ended')
+    expect(yield* Effect.result(ownerInput(journal, {
+      ...subject, read: ended.state.read, move: 'answer',
+      input: { answer: { _tag: 'ShortAnswer', text: 'Too late.' } },
+    }))).toMatchObject(failure('WrongMove'))
+  })))))
