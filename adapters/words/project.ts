@@ -906,13 +906,10 @@ export const staffWaitingWords = (
 }
 
 // One staff member's check status: Ready when all five facts are recorded, otherwise the
-// recorded count ("n of 5 checks"), the yellow state before all facts land. Accepted and
-// drafted staff always carry at least one stored check, so a zero count is never rendered;
-// if it is reached anyway, show "No checks recorded" instead of "0 of 5 checks".
+// recorded count ("n of 5 checks"), the yellow state before all facts land.
 export const staffCheckStatusWords = (
   project: Project, events: readonly StoredEvent[], staff: Staff,
 ): Of<typeof Markdown> => {
   const count = staffCheckFacts(project, events, staff.key).length
-  if (count === 0) return Markdown.make('No checks recorded')
   return Markdown.make(count === 5 ? 'Ready' : `${count} of 5 checks`)
 }
