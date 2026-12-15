@@ -3,12 +3,32 @@
 import { html } from 'htm/preact'
 import { staffCheckFacts, staffCheckOpen } from '../../../core/derived/project/staff-rows.ts'
 import {
-  hostRole, staffOf, type Project, type Staff, type StoredEvent,
+  hostRole, staffOf, type Of, type Project, type Staff, type StaffCheck, type StoredEvent,
 } from '../../../core/schema/project.ts'
 
 const initials = (member: Staff): string => {
   const word = member.model.split(/[\s-]/).find((part) => part.length > 0) ?? member.name
   return word.slice(0, 2).toUpperCase()
+}
+
+// A valid staff always records at least one check; a malformed runtime input with none gets no
+// pill at all rather than a zero-count state.
+const nonEmptyChecks = (
+  checks: readonly Of<typeof StaffCheck>[],
+): readonly [Of<typeof StaffCheck>, ...Of<typeof StaffCheck>[]] | undefined => {
+  const [first, ...rest] = checks
+  return first === undefined ? undefined : [first, ...rest]
+}
+
+const checkPill = (
+  checks: readonly [Of<typeof StaffCheck>, ...Of<typeof StaffCheck>[]],
+  open: readonly Of<typeof StaffCheck>[],
+): ReturnType<typeof html> => {
+  const ready = open.length === 0
+  const title = ready
+    ? 'All five checks recorded'
+    : `Open checks: ${open.map(({ _tag }) => _tag).join(', ')}`
+  return html`<span class=${`state ${ready ? 'ready' : 'part'}`} title=${title}><i aria-hidden="true"></i>${ready ? 'Ready' : `${checks.length} of 5 checks`}</span>`
 }
 
 export const onboardingStaff = (props: {
@@ -30,11 +50,8 @@ export const onboardingStaff = (props: {
       ${ordered.map((member) => {
         const host = isHost(member)
         const facts = staffCheckFacts(props.project, props.events, member)
+        const checks = nonEmptyChecks(facts.length > 0 ? facts : member.checks)
         const open = staffCheckOpen(props.project, props.events, member)
-        const ready = open.length === 0
-        const title = ready
-          ? 'All five checks recorded'
-          : `Open checks: ${open.map(({ _tag }) => _tag).join(', ')}`
         return html`<article class="card scard" key=${member.key}>
           <div class="shd">
             <span class="av2" aria-hidden="true">${initials(member)}</span>
@@ -43,7 +60,7 @@ export const onboardingStaff = (props: {
               ${host ? html`<span class="badge">Host</span>` : null}
               <small class="model">${member.model}</small>
             </div>
-            <span class=${`state ${ready ? 'ready' : 'part'}`} title=${title}><i aria-hidden="true"></i>${ready ? 'Ready' : `${facts.length} of 5 checks`}</span>
+            ${checks === undefined ? null : checkPill(checks, open)}
           </div>
           <p class="why">${member.why}</p>
           <div class="sf">
