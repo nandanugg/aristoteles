@@ -91,7 +91,7 @@ else
   printf '%s' "$ARISTOTELES_TOKEN" > ${quote(captures)}/"$key.token"
   date +%s%3N > ${quote(captures)}/"$key.started"
   printf 'ready\n'
-  exec sed -nu '/^echo aristoteles-check-/s/^echo //p'
+  exec sed -nu -e '/^echo aristoteles-check-/s/^echo //p' -e '/^Aristoteles staff trial: stop now/s/.*/stopped/p'
 fi
 `, { mode: 0o700 })
   const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir, WORK_NO_OPEN: '1' }

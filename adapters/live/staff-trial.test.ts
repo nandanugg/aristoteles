@@ -172,15 +172,23 @@ const t3Stub = (home: string, mode: T3TrialMode = 'settles') => {
   const file = join(versions, 't3')
   const script = join(home, 't3-trial-stub.mjs')
   const log = join(home, 'log')
+  const sent = join(home, 'sent')
   writeFileSync(script, `
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n')
 const mode = ${JSON.stringify(mode)}
+const sentPath = ${JSON.stringify(sent)}
 const [command, sub, target, message] = args
 if (command === 'thread' && sub === 'start') {
   process.stdout.write(JSON.stringify({ threadId: 'trial-thread', projectId: 'project', runId: 'run:1' }) + '\\n')
 } else if (command === 'thread' && sub === 'show') {
+  // On the no-stopped path the first show after the stop send is unreadable, so the stop
+  // probe returns Unavailable immediately; later shows still prove the thread settled.
+  if (mode === 'no-stopped' && existsSync(sentPath)) {
+    unlinkSync(sentPath)
+    process.exit(1)
+  }
   try { process.stdout.write(readFileSync(process.env.T3_STUB_SHOW, 'utf8')) } catch { process.exit(1) }
 } else if (command === 'thread' && sub === 'send') {
   const current = JSON.parse(readFileSync(process.env.T3_STUB_SHOW, 'utf8'))
@@ -197,6 +205,7 @@ if (command === 'thread' && sub === 'start') {
     pendingRequestCount: 0, settledAt: '2026-12-07T00:00:00.000Z',
   }
   writeFileSync(process.env.T3_STUB_SHOW, JSON.stringify(current))
+  if (stop && mode === 'no-stopped') writeFileSync(sentPath, '')
   process.stdout.write(JSON.stringify({ threadId: target, runId: 'run:1', delivery: 'started' }) + '\\n')
 } else {
   process.exit(1)

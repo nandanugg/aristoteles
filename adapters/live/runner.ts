@@ -17,21 +17,32 @@ const suffix = (key: string) => key.startsWith('session:') ? key.slice('session:
 const checkMarker = (key: Of<typeof Name>) =>
   'aristoteles-check-' + suffix(String(key)).slice(0, 8) + '-' + randomBytes(4).toString('hex')
 
+// The T3 reply can take a real agent minutes; the pane probes keep their own short attempt
+// loops in bootstrap.ts. Both the answer and stop-request probes share this deadline.
+export const THREAD_REPLY_DEADLINE_MS = 120_000
+export const THREAD_REPLY_POLL_MS = 2_000
+const systemClock = {
+  now: () => Date.now(),
+  sleep: (milliseconds: number) => Bun.sleepSync(milliseconds),
+}
+
 // Poll a thread until an assistant message after the sent user message contains the
 // expected reply, or the deadline passes. A stored send or an earlier reply never counts.
-const waitForThreadReply = (
+export const waitForThreadReply = (
   binary: string, cwd: string, thread: Of<typeof Address.Thread>, asked: string, expected: string,
+  clock: Readonly<{ now: () => number; sleep: (milliseconds: number) => void }> = systemClock,
+  show: typeof t3ThreadShow = t3ThreadShow,
 ): 'Done' | 'Unavailable' => {
-  const deadline = Date.now() + 1500
+  const deadline = clock.now() + THREAD_REPLY_DEADLINE_MS
   for (;;) {
-    const shown = t3ThreadShow(binary, cwd, thread)
+    const shown = show(binary, cwd, thread)
     if (shown === null) return 'Unavailable'
     const sent = shown.messages.findLastIndex((message) =>
       message.role === 'user' && String(message.text).includes(asked))
     if (sent >= 0 && shown.messages.slice(sent + 1).some((message) =>
       message.role === 'assistant' && String(message.text).includes(expected))) return 'Done'
-    if (Date.now() >= deadline) return 'Unavailable'
-    Bun.sleepSync(50)
+    if (clock.now() >= deadline) return 'Unavailable'
+    clock.sleep(THREAD_REPLY_POLL_MS)
   }
 }
 

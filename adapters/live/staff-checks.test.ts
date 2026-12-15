@@ -253,15 +253,23 @@ const t3Stub = (home: string, mode: 'reply' | 'echo' | 'before' | 'delayed' | 's
   const script = join(home, 't3-stub.mjs')
   const log = join(home, 'log')
   const delay = join(home, 'delay.json')
+  const sent = join(home, 'sent')
   writeFileSync(script, `
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 const [command, sub, thread, message] = process.argv.slice(2)
 const showPath = process.env.T3_STUB_SHOW
 const delayPath = ${JSON.stringify(delay)}
+const sentPath = ${JSON.stringify(sent)}
 const mode = ${JSON.stringify(mode)}
 appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n')
 const marker = /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.exec(message ?? '')?.[0] ?? ''
 if (command === 'thread' && sub === 'show') {
+  // On the no-reply paths the first show after the send is unreadable, so the answer
+  // probe returns Unavailable immediately instead of waiting the 120 s deadline.
+  if ((mode === 'echo' || mode === 'before') && existsSync(sentPath)) {
+    unlinkSync(sentPath)
+    process.exit(1)
+  }
   if (mode === 'delayed') {
     let pending = null
     try { pending = JSON.parse(readFileSync(delayPath, 'utf8')) } catch {}
@@ -290,6 +298,7 @@ if (command === 'thread' && sub === 'show') {
     if (mode === 'delayed') writeFileSync(delayPath, JSON.stringify({ remaining: 3 }))
   }
   writeFileSync(showPath, JSON.stringify(current))
+  if (mode === 'echo' || mode === 'before') writeFileSync(sentPath, '')
   process.stdout.write(JSON.stringify({ threadId: thread, runId: 'run:1', delivery: 'started' }) + '\\n')
 } else {
   process.exit(1)
