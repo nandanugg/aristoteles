@@ -65,8 +65,9 @@ const answerKey = (journal: Journal, key: Of<typeof StaffSessionKey>) =>
   journal.database.href + '\0' + key
 
 // Run the live checks a staff member is still missing: watching the session and a real
-// message round trip. Either probe may fail without aborting the other. Never answer-probe
-// the host's own session: that would inject a turn while it is running a command.
+// message round trip. Either probe may fail without aborting the other. Answer-probe only
+// when watching is Done: a shell left behind by a dead CLI echoes the marker. Never
+// answer-probe the host's own session: that would inject a turn while it runs a command.
 export const recordSessionChecks = (
   journal: Journal, project: Project, key: Of<typeof StaffSessionKey>,
   watch: (session: LiveSession) => Effect.Effect<'Done' | 'Unavailable', Refusal>,
@@ -87,14 +88,18 @@ export const recordSessionChecks = (
     combined = combined === null ? committed : sequence(combined, committed)
     state = committed.state
   })
-  if (!has('Watched')) {
+  let watchedDone = has('Watched')
+  if (!watchedDone) {
     const watched = yield* Effect.result(watch(initial))
-    if (Result.isSuccess(watched) && watched.success === 'Done') yield* record({ _tag: 'Watched' })
+    if (Result.isSuccess(watched) && watched.success === 'Done') {
+      yield* record({ _tag: 'Watched' })
+      watchedDone = true
+    }
   }
   const live = state.sessions.get(key)
   const host = staffOf(project, hostRole(project).key)?.key === staff.key ||
     boundHostSession(project)?.key === key
-  if (live?._tag === 'Live' && !host && !has('Answered')) {
+  if (watchedDone && live?._tag === 'Live' && !host && !has('Answered')) {
     const attempt = answerKey(journal, key)
     if (!answerAttempted.has(attempt)) {
       answerAttempted.add(attempt)
