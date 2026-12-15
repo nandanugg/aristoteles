@@ -5,13 +5,12 @@ import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, StoredEv
 import { ownerWaits } from '../../../core/derived/project/owner-waits.ts'
 import type { ProposalReply } from './project-api.ts'
 import { onboardingView } from './project-onboarding.ts'
-import { boardView } from './project-board.ts'
 import { terminalView, terminalDialog } from './project-terminal.ts'
 import { waitsView } from './project-waits.ts'
 import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
 import { icons, icon } from './icons.ts'
 
-export type Screen = 'onboarding' | 'board' | 'directions' | 'waits' | 'terminal'
+export type Screen = 'onboarding' | 'board' | 'waits' | 'terminal'
 
 export interface ScreenProps {
   readonly project: Project
@@ -26,7 +25,6 @@ export interface ScreenProps {
 
 const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; readonly mark: ReturnType<typeof icon> }> = [
   { id: 'onboarding', label: 'Onboarding', mark: icon(icons.folder, 15) },
-  { id: 'board', label: 'Board', mark: icon(icons.work, 15) },
   { id: 'waits', label: 'Waits for you', mark: icon(icons.decide, 15) },
   { id: 'terminal', label: 'Terminals', mark: icon(icons.play, 15) },
 ]
@@ -92,8 +90,7 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
     openDirection: () => {},
     go,
   }
-  const body = screen === 'board' ? boardView(props)
-      : screen === 'waits' ? waitsView(props)
+  const body = screen === 'waits' ? waitsView(props)
         : screen === 'terminal' ? terminalView(props)
           : onboardingView(props)
   const label = SCREENS.find(({ id }) => id === screen)?.label ?? 'Board'
