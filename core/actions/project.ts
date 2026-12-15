@@ -2,10 +2,10 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, projectLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version, latestGuidance, latestGuidanceItems,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, projectLine, staffing, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version, latestGuidance, latestGuidanceItems,
   type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
   proposalVersion, guidanceKey } from '../schema/project.ts'
-import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, projectNames, releaseLock, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
+import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, projectNames, releaseLock, sameGuidanceValue, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
@@ -819,6 +819,34 @@ export const syncGuidance = (journal: Journal): Effect.Effect<GuidanceSync, Refu
   return { status: changed ? 'Synced' : 'Current', notices }
 })
 
+// A later project takes the folder's workflow from the shared store: its opening input must
+// match the accepted roles and staffing, never bring a private copy.
+const openingDiffers = (
+  input: Of<typeof projectLine.null.moves.open.input>,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string | undefined => {
+  const roles = new Map<string, ProposalValue>()
+  for (const { name, value } of latestGuidanceItems(guidance, 'Role'))
+    roles.set(String(name), value)
+  const openingRoles = [input.roles.host, input.roles.pipeline, ...input.roles.work.values()]
+  if (openingRoles.length !== roles.size) return 'The opening roles differ from the folder guidance.'
+  for (const role of openingRoles) {
+    const value: ProposalValue = { _tag: 'Role', name: role.name, icon: role.icon,
+      ...role.responsibility.value }
+    const stored = roles.get(String(role.key))
+    if (!stored || !sameGuidanceValue(stored, value))
+      return 'The opening roles differ from the folder guidance.'
+  }
+  const plan = staffing.make({
+    staff: new Map([[input.staff.key, input.staff]]),
+    subscriptions: new Map([[input.subscription.key, input.subscription]]),
+  })
+  const stored = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
+  if (!stored || !sameGuidanceValue(stored.value, plan))
+    return 'The opening staff differs from the folder guidance.'
+  return undefined
+}
+
 export const submitChecked = (
   journal: Journal, request: Submission, options: { readonly settingsAtOnce?: boolean } = {},
 ): Effect.Effect<Committed, Refusal, Authority> =>
@@ -857,6 +885,8 @@ export const submitChecked = (
       const source = guidanceSource(journal, loaded.events)
       const isOpen = request.line === 'Project' && request.move === 'open' && loaded.state === null &&
         Schema.is(projectLine.null.moves.open.input)(request.input)
+      const folderReadyForOpen = latestGuidanceItems(journalGuidance(journal).snapshot(), 'Direction').length > 0 &&
+        latestGuidanceItems(journalGuidance(journal).snapshot(), 'Staffing').length > 0
       if (isOpen) {
         for (const name of projectNames(dir)) {
           if (name === journal.name) continue
@@ -870,14 +900,17 @@ export const submitChecked = (
             return yield* Effect.fail(refuse('WrongMove', Rationale.make(
               `${dir} is onboarding in ${name}; open after it activates.`)))
         }
+        if (folderReadyForOpen) {
+          const differs = openingDiffers(request.input as Of<typeof projectLine.null.moves.open.input>,
+            journalGuidance(journal).snapshot())
+          if (differs) return yield* Effect.fail(refuse('InvalidInput', Rationale.make(differs)))
+        }
       }
       const openedAt = isOpen ? yield* DateTime.now : undefined
       const writeSource = source ?? (isOpen && openedAt ? Name.make(`${journal.name}@${openedAt.toString()}`) : undefined)
       if (loaded.state && source === undefined) return yield* Effect.fail(
         refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
-      const folderReady = latestGuidanceItems(journalGuidance(journal).snapshot(), 'Direction').length > 0 &&
-        latestGuidanceItems(journalGuidance(journal).snapshot(), 'Staffing').length > 0
-      const opening = isOpen && !folderReady && writeSource !== undefined && openedAt !== undefined
+      const opening = isOpen && !folderReadyForOpen && writeSource !== undefined && openedAt !== undefined
         ? yield* appendOpeningGuidance(journal, request.input as Extract<typeof request.input, { readonly roles: unknown }>, writeSource, openedAt)
         : { versions: [], reserved: [] }
       const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
