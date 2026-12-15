@@ -4,12 +4,12 @@ import { Authority, submit } from '../actions/project.ts'
 import { startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
-  CommandOutcome, Direction, ReadPosition, TaskKey, taskPromptCriteria, taskReviewCriteria,
+  CommandOutcome, Direction, EventNumber, ReadPosition, TaskKey, taskPromptCriteria, taskReviewCriteria,
   type Project, type Task,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { currentCollectedFiles } from './parent-review.ts'
-import { fold, historyOf } from './project.ts'
+import { applyEvent, fold, historyOf } from './project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../src/store/task.probe.ts'
@@ -165,6 +165,43 @@ test('a parent review reporting Breaks with a sourced quote from an earlier seri
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Sent')
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
+  })))))
+
+const prepareRepairedSerial = (journal: Journal) => Effect.gen(function* () {
+  const splitState = yield* openSerial(journal, [first])
+  const doneFirst = yield* finish(journal, splitState, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
+  const doneLater = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'))
+  const firstReview = yield* assigned(journal, doneLater.state, taskKey)
+  const returned = yield* reviewed(journal, firstReview, taskKey, rootFacts(
+    firstReview, { ...quote(3, 'C1'), source: { _tag: 'Part', task: first, doneIn: doneFirst.event.number } }, 'Breaks'))
+  return yield* finish(journal, returned.state, first, file('B1\nFACT\nC1repair', 3), quote(1, 'B1'))
+})
+
+test('applyEvent refuses a Reuse return on a reused later serial part with WrongMove', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const repeated = yield* prepareRepairedSerial(journal)
+    const history = yield* historyAt(journal)
+    expect(applyEvent(repeated.state, {
+      ...taskLine(second), from: 'Done', move: 'back',
+      input: { _tag: 'Reuse', repaired: first, doneIn: repeated.event.number },
+      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1),
+      read: repeated.state.read, at: repeated.event.at,
+    }, history)).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+  })))))
+
+test('a parent review reporting Holds citing a reused later serial part’s superseded quote after an earlier repair is refused with InvalidEvidence without appending events', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const repeated = yield* prepareRepairedSerial(journal)
+    const collection = collectionOf(repeated.state.tasks.get(taskKey)!.phase)!
+    const reviewer = yield* assigned(journal, repeated.state, taskKey)
+    const evidence = { ...quote(3, 'C1'), source: { _tag: 'Part', ...collection.results[1]! } }
+    const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
+    expect(reviewer.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(reviewer)
   })))))
 
 const standard = TaskKey.make('task:cmd-standard')
