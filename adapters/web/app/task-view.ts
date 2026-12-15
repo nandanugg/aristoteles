@@ -3,19 +3,19 @@
 // No owner decision lives here; the modal only closes or opens one of its parts.
 import { html } from 'htm/preact'
 import {
-  Name, Rationale, fixDuty, parentOf, pendingFix, roleOf, staffOf,
-  taskReviewer, taskRole,
+  Name, Rationale, runRoot, taskRole,
   type EventNumber, type Of, type Project, type ProposalValue, type RoleKey,
   type StoredEvent, type Task, type TaskEvent, type TaskKey, type TaskPhase, type Timestamp,
 } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
-import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import { taskCarriedResults } from '../../../core/derived/project/task-tree.ts'
-import { raisedWaiter } from '../../../core/derived/project/raises.ts'
-import { recheckingLabel } from '../../../core/derived/project/work-layout.ts'
+import { taskPlacementRole } from '../../../core/derived/project/work-layout.ts'
+import {
+  historyTimeWords, recheckingWords, taskEventWords, taskFixWords, taskPartStateWords,
+  taskProblemWords, taskRaisedWaitsWords, taskStateWords, taskViewLabels, taskWhoRoleWords,
+} from '../../words/project.ts'
 import { modal } from './modal.ts'
 import { summaryView } from './summary.ts'
-import { taskStateWords } from './task.ts'
 
 // One row of the task line's history: the event's instant, its move and resulting phase,
 // and one concise line of words. The journal's Task events are the only source.
@@ -33,71 +33,22 @@ export type TaskPartRow = Readonly<{
   readonly key: Of<typeof TaskKey>
   readonly name: Of<typeof Name>
   readonly state: Of<typeof Name>
-  readonly origin: 'Current' | 'Carried'
+  readonly membership: 'Current' | 'Replaced'
 }>
 
 // The ticket root task above any task (a root is its own ticket).
-export const taskRoot = (project: Project, task: Task): Task => {
-  const seen = new Set<Of<typeof TaskKey>>([task.key])
-  let node = task
-  for (;;) {
-    const parent = parentOf(project, node.key)
-    if (!parent || seen.has(parent.key)) return node
-    seen.add(parent.key)
-    node = parent
-  }
-}
+export const taskRoot = (project: Project, task: Task): Task => runRoot(project, task)
 
-// The role whose work this task currently sits on: the reviewer while it waits for or is in
-// review, and the worker role for every other state, including a raised task.
+// The role whose work this task currently sits on, from the shared placement rule, falling back
+// to the worker role when nothing places the task.
 const taskPartyRole = (task: Task): Of<typeof RoleKey> =>
-  task.phase._tag === 'Reviewing' || task.phase._tag === 'ReadyToReview'
-    ? taskReviewer(task) : taskRole(task)
+  taskPlacementRole(task)?.role ?? taskRole(task)
 
 // Role name · staff name, resolved safely when a role has no staff or a removed role has no
-// current definition.
+// current definition. The displayed words live in adapters/words.
 export const taskWhoWords = (
   project: Project, task: Task, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
-): string => {
-  const roleKey = taskPartyRole(task)
-  const roleName = roleOf(project.roles, roleKey)?.name ?? roleKey
-  const staff = staffOf(project, roleKey, guidance)
-  return `${roleName} · ${staff ? staff.name : 'unassigned'}`
-}
-
-// P29: the one line a rechecked task carries, naming what changed. The shared derived helper
-// is the single copy the canvas and task view both read.
-export const taskRecheckWords = (_project: Project, task: Task): string | undefined => {
-  const label = recheckingLabel(task)
-  return label === undefined ? undefined : String(label)
-}
-
-// The fix wording available for a raised task, from the engine's own fix duty and pending
-// proposal, never a second wording of the raise itself.
-export const taskFixWords = (project: Project, task: Task): string | undefined => {
-  if (task.phase._tag !== 'Raised') return undefined
-  const proposal = pendingFix(project, task.key)
-  if (proposal) {
-    return `Fix proposal · ${proposal.phase._tag}${proposal.phase._tag === 'WaitingForOwner' ? ' · waits for you' : ''}`
-  }
-  const duty = fixDuty(project, task)
-  if (duty === 'Assess') return 'The pipeline is assessing the raise.'
-  if (duty === 'DraftFix') return 'The pipeline is drafting a fix.'
-  if (duty === 'TryAgain') return 'The task is sent for its one automatic retry.'
-  if (task.phase.cause._tag === 'Work' && task.phase.fix._tag === 'Unassessed')
-    return 'The fix is not assessed yet.'
-  return undefined
-}
-
-// P20: who must act on a raised task, from the one derived waiter (W3).
-export const taskRaisedWaitsWords = (project: Project, task: Task): string | undefined => {
-  if (task.phase._tag !== 'Raised') return undefined
-  const waiter = raisedWaiter(project, task)
-  if (waiter === null) return undefined
-  return waiter._tag === 'Human'
-    ? 'Waits for you'
-    : `Waits for ${roleOf(project.roles, waiter.key)?.name ?? waiter.key}`
-}
+): string => taskWhoRoleWords(project, taskPartyRole(task), guidance)
 
 // The current partition's parts, then any Done item carried from the basis run.
 export const taskParts = (project: Project, task: Task): readonly TaskPartRow[] => {
@@ -107,8 +58,8 @@ export const taskParts = (project: Project, task: Task): readonly TaskPartRow[] 
     return {
       key: part.task,
       name: child?.name ?? Name.make(String(part.task)),
-      state: Name.make(child ? taskStateWords(child.phase) : 'Missing'),
-      origin: 'Current',
+      state: Name.make(taskPartStateWords(child)),
+      membership: 'Current',
     }
   })
   const seen = new Set(current.map(({ key }) => key))
@@ -118,80 +69,9 @@ export const taskParts = (project: Project, task: Task): readonly TaskPartRow[] 
       key: child.key,
       name: child.name,
       state: Name.make(taskStateWords(child.phase)),
-      origin: 'Carried',
+      membership: 'Replaced',
     }))
   return [...current, ...carried]
-}
-
-const raiseReasonWords = (event: TaskEvent): string => {
-  const input = event.input
-  if ('reason' in input && typeof input.reason === 'string') return input.reason
-  if ('_tag' in input && input._tag === 'Budget') return 'Budget'
-  if ('_tag' in input && input._tag === 'Brief') return 'Too big'
-  return 'Review'
-}
-
-const eventWords = (event: TaskEvent, to: TaskPhase['_tag']): string => {
-  const from = event.from
-  switch (event.move) {
-    case 'open': {
-      if (event.input._tag === 'Partition')
-        return `Split into ${event.input.partition.parts.length} part${event.input.partition.parts.length === 1 ? '' : 's'}`
-      if (event.input._tag === 'Part') return 'Sent as a part'
-      return 'Sent'
-    }
-    case 'split':
-      return from === 'Split' ? 'Split into new parts' : 'Split into parts'
-    case 'joinParts': return 'Parts joined'
-    case 'redistribute': return 'Parts redistributed'
-    case 'next':
-      if (from === 'Sent') return 'Started'
-      if (from === 'Working') return 'Reported for review'
-      if (from === 'ReadyToReview') return 'Review started'
-      if (from === 'Split') return 'Collected part results'
-      if (from === 'Reviewing') return 'Done · passed review'
-      return to === 'ReadyToReview' ? 'Ready to review' : to
-    case 'drop': {
-      if (from === 'Dropped') {
-        const found = 'found' in event.input && event.input.found._tag !== 'None'
-          ? ` · found ${event.input.found._tag}` : ''
-        return 'Drop settled' + found
-      }
-      return to === 'Requested' ? 'Drop requested' : 'Dropped'
-    }
-    case 'stop':
-      return 'Stop requested · ' + ('_tag' in event.input && event.input._tag === 'Budget'
-        ? 'run budget spent' : 'dropped by sender')
-    case 'raise':
-      return `Raised · ${raiseReasonWords(event)}`
-    case 'track':
-      return `Tracked operation · ${event.input.status._tag}`
-    case 'restart': return 'Restarted'
-    case 'assign': return 'Review assigned'
-    case 'release': return 'Review released'
-    case 'recheck': return 'Recheck opened · newer guidance'
-    case 'back': {
-      if (from === 'Raised') return 'Returned with a corrected brief'
-      if (from === 'Done') {
-        const reason = event.input._tag
-        if (reason === 'Recheck') return 'Reopened · rechecking'
-        if (reason === 'Reuse') return `Reopened · recheck ${event.input.repaired}`
-        if (reason === 'BrokenPromise') return 'Reopened · broken promise'
-        return 'Reopened · review breaks'
-      }
-      return 'Returned for changes'
-    }
-    case 'assess':
-      return `Assessed · ${String(event.input.missed)}`
-    case 'tryAgain': return 'Retried once'
-    case 'applyFix': return 'Fix applied'
-    case 'addBudget': return 'Budget extended'
-    case 'takeAsIs': return 'Done · taken as is'
-    case 'stopped':
-      return to === 'Raised' ? 'Stop confirmed · raised'
-        : to === 'Dropped' ? 'Stop confirmed · dropped' : 'Stop confirmed'
-    case 'close': return 'Dropped after stop'
-  }
 }
 
 // The task line's events for one task, oldest first. Every Task event is a row, and the
@@ -211,14 +91,9 @@ export const taskHistory = (
       from: event.from,
       move: event.move,
       phase: to,
-      words: Rationale.make(eventWords(event, to)),
+      words: Rationale.make(taskEventWords(event, to)),
     }
   })
-}
-
-export const historyTimeWords = (at: Of<typeof Timestamp>): string => {
-  const date = new Date(at.epochMilliseconds)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 const TASK_VIEW_STYLE = `
@@ -263,7 +138,7 @@ function TaskViewBody({ project, history, events, taskKey, openTask }: {
   const problem = task.phase._tag === 'Raised' ? taskProblemWords(task) : []
   const waits = taskRaisedWaitsWords(project, task)
   const fix = taskFixWords(project, task)
-  const recheck = taskRecheckWords(project, task)
+  const recheck = recheckingWords(project, task)
   const parts = taskParts(project, task)
   const rows = taskHistory(project, task, events)
   const historyTone = (row: TaskHistoryRow): string =>
@@ -277,29 +152,29 @@ function TaskViewBody({ project, history, events, taskKey, openTask }: {
       <span class="task-view-who">${taskWhoWords(project, task, history.guidance)}</span>
     </div>
     ${recheck ? html`<p class="task-view-recheck">${recheck}</p>` : null}
-    ${task.phase._tag === 'Raised' ? html`<section class="task-view-warning" aria-label="Raised warning" role="status">
+    ${task.phase._tag === 'Raised' ? html`<section class="task-view-warning" aria-label=${taskViewLabels.raisedWarning} role="status">
       ${problem.map((words, index) => html`<p key=${index}>${index === 0
-        ? html`<strong>⚠ Raised</strong> · ${words}` : words}</p>`)}
+        ? html`<strong>${taskViewLabels.raised}</strong>${taskViewLabels.separator}${words}` : words}</p>`)}
       ${waits ? html`<p class="task-view-waits">${waits}</p>` : null}
       ${fix ? html`<p class="task-view-fix">${fix}</p>` : null}
     </section>` : null}
-    <section class="task-view-summary" aria-label="Summary">
-      <h4>Summary</h4>
+    <section class="task-view-summary" aria-label=${taskViewLabels.summary}>
+      <h4>${taskViewLabels.summary}</h4>
       ${summaryView({ summary: task.summary })}
     </section>
-    ${parts.length > 0 ? html`<section class="task-view-parts" aria-label="Parts">
-      <h4>Parts</h4>
+    ${parts.length > 0 ? html`<section class="task-view-parts" aria-label=${taskViewLabels.parts}>
+      <h4>${taskViewLabels.parts}</h4>
       <ul>${parts.map((part) => html`<li key=${part.key}>
         ${openTask
           ? html`<button type="button" class="task-view-part-link"
               onClick=${() => openTask(part.key)}>${part.name}</button>`
           : html`<span class="task-view-part-name">${part.name}</span>`}
-        ${part.origin === 'Carried' ? html`<span class="task-view-carried">carried</span>` : null}
+        ${part.membership === 'Replaced' ? html`<span class="task-view-carried">${taskViewLabels.carried}</span>` : null}
         <span class="task-view-part-state">${part.state}</span>
       </li>`)}</ul>
     </section>` : null}
-    ${rows.length > 0 ? html`<section class="task-view-history" aria-label="History">
-      <h4>History</h4>
+    ${rows.length > 0 ? html`<section class="task-view-history" aria-label=${taskViewLabels.history}>
+      <h4>${taskViewLabels.history}</h4>
       <ol>${rows.map((row) => html`<li key=${row.number} class=${historyTone(row)}>
         <time dateTime=${new Date(row.at.epochMilliseconds).toISOString()}>${historyTimeWords(row.at)}</time>
         <span>${row.words}</span>

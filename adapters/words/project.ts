@@ -8,9 +8,11 @@ import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { recheckUnaffected } from '../../core/derived/project/guidance-changes.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
+import { raisedWaiter } from '../../core/derived/project/raises.ts'
+import { recheckChange } from '../../core/derived/project/work-layout.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, fixDuty, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskEvent, type TaskReviewFacts, type TaskPhase, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type Timestamp, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
@@ -1344,3 +1346,198 @@ export const finishedTimeWords = (at: number): string =>
 
 export const finishedTaskLineWords = (ticketTitle: string, at: number): string =>
   `${ticketTitle} · ${finishedTimeWords(at)}`
+// ---- task view
+// The task view modal's owner-facing words. The app only draws these; no shown string or raw
+// tag lives in adapters/web/app/task-view.ts.
+export const taskViewLabels = {
+  raisedWarning: 'Raised warning',
+  raised: '⚠ Raised',
+  separator: ' · ',
+  summary: 'Summary',
+  parts: 'Parts',
+  carried: 'carried',
+  history: 'History',
+} as const
+
+const taskPhaseWords = (phase: TaskPhase['_tag']): string => {
+  switch (phase) {
+    case 'Sent': return 'Sent'
+    case 'Working': return 'Working'
+    case 'ReadyToReview': return 'Ready to review'
+    case 'Reviewing': return 'Reviewing'
+    case 'Done': return 'Done'
+    case 'Split': return 'Split'
+    case 'Raised': return 'Raised'
+    case 'Requested': return 'Requested'
+    case 'Dropped': return 'Dropped'
+  }
+}
+
+export const taskStateWords = (phase: Task['phase']): string => taskPhaseWords(phase._tag)
+
+export const taskPartStateWords = (task: Task | undefined): string =>
+  task === undefined ? 'Missing' : taskStateWords(task.phase)
+
+export const taskWhoRoleWords = (
+  project: Project, roleKey: Of<typeof RoleKey>, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string => {
+  const roleName = roleOf(project.roles, roleKey)?.name ?? roleKey
+  const staff = staffOf(project, roleKey, guidance)
+  return `${roleName} · ${staff ? staff.name : 'unassigned'}`
+}
+
+// P29: the one line a rechecked task carries, naming what changed: criteria first, then a
+// removed artifact, then the direction version fallback. The facts come from recheckChange.
+export const recheckingWords = (project: Project, task: Task): string | undefined => {
+  const change = recheckChange(task)
+  if (change === undefined) return undefined
+  const criteria = [...new Set([...change.changed, ...change.removed]
+    .map((criterion) => taskCriterionWords(project, task, criterion)))]
+  if (criteria.length > 0) return `Rechecking · ${criteria.join(', ')}`
+  if (change.removedArtifacts.length > 0)
+    return `Rechecking · artifact ${change.removedArtifacts.map(({ name }) => String(name)).join(', ')}`
+  return `Rechecking · direction version ${change.direction.number}`
+}
+
+// The fix wording available for a raised task, from the engine's own fix duty and pending
+// proposal, never a second wording of the raise itself.
+export const taskFixWords = (project: Project, task: Task): string | undefined => {
+  if (task.phase._tag !== 'Raised') return undefined
+  const proposal = pendingFix(project, task.key)
+  if (proposal) {
+    return `Fix proposal · ${proposalStateWords(proposal)}` +
+      (proposal.phase._tag === 'WaitingForOwner' ? ' · waits for you' : '')
+  }
+  const duty = fixDuty(project, task)
+  if (duty === 'Assess') return 'The pipeline is assessing the raise.'
+  if (duty === 'DraftFix') return 'The pipeline is drafting a fix.'
+  if (duty === 'TryAgain') return 'The task is sent for its one automatic retry.'
+  if (task.phase.cause._tag === 'Work' && task.phase.fix._tag === 'Unassessed')
+    return 'The fix is not assessed yet.'
+  return undefined
+}
+
+// P20: who must act on a raised task, from the one derived waiter (W3).
+export const taskRaisedWaitsWords = (project: Project, task: Task): string | undefined => {
+  if (task.phase._tag !== 'Raised') return undefined
+  const waiter = raisedWaiter(project, task)
+  if (waiter === null) return undefined
+  return waiter._tag === 'Human'
+    ? 'Waits for you'
+    : `Waits for ${roleOf(project.roles, waiter.key)?.name ?? waiter.key}`
+}
+
+const raisedHistoryReasonWords = (event: TaskEvent): string => {
+  const input = event.input
+  if ('reason' in input && typeof input.reason === 'string') {
+    switch (input.reason) {
+      case 'Tries': return 'tries ran out'
+      case 'Misses': return 'missed the rule'
+      case 'NoRule': return 'no rule'
+      case 'TooBig': return 'too big'
+      case 'WrongTask': return 'wrong task'
+      case 'Interference': return 'interference'
+      case 'ContractWrong': return 'broken contract promise'
+      default: return 'review'
+    }
+  }
+  if ('_tag' in input && input._tag === 'Budget') return 'budget spent'
+  if ('_tag' in input && input._tag === 'Brief') return 'too big'
+  return 'review'
+}
+
+const foundTagWords = (tag: 'None' | 'Finished' | 'NotStarted' | 'Partly'): string | undefined => {
+  switch (tag) {
+    case 'None': return undefined
+    case 'Finished': return 'finished'
+    case 'NotStarted': return 'not started'
+    case 'Partly': return 'partly done'
+  }
+}
+
+const missedWords = (missed: 'Staff' | 'Guidance' | 'MovingArtifact'): string => {
+  switch (missed) {
+    case 'Staff': return 'the staff missed it'
+    case 'Guidance': return 'the guidance missed it'
+    case 'MovingArtifact': return 'the artifact moved under the work'
+  }
+}
+
+const operationStatusWords = (status: 'NotStarted' | 'Running' | 'Succeeded' | 'Failed'): string => {
+  switch (status) {
+    case 'NotStarted': return 'not started'
+    case 'Running': return 'running'
+    case 'Succeeded': return 'succeeded'
+    case 'Failed': return 'failed'
+  }
+}
+
+// One task line event in owner-facing words; never a raw phase, found or status tag.
+export const taskEventWords = (event: TaskEvent, to: TaskPhase['_tag']): string => {
+  const from = event.from
+  switch (event.move) {
+    case 'open': {
+      if (event.input._tag === 'Partition')
+        return `Split into ${event.input.partition.parts.length} part${event.input.partition.parts.length === 1 ? '' : 's'}`
+      if (event.input._tag === 'Part') return 'Sent as a part'
+      return 'Sent'
+    }
+    case 'split':
+      return from === 'Split' ? 'Split into new parts' : 'Split into parts'
+    case 'joinParts': return 'Parts joined'
+    case 'redistribute': return 'Parts redistributed'
+    case 'next':
+      if (from === 'Sent') return 'Started'
+      if (from === 'Working') return 'Reported for review'
+      if (from === 'ReadyToReview') return 'Review started'
+      if (from === 'Split') return 'Collected part results'
+      if (from === 'Reviewing') return 'Done · passed review'
+      return taskPhaseWords(to)
+    case 'drop': {
+      if (from === 'Dropped') {
+        const found = 'found' in event.input ? foundTagWords(event.input.found._tag) : undefined
+        return found === undefined ? 'Drop settled' : `Drop settled · found ${found}`
+      }
+      return to === 'Requested' ? 'Drop requested' : 'Dropped'
+    }
+    case 'stop':
+      return 'Stop requested · ' + ('_tag' in event.input && event.input._tag === 'Budget'
+        ? 'run budget spent' : 'dropped by sender')
+    case 'raise':
+      return `Raised · ${raisedHistoryReasonWords(event)}`
+    case 'track':
+      return `Tracked operation · ${operationStatusWords(event.input.status._tag)}`
+    case 'restart': return 'Restarted'
+    case 'assign': return 'Review assigned'
+    case 'release': return 'Review released'
+    case 'recheck': return 'Recheck opened · newer guidance'
+    case 'back': {
+      if (from === 'Raised') return 'Returned with a corrected brief'
+      if (from === 'Done') {
+        const reason = event.input._tag
+        if (reason === 'Recheck') return 'Reopened · rechecking'
+        if (reason === 'Reuse') return `Reopened · recheck ${event.input.repaired}`
+        if (reason === 'BrokenPromise') return 'Reopened · broken promise'
+        return 'Reopened · review breaks'
+      }
+      return 'Returned for changes'
+    }
+    case 'assess':
+      return `Assessed · ${missedWords(event.input.missed)}`
+    case 'tryAgain': return 'Retried once'
+    case 'applyFix': return 'Fix applied'
+    case 'addBudget': return 'Budget extended'
+    case 'takeAsIs': return 'Done · taken as is'
+    case 'stopped':
+      return to === 'Raised' ? 'Stop confirmed · raised'
+        : to === 'Dropped' ? 'Stop confirmed · dropped' : 'Stop confirmed'
+    case 'close': return 'Dropped after stop'
+  }
+}
+
+export const historyTimeWords = (at: Of<typeof Timestamp>): string => {
+  const date = new Date(at.epochMilliseconds)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+export { taskProblemWords } from '../../core/derived/project/owner-waits.ts'

@@ -27,8 +27,7 @@
 // line, so the task stacks on its role card. The line identity carries the pinned direction
 // name and both stage roles so a canvas drawing several accepted directions matches the
 // relation in the task's own direction. The pinned direction is authoritative even after a
-// later accepted version; the optional guidance snapshot is accepted for callers that pass
-// history.guidance but never rewrites a task's line.
+// later accepted version; the latest guidance never rewrites a task's line.
 //
 // Waiting order is oldest waiting first (P25): a Reviewing Waiting task uses its review
 // assignment's queuedIn, and every other waiting task uses changedIn; equal times break by
@@ -37,11 +36,11 @@
 // Active tasks are ordered deterministically oldest changedIn first, then task key.
 //
 // Every project role appears once, in rolesOf order, even when idle. The canvas finds a task's
-// ticket root and name through runRoot(project, task); raisedPhase and recheckingLabel expose the
+// ticket root and name through runRoot(project, task); raisedPhase and recheckChange expose the
 // two card facts the drawing marks, without storing either.
 import {
-  Name, Rationale, RoleKey, directionArtifactDiff, type EventNumber, type Of, type Project, type ProposalValue,
-  type RaisedPhase, type Relation, type ReviewCriterion, type Role, type Task,
+  Name, RoleKey, directionArtifactDiff, type EventNumber, type Of, type Project,
+  type RaisedPhase, type Relation, type Role, type Task,
   parentOf, rolesOf, taskMembership, taskReviewer, taskRole,
 } from '../../schema/project.ts'
 import { recheckPhaseOf } from '../../state/guidance-changes.ts'
@@ -84,21 +83,20 @@ const workLineKey = (line: WorkLine): string =>
 export const raisedPhase = (task: Task): RaisedPhase | undefined =>
   task.phase._tag === 'Raised' ? task.phase : undefined
 
-const criterionName = (criterion: ReviewCriterion): string =>
-  criterion._tag === 'Contract' ? String(criterion.text) : String(criterion.name)
-
-// The P29 card label for a rechecking task: the criteria the recheck must judge or lost.
-export const recheckingLabel = (task: Task): Of<typeof Rationale> | undefined => {
+// The P29 card facts for a rechecking task: the criteria the recheck must judge or lost, the
+// artifacts a newer direction removed, and the direction version fallback. Wording lives in
+// adapters/words; this exposes only what the basis says.
+export const recheckChange = (task: Task) => {
   const basis = recheckPhaseOf(task)
   if (basis === undefined) return undefined
-  const changes = [...new Set([...basis.changed, ...basis.removed].map(criterionName))]
-  if (changes.length > 0) return Rationale.make(`Rechecking · ${changes.join(', ')}`)
-  const removed = directionArtifactDiff(
-    task.direction.value.artifacts, basis.direction.value.artifacts,
-  ).removed
-  if (removed.length > 0)
-    return Rationale.make(`Rechecking · artifact ${removed.map(({ name }) => String(name)).join(', ')}`)
-  return Rationale.make(`Rechecking · direction version ${basis.direction.number}`)
+  return {
+    direction: basis.direction,
+    changed: basis.changed,
+    removed: basis.removed,
+    removedArtifacts: directionArtifactDiff(
+      task.direction.value.artifacts, basis.direction.value.artifacts,
+    ).removed,
+  }
 }
 
 type RoleBucket = {
@@ -135,7 +133,9 @@ const isPlaced = (project: Project, task: Task): boolean =>
   task.phase._tag !== 'Dropped' &&
   task.phase._tag !== 'Split'
 
-const placementRole = (task: Task): Readonly<{ role: Of<typeof RoleKey>; waiting: boolean }> | undefined => {
+export const taskPlacementRole = (
+  task: Task,
+): Readonly<{ role: Of<typeof RoleKey>; waiting: boolean }> | undefined => {
   switch (task.phase._tag) {
     case 'Working':
     case 'Raised':
@@ -195,12 +195,7 @@ const lineOfWaiting = (project: Project, task: Task): WorkLine | undefined => {
   }
 }
 
-export const workPlacement = (
-  project: Project,
-  guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
-): WorkPlacement => {
-  // The pinned direction decides every line; the snapshot never replaces it.
-  void guidance
+export const workPlacement = (project: Project): WorkPlacement => {
   const roleBuckets = new Map<string, RoleBucket>()
   const roleOrder: RoleBucket[] = []
   for (const role of rolesOf(project)) {
@@ -211,7 +206,7 @@ export const workPlacement = (
   const lineBuckets = new Map<string, LineBucket>()
   for (const task of project.tasks.values()) {
     if (!isPlaced(project, task)) continue
-    const placement = placementRole(task)
+    const placement = taskPlacementRole(task)
     if (placement === undefined) continue
     const bucket = roleBuckets.get(String(placement.role))
     if (bucket === undefined)

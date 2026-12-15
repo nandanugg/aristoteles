@@ -5,10 +5,7 @@ import {
   Direction, Name, Project, Role, Staff, Task, TaskEvent, TaskKey, Timestamp,
   type Of, type ProposalValue,
 } from '../../../core/schema/project.ts'
-import {
-  historyTimeWords, taskFixWords, taskHistory, taskParts, taskRaisedWaitsWords,
-  taskRecheckWords, taskRoot, taskWhoWords,
-} from './task-view.ts'
+import { taskHistory, taskParts, taskRoot, taskWhoWords } from './task-view.ts'
 
 const workerKey = TaskKey.make('task:worker')
 const partKey = TaskKey.make('task:part')
@@ -30,7 +27,6 @@ const direction = Schema.decodeUnknownSync(Direction)({
   relations: [], standards: [],
   artifacts: [{ name: 'Report', brief: 'A written report.', access: 'Read', count: 'One' }],
 })
-const laterDirection = Schema.decodeUnknownSync(Direction)({ ...direction, artifacts: [] })
 
 const responsibility = {
   number: 1,
@@ -53,12 +49,6 @@ const attempt = {
 const attemptResult = {
   _tag: 'Attempt', answer: 'Result', files: [], reportedIn: 2,
   attempt, found: { _tag: 'None' }, state: { _tag: 'None' },
-}
-const quote = {
-  source: { _tag: 'None' },
-  observed: {
-    _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7',
-  },
 }
 
 const fields = (key: string, name: string) => ({
@@ -85,7 +75,6 @@ const raised = (cause: unknown) => ({
   found: { _tag: 'None' }, retained: { _tag: 'NoResult' },
 })
 const budgetRaised = raised({ _tag: 'Budget', why: 'The run spent its budget.' })
-const briefRaised = raised({ _tag: 'Brief', why: 'The part is too big.' })
 const done = { _tag: 'Done', result: attemptResult, outcomes: [], accepted: { _tag: 'Reviewed' } }
 const readyToReview = { _tag: 'ReadyToReview', result: attemptResult, basis: { _tag: 'None' } }
 const reviewing = {
@@ -142,92 +131,64 @@ const guidanceWith = (...members: readonly Of<typeof Staff>[]): ReadonlyMap<Of<t
     subscriptions: new Map(),
   }]])
 
-test('the ticket root is a task or its outermost parent', () => {
+test('the ticket root of a part is its outermost parent', () => {
   const part = leaf(partKey, 'Part', sent)
   const root = parent(workerKey, 'Ticket', [partKey], {
     _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
   })
   const project = projectOf([root, part])
   expect(taskRoot(project, part).key).toBe(workerKey)
-  expect(taskRoot(project, root).key).toBe(workerKey)
 })
 
-test('who names the role and staff, or unassigned, and follows the reviewer in review', () => {
-  const guidance = guidanceWith(workerStaff, reviewerStaff)
-  const sentTask = leaf('task:sent', 'Work', sent)
-  const raisedTask = leaf('task:raised', 'Raised work', budgetRaised)
-  const waiting = leaf('task:waiting', 'Waiting', readyToReview)
-  const reviewed = leaf('task:reviewing', 'Reviewing', reviewing)
-  const project = projectOf([sentTask, raisedTask, waiting, reviewed])
-  expect(taskWhoWords(project, sentTask, guidance)).toBe('Worker · Worker staff')
-  expect(taskWhoWords(project, raisedTask, guidance)).toBe('Worker · Worker staff')
-  expect(taskWhoWords(project, waiting, guidance)).toBe('Pipeline · Reviewer staff')
-  expect(taskWhoWords(project, reviewed, guidance)).toBe('Pipeline · Reviewer staff')
-  const unstaffed = projectOf([sentTask])
-  expect(taskWhoWords(unstaffed, sentTask)).toBe('Worker · unassigned')
-  expect(taskWhoWords(unstaffed, waiting)).toBe('Pipeline · unassigned')
-})
-
-test('a recheck names what changed, falling back to a removed artifact', () => {
-  const criterion = { _tag: 'Direction', name: 'Name the report', brief: 'Name it.' }
-  const rechecked = Schema.decodeUnknownSync(Task)({
-    ...fields('task:rechecked', 'Rechecked'),
-    work: { _tag: 'Leaf' },
-    phase: {
-      _tag: 'ReadyToReview', result: attemptResult,
-      basis: {
-        _tag: 'Recheck', outcomes: [], doneIn: 1,
-        direction: { number: 2, value: laterDirection },
-        changed: [criterion], removed: [],
-      },
-    },
-  })
-  const artifactOnly = Schema.decodeUnknownSync(Task)({
-    ...fields('task:artifact', 'Artifact recheck'),
-    work: { _tag: 'Leaf' },
-    phase: {
-      _tag: 'ReadyToReview', result: attemptResult,
-      basis: {
-        _tag: 'Recheck', outcomes: [], doneIn: 1,
-        direction: { number: 2, value: laterDirection },
-        changed: [], removed: [],
-      },
-    },
-  })
-  const plain = leaf('task:plain', 'Plain', sent)
-  const project = projectOf([rechecked, artifactOnly, plain])
-  expect(taskRecheckWords(project, rechecked)).toBe('Rechecking · Name the report')
-  expect(taskRecheckWords(project, artifactOnly)).toBe('Rechecking · artifact Report')
-  expect(taskRecheckWords(project, plain)).toBeUndefined()
-})
-
-test('a raised task names its problem, fix and who must act', () => {
-  const assessed = Schema.decodeUnknownSync(Task)({
-    ...fields('task:assessed', 'Raised work'),
-    work: { _tag: 'Leaf' },
-    phase: {
-      _tag: 'Raised', attempt: { _tag: 'None' },
-      cause: { _tag: 'Work', reason: 'Tries', evidence: [quote] },
-      fix: { _tag: 'Unassessed' }, found: { _tag: 'None' },
-      retained: { _tag: 'Retained', result: attemptResult, outcomes: [], feedback: { _tag: 'None' } },
-    },
-  })
-  const budget = leaf('task:budget', 'Budget work', budgetRaised)
-  const part = leaf(partKey, 'Part', briefRaised)
+test('the ticket root of a root task is itself', () => {
   const root = parent(workerKey, 'Ticket', [partKey], {
     _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
   })
-  const plain = leaf('task:plain-raised', 'Plain', sent)
-  const project = projectOf([assessed, budget, root, part, plain])
-  expect(taskFixWords(project, assessed)).toBe('The pipeline is assessing the raise.')
-  expect(taskFixWords(project, budget)).toBeUndefined()
-  expect(taskRaisedWaitsWords(project, budget)).toBe('Waits for you')
-  expect(taskRaisedWaitsWords(project, part)).toBe('Waits for Worker')
-  expect(taskRaisedWaitsWords(project, assessed)).toBe('Waits for Pipeline')
-  expect(taskRaisedWaitsWords(project, plain)).toBeUndefined()
+  const project = projectOf([root])
+  expect(taskRoot(project, root).key).toBe(workerKey)
 })
 
-test('parts list the current partition in order with their state, then carried results', () => {
+test('who names a staffed role', () => {
+  const guidance = guidanceWith(workerStaff, reviewerStaff)
+  const sentTask = leaf('task:sent', 'Work', sent)
+  const project = projectOf([sentTask])
+  expect(taskWhoWords(project, sentTask, guidance)).toBe('Worker · Worker staff')
+})
+
+test('who keeps the worker role for a raised task', () => {
+  const guidance = guidanceWith(workerStaff, reviewerStaff)
+  const raisedTask = leaf('task:raised', 'Raised work', budgetRaised)
+  const project = projectOf([raisedTask])
+  expect(taskWhoWords(project, raisedTask, guidance)).toBe('Worker · Worker staff')
+})
+
+test('who follows the reviewer role while a task waits for review', () => {
+  const guidance = guidanceWith(workerStaff, reviewerStaff)
+  const waiting = leaf('task:waiting', 'Waiting', readyToReview)
+  const project = projectOf([waiting])
+  expect(taskWhoWords(project, waiting, guidance)).toBe('Pipeline · Reviewer staff')
+})
+
+test('who follows the reviewer role while a task is in review', () => {
+  const guidance = guidanceWith(workerStaff, reviewerStaff)
+  const reviewed = leaf('task:reviewing', 'Reviewing', reviewing)
+  const project = projectOf([reviewed])
+  expect(taskWhoWords(project, reviewed, guidance)).toBe('Pipeline · Reviewer staff')
+})
+
+test('who names a worker role with no staff as unassigned', () => {
+  const sentTask = leaf('task:sent', 'Work', sent)
+  const project = projectOf([sentTask])
+  expect(taskWhoWords(project, sentTask)).toBe('Worker · unassigned')
+})
+
+test('who names a reviewer role with no staff as unassigned', () => {
+  const waiting = leaf('task:waiting', 'Waiting', readyToReview)
+  const project = projectOf([waiting])
+  expect(taskWhoWords(project, waiting)).toBe('Pipeline · unassigned')
+})
+
+test('the current parts appear in partition order with their state', () => {
   const first = leaf(partKey, 'First part', sent)
   const secondKey = TaskKey.make('task:second')
   const second = leaf(secondKey, 'Second part', budgetRaised)
@@ -236,15 +197,33 @@ test('parts list the current partition in order with their state, then carried r
   })
   const project = projectOf([root, first, second])
   expect(taskParts(project, root).map((part) => ({
-    key: String(part.key), name: String(part.name), state: String(part.state), origin: part.origin,
+    key: String(part.key), name: String(part.name), state: String(part.state), membership: part.membership,
   }))).toEqual([
-    { key: 'task:part', name: 'First part', state: 'Sent', origin: 'Current' },
-    { key: 'task:second', name: 'Second part', state: 'Raised', origin: 'Current' },
+    { key: 'task:part', name: 'First part', state: 'Sent', membership: 'Current' },
+    { key: 'task:second', name: 'Second part', state: 'Raised', membership: 'Current' },
   ])
+})
+
+test('a leaf has no parts', () => {
+  const first = leaf(partKey, 'First part', sent)
+  const project = projectOf([first])
   expect(taskParts(project, first)).toEqual([])
 })
 
-test('parts also show a Done item carried from the basis run', () => {
+test('a current part whose task is missing shows Missing', () => {
+  const missingKey = TaskKey.make('task:missing')
+  const root = parent(workerKey, 'Ticket', [missingKey], {
+    _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
+  })
+  const project = projectOf([root])
+  expect(taskParts(project, root).map((part) => ({
+    key: String(part.key), state: String(part.state), membership: part.membership,
+  }))).toEqual([
+    { key: 'task:missing', state: 'Missing', membership: 'Current' },
+  ])
+})
+
+test('a carried Done item appears as a replaced part', () => {
   const carriedKey = TaskKey.make('task:carried')
   const basisKey = TaskKey.make('task:basis')
   const currentKey = TaskKey.make('task:current')
@@ -285,13 +264,13 @@ test('parts also show a Done item carried from the basis run', () => {
   })
   const project = projectOf([basis, carried, current])
   expect(taskParts(project, current).map((part) => ({
-    key: String(part.key), name: String(part.name), state: String(part.state), origin: part.origin,
+    key: String(part.key), name: String(part.name), state: String(part.state), membership: part.membership,
   }))).toEqual([
-    { key: 'task:carried', name: 'Carried item', state: 'Done', origin: 'Carried' },
+    { key: 'task:carried', name: 'Carried item', state: 'Done', membership: 'Replaced' },
   ])
 })
 
-test('history follows the task line chronologically and keeps the Done event time', () => {
+const historyFixture = () => {
   const historyTask = leaf(historyKey, 'Check the report', done)
   const project = projectOf([historyTask])
   const event = (number: number, at: string, rest: Record<string, unknown>) =>
@@ -328,13 +307,24 @@ test('history follows the task line chronologically and keeps the Done event tim
       line: 'Task', key: TaskKey.make('task:other'), from: null, move: 'open', input: openInput,
     }),
   ]
+  return { project, historyTask, events }
+}
+
+test('taskHistory lists only the task’s own events oldest first', () => {
+  const { project, historyTask, events } = historyFixture()
   const rows = taskHistory(project, historyTask, events)
   expect(rows.map((row) => Number(row.number))).toEqual([1, 2, 3, 4, 5])
+})
+
+test('taskHistory records the phase each event led to', () => {
+  const { project, historyTask, events } = historyFixture()
+  const rows = taskHistory(project, historyTask, events)
   expect(rows.map((row) => row.phase)).toEqual(['Sent', 'Working', 'ReadyToReview', 'Reviewing', 'Done'])
-  expect(rows.map((row) => String(row.words))).toEqual([
-    'Sent', 'Started', 'Reported for review', 'Review started', 'Done · passed review',
-  ])
+})
+
+test('taskHistory keeps the instant a Done event recorded', () => {
+  const { project, historyTask, events } = historyFixture()
+  const rows = taskHistory(project, historyTask, events)
   const doneRow = rows.find((row) => row.phase === 'Done')
   expect(doneRow?.at).toEqual(Schema.decodeUnknownSync(Timestamp)('2026-12-15T10:20:00.000Z'))
-  expect(historyTimeWords(doneRow!.at)).toMatch(/^\d{2}:\d{2}$/)
 })
