@@ -4,12 +4,12 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
 import { hostRole, projectStaffing, staffedIn,
-  ApprovedFiles, Direction, Name, ReadPosition, Rationale, Role, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
+  ApprovedFiles, Direction, Name, ReadPosition, Rationale, Role, StaffingPlan, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
   type Of, type Project,
 } from '../../core/schema/project.ts'
 import { journalGuidance, sameGuidanceValue, type Journal } from '../../core/services/project.ts'
 import { startSession, create, host, ownerInput, pipeline, session, staff, staffInput, subscription, startFixtureSession } from './project.probe.ts'
-import { acceptSettings, acceptStaffing, cliProposal, direction, evidence, stageNameFor, stagesAndRelations } from './proposal.probe.ts'
+import { acceptSettings, cliProposal, direction, evidence, proposeStaffing, stageNameFor, stagesAndRelations } from './proposal.probe.ts'
 
 export const taskKey = TaskKey.make('task:sample')
 export const taskLine = { line: 'Task', key: taskKey } as const
@@ -46,14 +46,45 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   return existing ? acceptedState : (yield* observeSession(journal, acceptedState, key, 'Ended')).state
 })
 
+const submitOnboardingStaffing = (journal: Journal, project: Project, plan: StaffingPlan) => Effect.gen(function* () {
+  const key = ProposalKey.make('proposal:staffing-' + project.read)
+  const proposed = yield* proposeStaffing(journal, project, plan, key)
+  const line = { line: 'Proposal', key } as const
+  return (yield* cliProposal(journal, proposed.state, {
+    ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+  })).state
+})
+
+const submitOnboardingDirection = (journal: Journal, project: Project, value: Direction) => Effect.gen(function* () {
+  const key = ProposalKey.make('proposal:direction-' + project.read)
+  const line = { line: 'Proposal', key } as const
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } },
+  })
+  return (yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })).state
+})
+
 const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])
 export const activateTasks = (
   journal: Journal, project: Project, value?: Direction, artifacts: readonly Of<typeof Name>[] = [],
 ) => Effect.gen(function* () {
+  void artifacts
+  if (project.phase._tag === 'Started') {
+    const ready = value ? yield* acceptDirection(journal, project, value) : project
+    const live = [...ready.sessions.values()].find((item) => item._tag === 'Live' && item.key === boundHost)
+    if (live) return ready
+    const assigned = staffOf(ready, hostRole(ready).key)!
+    return (yield* startSession(journal, ready, {
+      key: boundHost, staff: assigned.key, address: session.address, staffedIn: staffedIn(ready),
+    })).state
+  }
   const storedStaffing = journalGuidance(journal).latest('Staffing', Name.make('staffing'))
   const current = projectStaffing(project)
-  const staffed = storedStaffing && current && sameGuidanceValue(storedStaffing.value, current)
-    ? project : yield* acceptStaffing(journal, project,
+  const hasWaitingStaffing = [...project.proposals.values()].some((proposal) =>
+    proposal.subject._tag === 'Onboarding' && proposal.subject.value._tag === 'Staffing' &&
+    proposal.phase._tag === 'WaitingForOwner')
+  const staffed = hasWaitingStaffing || (storedStaffing && current && sameGuidanceValue(storedStaffing.value, current))
+    ? project : yield* submitOnboardingStaffing(journal, project,
       { staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) })
   const selected = value ?? Schema.decodeUnknownSync(Direction)({
     ...direction, standards: [],
@@ -61,8 +92,7 @@ export const activateTasks = (
       name: String(role.name), role: role.key,
     }))),
   })
-  const ready = yield* acceptDirection(journal, staffed, selected)
-  void artifacts
+  const ready = yield* submitOnboardingDirection(journal, staffed, selected)
   const line = { line: 'Project' } as const
   const authorized = yield* ownerInput(journal, { read: ready.read, ...line, move: 'next', input: { files } })
   const assigned = staffOf(authorized.state, hostRole(authorized.state).key)!

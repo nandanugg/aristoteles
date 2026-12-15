@@ -57,8 +57,6 @@ const opened = (journal: Parameters<typeof cliProposal>[0], project: Project, ke
     } })
     return yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value } })
   })
-const accepts = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>) =>
-  cliProposal(journal, project, { line: 'Proposal', key, move: 'accept', input: {} })
 
 // An onboarding draft may name a role whose Role proposal is still live; the whole set is
 // admitted at activation.
@@ -89,14 +87,10 @@ test('onboarding drafts may name live role proposals and activation admits them'
     })
     for (const key of [writerKey, publisherProposal, directionKey, staffingKey])
       expect(drafted.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
-    // The owner accepts the whole set, then activation admits it.
-    const directed = yield* accepts(journal, drafted.state, directionKey)
-    const wrote = yield* accepts(journal, directed.state, writerKey)
-    const published = yield* accepts(journal, wrote.state, publisherProposal)
-    const staffed = yield* accepts(journal, published.state, staffingKey)
+    // Accept and activate accepts the whole set and admits it in one transaction.
     writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), '# Project\n')
     const files = yield* projectActivationFiles(dirname(dirname(path)))
-    const activating = yield* agree(journal, staffed.state, files)
+    const activating = yield* agree(journal, drafted.state, files)
     expect(activating.state.phase._tag).toBe('Activating')
     expect(rolesOf(activating.state).map(({ key }) => String(key))).toEqual(expect.arrayContaining(['role:writer', 'role:publisher']))
   }))),
@@ -126,10 +120,7 @@ test('activation refuses a direction role whose Role proposal was removed', () =
       const c = yield* opened(journal, b.state, directionKey, directionValue)
       return yield* opened(journal, c.state, staffingKey, { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' })
     })
-    const directed = yield* accepts(journal, drafted.state, directionKey)
-    const wrote = yield* accepts(journal, directed.state, writerKey)
-    const staffed = yield* accepts(journal, wrote.state, staffingKey)
-    const removed = yield* cliProposal(journal, staffed.state, {
+    const removed = yield* cliProposal(journal, drafted.state, {
       line: 'Proposal', key: publisherProposal, move: 'remove', input: {},
     })
     writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), '# Project\n')
@@ -154,35 +145,24 @@ test('activation uses only in-force directions, so a new direction recovers a re
     const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
     const draftedRole = yield* opened(journal, created.state, roleProposal, roleFor('Writer'))
     const draftedDirection = yield* opened(journal, draftedRole.state, v1Key, v1Value)
-    const acceptedDirection = yield* accepts(journal, draftedDirection.state, v1Key)
-    const removedRole = yield* cliProposal(journal, acceptedDirection.state, {
+    const removedRole = yield* cliProposal(journal, draftedDirection.state, {
       line: 'Proposal', key: roleProposal, move: 'remove', input: {},
     })
     const plan = rolePlan([RoleKey.make('role:host'), RoleKey.make('role:pipeline')])
     const draftedStaffing = yield* opened(journal, removedRole.state, staffingKey, {
       ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing',
     })
-    const staffed = yield* accepts(journal, draftedStaffing.state, staffingKey)
     writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), '# Project\n')
     const files = yield* projectActivationFiles(dirname(dirname(path)))
-    const refused = yield* Effect.result(agree(journal, staffed.state, files))
+    const refused = yield* Effect.result(agree(journal, draftedStaffing.state, files))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:x was removed')
-    // Direction v2 drops the removed role; v1 is superseded, so activation now succeeds.
-    const v1 = acceptedDirection.state.proposals.get(v1Key)?.phase
-    if (v1?._tag !== 'Accepted') throw new Error('Missing accepted direction v1')
-    const previous = { _tag: 'Version' as const, version: {
-      kind: 'Direction' as const, name: String(v1Value.name), number: v1.number,
-    } }
-    const draftV2 = yield* cliProposal(journal, staffed.state, {
-      line: 'Proposal', key: v2Key, move: 'open',
-      input: { subject: { _tag: 'Onboarding' }, previous, value: direction },
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:x')
+    // Removing direction v1 and submitting direction v2 without the removed role lets activation succeed.
+    const removedV1 = yield* cliProposal(journal, draftedStaffing.state, {
+      line: 'Proposal', key: v1Key, move: 'remove', input: {},
     })
-    const submitV2 = yield* cliProposal(journal, draftV2.state, {
-      line: 'Proposal', key: v2Key, move: 'submit', input: { value: direction },
-    })
-    const v2 = yield* accepts(journal, submitV2.state, v2Key)
-    const activating = yield* agree(journal, v2.state, files)
+    const submitV2 = yield* opened(journal, removedV1.state, v2Key, direction)
+    const activating = yield* agree(journal, submitV2.state, files)
     expect(activating.state.phase._tag).toBe('Activating')
   }))),
 ), 30_000)

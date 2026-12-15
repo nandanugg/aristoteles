@@ -472,29 +472,10 @@ exec sleep 900
       expect(await column.innerText()).not.toContain('Revising')
     }, { timeout: 15000 })
 
-    await browser.step('W14 direction-accept', async () => {
-      const { version } = await acceptOnPage('proposal:direction')
-      const acceptedProposal = (await state()).proposals.find((proposal) => proposal.key === 'proposal:direction')
-      accepted = { kind: 'Direction', name: acceptedProposal.subject.value.name,
-        number: acceptedProposal.phase.number }
-      promptRule = acceptedProposal.subject.value.standards[0].rules[1]
-      expect(version).toBe(accepted.number)
-    })
-
-    await browser.step('W51 directions', async () => {
-      await browser.go('directions', screen.directions)
-      await browser.visit('Directions', screen.directions)
-      await screen.directions.getByText('Local walkthrough direction', { exact: true }).waitFor()
-      await screen.directions.getByText('Accepted · v' + accepted.number, { exact: true }).waitFor()
-      const history = screen.directions.getByRole('region', { name: 'Version history' })
-      await history.getByText(`v${accepted.number} · Local walkthrough direction`, { exact: true }).waitFor()
-      await history.getByText('Onboarding', { exact: true }).waitFor()
-      await screen.directions.locator('.review-card').filter({ hasText: 'Local walkthrough direction' }).click()
-      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
-      await dialog.getByText(new RegExp('^Version ' + accepted.number + ' ·', 'u')).waitFor()
-      await page.keyboard.press('Escape')
-      await dialog.waitFor({ state: 'hidden' })
-      await browser.go('onboarding', screen.onboarding)
+    await browser.step('W14 direction-waiting', async () => {
+      const waitingProposal = (await state()).proposals.find((proposal) => proposal.key === 'proposal:direction')
+      expect(waitingProposal.phase._tag).toBe('WaitingForOwner')
+      promptRule = waitingProposal.subject.value.standards[0].rules[1]
     })
 
     await browser.step('W20 role-proposal', async () => {
@@ -517,12 +498,9 @@ exec sleep 900
       expect(await roles.getByRole('button', { name: 'Revise', exact: true }).count()).toBe(0)
       expect(await roles.getByRole('heading', { name: 'What should change?', exact: true }).count()).toBe(0)
       expect(await roles.locator('form').count()).toBe(0)
-      const { version } = await acceptOnPage('proposal:checker')
-      const project = await state()
-      checker = project.roles.work.find((candidate) => candidate.name === 'Checker')
-      expect(checker).toMatchObject({ key: 'role:checker' })
-      expect(version).toBe(project.proposals.find((proposal) => proposal.key === 'proposal:checker').phase.number)
-      await browser.read((await state()).read)
+      checker = { key: 'role:checker', name: 'Checker' }
+      const waitingRole = (await state()).proposals.find((proposal) => proposal.key === 'proposal:checker')
+      expect(waitingRole.phase._tag).toBe('WaitingForOwner')
       await roles.getByText('Checks the result against the direction.', { exact: true }).waitFor()
     }, { timeout: 15000 })
 
@@ -534,9 +512,6 @@ exec sleep 900
       await screen.staff.getByRole('heading', { name: 'Review queue', exact: true }).waitFor()
       await screen.staff.getByRole('heading', { name: 'Task groups', exact: true }).waitFor()
       await screen.staff.getByRole('heading', { name: 'Subscriptions', exact: true }).waitFor()
-      const checkCard = screen.staff.getByRole('article', { name: 'Role Checker', exact: true })
-      await checkCard.getByText('No staff yet', { exact: true }).waitFor()
-      await checkCard.getByText('No task yet.', { exact: true }).waitFor()
       const pipelineCard = screen.staff.getByRole('article', { name: 'Role Pipeline', exact: true })
       await pipelineCard.getByText('Mira', { exact: true }).waitFor()
       await pipelineCard.getByText(/Live · pane %/u).waitFor()
@@ -580,10 +555,6 @@ exec sleep 900
       } while (Date.now() < proposalDeadline)
       expect(proposal.phase._tag).toBe('WaitingForOwner')
       expect(proposal.subject.value).toMatchObject({ _tag: 'Responsibility', icon: icon('pipeline-updated') })
-      const { version } = await acceptOnPage(proposal.key)
-      expect(version).toBe(2)
-      const updatedRoles = (await state()).roles
-      expect(updatedRoles.pipeline).toMatchObject({ icon: icon('pipeline-updated') })
       await browser.read((await state()).read)
       // The card shows the new summary and icon, never the staff introduction or duties.
       const updated = roles.locator('.card').filter({ hasText: 'Pipeline' }).first()
@@ -675,12 +646,11 @@ exec sleep 900
       await browser.go('onboarding', screen.onboarding)
     }, { timeout: 15000 })
 
-    await browser.step('W23b staffing-accept', async () => {
-      await acceptOnPage('proposal:staffing')
+    await browser.step('W23b staffing-waiting', async () => {
       const project = await state()
-      const acceptedStaffing = project.proposals.find((proposal) => proposal.key === 'proposal:staffing')
-      expect(acceptedStaffing.phase._tag).toBe('Accepted')
-      // Reopen Staff from the remounted view-only page; the accepted plan is still the draft
+      const waitingStaffing = project.proposals.find((proposal) => proposal.key === 'proposal:staffing')
+      expect(waitingStaffing.phase._tag).toBe('WaitingForOwner')
+      // Reopen Staff from the remounted view-only page; the waiting plan is the draft
       // the owner sees, with no editable staffing controls.
       await screen.onboarding.getByRole('button', { name: 'Draft roles', exact: true }).click()
       await screen.onboarding.getByRole('heading', { name: '2. Roles', exact: true }).waitFor()
@@ -715,23 +685,6 @@ exec sleep 900
       expect(text).toContain('activation')
       expect(text).toContain('Accept and activate the onboarding drafts.')
       await screen.waits.getByRole('button', { name: 'Review everything', exact: true }).waitFor()
-      await browser.go('onboarding', screen.onboarding)
-    })
-
-    await browser.step('W50b staff-after-staffing', async () => {
-      await browser.go('staff', screen.staff)
-      await browser.visit('Staff', screen.staff)
-      const checkerCard = screen.staff.getByRole('article', { name: 'Role Checker', exact: true })
-      await checkerCard.getByText('Rani', { exact: true }).waitFor()
-      await checkerCard.getByText('No session', { exact: true }).waitFor()
-      await checkerCard.getByText('No session yet', { exact: true }).waitFor()
-      await checkerCard.getByText('2 · local-check · Checker', { exact: true }).waitFor()
-      const writerCard = screen.staff.getByRole('article', { name: 'Role Writer', exact: true })
-      await writerCard.getByText('Mira', { exact: true }).waitFor()
-      await writerCard.getByText('2 · local · Host, Pipeline, Writer', { exact: true }).waitFor()
-      await screen.staff.getByText('No review waits.', { exact: true }).waitFor()
-      await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
-      expect(await screen.staff.getByText('No estimate', { exact: false }).count()).toBeGreaterThan(0)
       await browser.go('onboarding', screen.onboarding)
     })
 
@@ -776,7 +729,16 @@ exec sleep 900
       const hostIntroFile = join(captures, 'host.intro')
       const newHostToken = await until(() => existsSync(hostTokenFile) && readFileSync(hostTokenFile, 'utf8').trim(), 'host credential')
       await until(() => existsSync(hostIntroFile), 'host introduction')
-      expect((await state()).phase._tag).toBe('Started')
+      const startedProject = await state()
+      expect(startedProject.phase._tag).toBe('Started')
+      const acceptedProposal = startedProject.proposals.find((proposal) => proposal.key === 'proposal:direction')
+      expect(acceptedProposal.phase._tag).toBe('Accepted')
+      accepted = { kind: 'Direction', name: acceptedProposal.subject.value.name,
+        number: acceptedProposal.phase.number }
+      checker = startedProject.roles.work.find((candidate) => candidate.name === 'Checker')
+      expect(checker).toMatchObject({ key: 'role:checker' })
+      expect(startedProject.roles.pipeline).toMatchObject({ icon: icon('pipeline-updated') })
+      expect(startedProject.proposals.find((proposal) => proposal.key === 'proposal:staffing')?.phase._tag).toBe('Accepted')
       await page.locator('button[aria-label="Settings"]').click()
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
       await settings.getByText('Step · Work is open.', { exact: true }).waitFor({ timeout: 10000 })
@@ -788,6 +750,37 @@ exec sleep 900
       secrets.push(newHostToken)
       hostToken = newHostToken
     }, { timeout: 15000 })
+
+    await browser.step('W51 directions', async () => {
+      await browser.go('directions', screen.directions)
+      await browser.visit('Directions', screen.directions)
+      await screen.directions.getByText('Local walkthrough direction', { exact: true }).waitFor()
+      await screen.directions.getByText('Accepted · v' + accepted.number, { exact: true }).waitFor()
+      const history = screen.directions.getByRole('region', { name: 'Version history' })
+      await history.getByText(`v${accepted.number} · Local walkthrough direction`, { exact: true }).waitFor()
+      await history.getByText('Onboarding', { exact: true }).waitFor()
+      await screen.directions.locator('.review-card').filter({ hasText: 'Local walkthrough direction' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
+      await dialog.getByText(new RegExp('^Version ' + accepted.number + ' ·', 'u')).waitFor()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    })
+
+    await browser.step('W50b staff-after-staffing', async () => {
+      await browser.go('staff', screen.staff)
+      await browser.visit('Staff', screen.staff)
+      const checkerCard = screen.staff.getByRole('article', { name: 'Role Checker', exact: true })
+      await checkerCard.getByText('Rani', { exact: true }).waitFor()
+      await checkerCard.getByText('No session', { exact: true }).waitFor()
+      await checkerCard.getByText('No session yet', { exact: true }).waitFor()
+      await checkerCard.getByText('2 · local-check · Checker', { exact: true }).waitFor()
+      const writerCard = screen.staff.getByRole('article', { name: 'Role Writer', exact: true })
+      await writerCard.getByText('Mira', { exact: true }).waitFor()
+      await writerCard.getByText('2 · local · Host, Pipeline, Writer', { exact: true }).waitFor()
+      await screen.staff.getByText('No review waits.', { exact: true }).waitFor()
+      await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
+      expect(await screen.staff.getByText('No estimate', { exact: false }).count()).toBeGreaterThan(0)
+    })
 
     await browser.step('W30 board-empty', async () => {
       await browser.go('board', screen.board)

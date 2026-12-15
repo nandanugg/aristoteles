@@ -11,8 +11,8 @@ import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/p
 import { ownerProposals } from '../derived/project/review.ts'
 import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks } from '../../src/store/task.probe.ts'
-import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
-import { cliProposal, direction, evidence, majorRisk, settingsValue } from '../../src/store/proposal.probe.ts'
+import { initialStaffing, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
+import { cliProposal, direction, evidence, majorRisk, proposeStaffing, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { applyProposalMove } from '../state/proposal.ts'
 import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, TaskKey, Rule, changeSizeReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, Words, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
@@ -345,7 +345,14 @@ test('the browser moves from the owner-ready direction to work under its bound h
     const journal = yield* open(path)
     const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'AGENTS.md'), approvedText)
-    const staffed = yield* sharedStaffing(journal)
+    const created = (yield* create(journal, [maker])).state
+    const plan = initialStaffing()
+    const staffingKey = ProposalKey.make('proposal:browser-staffing')
+    const draftedStaffing = yield* proposeStaffing(journal, created, plan, staffingKey)
+    const staffed = (yield* cliProposal(journal, draftedStaffing.state, {
+      line: 'Proposal', key: staffingKey, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
     const live = yield* startFixtureSession(journal, staffed)
     let checked = live.state
     for (const check of [{ _tag: 'Answered' }, { _tag: 'Stopped' }, { _tag: 'Metered' }] as const) {
