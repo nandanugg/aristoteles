@@ -31,13 +31,15 @@ export const sessionUpdates = (
         if (event.move === 'apply') {
           if (event.input._tag === 'Version') {
             const { version } = event.input
-            return version.kind !== 'Role' || staff.roles.some((role) => String(role) === String(version.name))
+            return version.kind !== 'Role' || pipeline || boundHost ||
+              staff.roles.some((role) => String(role) === String(version.name))
           }
           const proposal = event.input._tag === 'Proposal' ? project.proposals.get(event.input.proposal) : undefined
           if (proposal?.phase._tag !== 'Accepted') return false
           const value = proposal.subject.value
           return value._tag === 'Responsibility' ? staff.roles.includes(value.role)
             : value._tag === 'Role' ? pipeline || boundHost
+            : value._tag === 'Removed' ? pipeline || boundHost
             : value._tag === 'Settings' ? pipeline || boundHost
             // A direction's artifact change is the whole project's admission basis.
             : value._tag === 'Direction' ? true

@@ -15,8 +15,15 @@ import {
 import { availableSteps } from '../next-step.ts'
 import { rootTasks, taskChildren } from '../task-tree.ts'
 import { taskDutyOf, waitReason } from '../waits.ts'
-import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
 import { waitReasonWords } from '../../../../adapters/words/project.ts'
+
+// A destination drop of a started attempt needs its finding; a stop request does not.
+// A replaced task is off the line, so neither its phase nor its raw record asks a finding.
+export const dropRequiresFinding = (project: Project, task: Task): boolean =>
+  taskMembership(project, task) !== 'Current' ? false
+    : task.phase._tag === 'Dropped'
+      ? unsettledAttempt(task) !== undefined
+      : taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
 
 // The effective duty agrees with the phase row and the Requested/Dropped/Replaced overrides.
 const expectedDuty = (project: Project, task: Task): Party => {

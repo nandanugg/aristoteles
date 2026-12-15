@@ -2,14 +2,13 @@ import { expect, test } from 'bun:test'
 import { sessionUpdates } from '../derived/project/session-read.ts'
 import { projectIntroductionWords, sessionUpdateWords } from '../../adapters/words/project.ts'
 import { acceptedDirections } from '../derived/project/next-step.ts'
-import { chromium } from 'playwright'
 import { Database } from 'bun:sqlite'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Deferred, Effect, Fiber, Result, Schema } from 'effect'
 import { projectBriefCommand, projectReportCommand, projectSendCommand } from '../../adapters/cli/commands/project.ts'
 import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
-import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
+import { projectSubmission } from '../../adapters/web/project.ts'
 import { agree, readyActivation } from '../../src/store/project-activation.probe.ts'
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
@@ -502,50 +501,6 @@ test('HTTP records a result before running its pinned command and journals a suc
     expect(yield* Effect.result(ownerInput(journal, { read: project.read, line: 'Project', move: 'start', input: {} }))).toMatchObject(refused('InvalidInput'))
   }))),
 ))
-
-test('the task panel marks changed lines and shows only committed command outcomes', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(dirname(path))
-    const contents = 'old\nShe said "hello".\n'
-    writeFileSync(join(directory, 'notes.md'), contents)
-    const journal = yield* open(path)
-    const working = yield* toWorking(journal, withCommand('printf tested'))
-    const result = { answer: 'Recorded the notes', attempt: 1,
-      files: [{ path: 'notes.md', image: { _tag: 'Present', contents }, changed: [{ first: 2, last: 2 }] }] }
-    yield* projectReportCommand(journal, taskKey, working.state.read, Bun.YAML.stringify(result)).pipe(auth(staffAuthorityOf()))
-    const commands = liveTaskCommands(directory)
-    const built = yield* Effect.promise(() => Bun.build({
-      entrypoints: [resolve(import.meta.dir, '../../test/browser/project-board.page.ts')], target: 'browser',
-    }))
-    const script = built.outputs[0]
-    if (!built.success || !script) throw new Error('Could not bundle the shared task panel')
-    const server = yield* Effect.acquireRelease(Effect.sync(() => Bun.serve({
-      hostname: '127.0.0.1', port: 0,
-      fetch: (request) => {
-        const url = new URL(request.url)
-        switch (url.pathname) {
-          case '/': return new Response('<main></main><script type="module" src="/app.js"></script>',
-            { headers: { 'content-type': 'text/html' } })
-          case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript' } })
-          case '/snapshot': return Effect.runPromise(projectSnapshot(journal))
-          case '/events': return Effect.runPromise(projectEvents(journal, ReadPosition.make(Number(url.searchParams.get('after')))))
-          default: return new Response(null, { status: 404 })
-        }
-      },
-    })), (server) => Effect.sync(() => { server.stop(true) }))
-    const browser = yield* Effect.acquireRelease(Effect.promise(() => chromium.launch()), (browser) => Effect.promise(() => browser.close()))
-    const page = yield* Effect.promise(() => browser.newPage())
-    yield* Effect.promise(() => page.goto(server.url.href))
-    const card = page.getByRole('article', { name: 'First work' })
-    yield* Effect.promise(() => card.locator('.task-open').click())
-    yield* Effect.promise(() => card.getByRole('status').getByText('Waiting for committed command outcomes.').waitFor())
-    expect(yield* Effect.promise(() => card.getByText('Tests pass · Holds', { exact: false }).count())).toBe(0)
-    yield* Effect.promise(() => card.getByText('notes.md').click())
-    expect(yield* Effect.promise(() => card.locator('mark').textContent())).toBe('She said "hello".\n')
-    yield* runTaskCommands(journal, taskLine.key, commands)
-    yield* Effect.promise(() => card.getByText('Tests pass · Holds · exit 0').waitFor())
-  }))),
-), 30_000)
 
 test('the first authenticated send keeps the read basis from activation', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

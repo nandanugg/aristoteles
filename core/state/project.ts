@@ -43,26 +43,41 @@ export const projectWithGuidance = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   appliedIn?: ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>>,
 ): Project => {
-  const roles = new Map<string, Role>()
+  const active = new Map<string, Role>()
+  const removedIn = new Set<string>()
   for (const item of latestGuidanceItems(guidance, 'Role')) {
-    if (item.value._tag !== 'Role') continue
-    const value = item.value
-    const key = RoleKey.make(String(item.name))
-    roles.set(String(key), { key, name: value.name, icon: value.icon })
+    const key = String(item.name)
+    if (item.value._tag === 'Role') {
+      active.set(key, { key: RoleKey.make(key), name: item.value.name, icon: item.value.icon })
+    } else if (item.value._tag === 'Removed') {
+      removedIn.add(key)
+    }
   }
-  const host = roles.get(String(project.roles.host.key)) ?? project.roles.host
-  const pipeline = roles.get(String(project.roles.pipeline.key)) ?? project.roles.pipeline
+  const host = active.get(String(project.roles.host.key)) ?? project.roles.host
+  const pipeline = active.get(String(project.roles.pipeline.key)) ?? project.roles.pipeline
   const work = new Map<Of<typeof RoleKey>, Role>(
-    [...project.roles.work.values()].map((role) => [role.key, roles.get(String(role.key)) ?? role]))
-  for (const role of roles.values())
-    if (role.key !== host.key && role.key !== pipeline.key && !work.has(role.key))
-      work.set(role.key, role)
+    [...project.roles.work.values()].map((role) => [role.key, active.get(String(role.key)) ?? role]))
+  const removed = new Map<Of<typeof RoleKey>, Role>(project.roles.removed)
+  for (const raw of removedIn) {
+    const key = RoleKey.make(raw)
+    if (key === host.key || key === pipeline.key) continue
+    const role = work.get(key) ?? removed.get(key)
+    if (!role) continue
+    work.delete(key)
+    removed.set(key, role)
+  }
+  for (const role of active.values()) {
+    if (role.key === host.key || role.key === pipeline.key) continue
+    if (removedIn.has(String(role.key))) continue
+    removed.delete(role.key)
+    work.set(role.key, role)
+  }
   const artifacts = approvedArtifacts(guidance)
   const phase = project.phase._tag === 'Onboarding' || project.phase._tag === 'RollingBack'
     ? project.phase
     : { ...project.phase, artifacts }
   return rememberProjectGuidance(
-    { ...project, roles: { host, pipeline, work }, phase }, guidance, appliedIn,
+    { ...project, roles: { host, pipeline, work, removed }, phase }, guidance, appliedIn,
   )
 }
 
@@ -109,6 +124,7 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
       roles: {
         host: recordRole(roles.host), pipeline: recordRole(roles.pipeline),
         work: new Map([...roles.work.values()].map((role) => [role.key, recordRole(role)])),
+        removed: new Map(),
       },
       openedIn: number,
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
@@ -137,6 +153,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!stage)
       return Result.fail(refuse('InvalidInput', Rationale.make('Name a stage of the task’s direction.')))
     const roleKey = stage.role
+    if (project.roles.removed.has(roleKey))
+      return Result.fail(refuse('InvalidInput', Rationale.make('A removed role takes no new task.')))
     const role = roleOf(project.roles, roleKey)
     if (!role) return wrongActor()
     const responsibility = responsibilityOf(project, role.key, history.guidance)
@@ -145,6 +163,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if ((adoptedIn(history, 'Role', Name.make(String(role.key))) ?? 0) > read) return stale()
     const reviewerKey = draft.reviewer
+    if (project.roles.removed.has(reviewerKey))
+      return Result.fail(refuse('InvalidInput', Rationale.make('A removed role takes no new task as reviewer.')))
     const reviewer = roleOf(project.roles, reviewerKey)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key, history.guidance)
     if (!reviewer || !reviewerResponsibility) return wrongActor()

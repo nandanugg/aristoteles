@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
 import { onboardingStaff } from './app/onboarding-staff.ts'
-import { projectStaff, ReadPosition, Staff, staffCheckOrder } from '../../core/schema/project.ts'
+import { recordStaffCheck } from '../../core/actions/staff-session.ts'
+import { projectStaff, ReadPosition, Staff, staffCheckOrder, staffedIn } from '../../core/schema/project.ts'
 import { staffInstructionLabel, staffInstructionWords } from '../words/project.ts'
-import { create, open, withJournal } from '../../src/store/project.probe.ts'
+import { create, open, session, startSession, withJournal } from '../../src/store/project.probe.ts'
 
 const renderedText = (node: unknown): string => {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -109,6 +110,52 @@ test('onboarding staff pills show the derived check count, Ready when every chec
     const broken = onboardingStaff({ project, events, staff: [malformed] })
     expect(renderedText(broken)).not.toContain(`0 of ${total}`)
     expect(statePills(broken)).toEqual([])
+  })))))
+
+test('an onboarding staff pill updates when a live Session check event is recorded', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startSession(journal, opened.state, {
+      key: session.key, staff: session.staff, address: session.address, staffedIn: staffedIn(opened.state),
+    })
+    const total = staffCheckOrder.length
+    const openingOf = (project: typeof live.state) => {
+      const member = projectStaff(project)[0]
+      if (member === undefined) throw new Error('Expected the opening staff member')
+      return member
+    }
+    let project = live.state
+    const initial = onboardingStaff({
+      project, events: yield* journal.eventsAfter(ReadPosition.make(0)), staff: [openingOf(project)],
+    })
+    expect(statePills(initial).map(({ text }) => text)).toEqual([`2 of ${total} checks`])
+
+    const answered = yield* recordStaffCheck(journal, project, session.key, { _tag: 'Answered' })
+    if (answered === null) throw new Error('Expected a new staff check fact')
+    project = answered.state
+    const partial = onboardingStaff({
+      project, events: yield* journal.eventsAfter(ReadPosition.make(0)), staff: [openingOf(project)],
+    })
+    expect(statePills(partial)).toEqual([{
+      classes: 'chip staff-check staff-check-state partial',
+      text: `3 of ${total} checks`,
+      title: 'Open checks: Stopped, Metered',
+    }])
+
+    for (const tag of ['Stopped', 'Metered'] as const) {
+      const checked = yield* recordStaffCheck(journal, project, session.key, { _tag: tag })
+      if (checked === null) throw new Error('Expected a new staff check fact')
+      project = checked.state
+    }
+    const ready = onboardingStaff({
+      project, events: yield* journal.eventsAfter(ReadPosition.make(0)), staff: [openingOf(project)],
+    })
+    expect(statePills(ready)).toEqual([{
+      classes: 'chip staff-check staff-check-state ready',
+      text: 'Ready',
+      title: `All ${total} checks recorded`,
+    }])
   })))))
 
 test('onboarding staff cards show a Present custom instruction and None otherwise', () =>

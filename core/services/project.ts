@@ -19,8 +19,9 @@ import { Address, ProjectName, Rationale, Runner, refuse, type Of, type Refusal 
 
 export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
 export {
-  assess, currentHost, dbPath, drafts, flatJournal, hooks, lockPath, lockPathOfDatabase, nameOfDatabase,
-  onboarding, pageFolder, projectName, projectNames, runArea, runAreaRelative, stopArea, workArea, workRoot, WORK,
+  assess, currentHost, dbPath, drafts, flatJournal, hooks, livenessArea, livenessPath, lockPath, lockPathOfDatabase,
+  nameOfDatabase, onboarding, pageFolder, projectName, projectNames, runArea, runAreaRelative, stopArea, workArea,
+  workRoot, WORK,
 } from '../../src/store/path.ts'
 export { journalGuidance } from '../../src/store/project.ts'
 export { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openGuidanceStore, sameGuidanceValue } from '../../src/store/guidance.ts'

@@ -69,6 +69,7 @@ const show = (threadId: string, values: {
   readonly activeRunId?: string | null
   readonly pendingRequestCount?: number
   readonly settled?: boolean
+  readonly title?: string | null
   readonly error?: string | null
   readonly messages?: readonly { readonly role: 'user' | 'assistant' | 'system'; readonly text: string }[]
 } = {}) => JSON.stringify({
@@ -78,6 +79,7 @@ const show = (threadId: string, values: {
     activeRunId: values.activeRunId === undefined ? 'run:1' : values.activeRunId,
     pendingRequestCount: values.pendingRequestCount ?? 0,
     settledAt: values.settled === true ? '2026-12-07T00:00:00.000Z' : null,
+    title: values.title ?? null,
     link: 'https://app.t3.codes/threads/example/' + threadId,
   },
   messages: values.messages ?? [],
@@ -94,6 +96,7 @@ const threadShown = (messages: readonly { readonly role: 'user' | 'assistant' | 
     activeRunId: Name.make('run:1'),
     pendingRequestCount: ReadPosition.make(0),
     settledAt: null,
+    name: null,
     link: null,
   },
   error: null,
@@ -155,7 +158,7 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
   process.env.T3_STUB_THREAD = 'thread-1'
   process.env.T3_STUB_SHOW = join(home, 'show.json')
   writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', {
-    status: 'completed', activeRunId: null, settled: true,
+    status: 'completed', activeRunId: null, settled: true, title: 'Thread title',
     messages: [{ role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' }],
   }))
 
@@ -163,7 +166,7 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
     threadId: Address.Thread.make('thread-1'), projectId: Name.make('project'), runId: Name.make('run:1'),
   })
   const shown = t3ThreadShow(binary, project, 'thread-1')
-  expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date) })
+  expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date), name: 'Thread title' })
   expect(String(shown?.thread.threadId)).toBe('thread-1')
   expect(shown?.messages.map(({ role, text }) => ({ role, text: String(text) }))).toEqual([
     { role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' },

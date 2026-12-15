@@ -3,12 +3,14 @@ import type { Role } from './staff.ts'
 import { RoleKey, type Of, type ProposalKey } from './values.ts'
 
 export const rolesOf = ({ roles }: Project): readonly Role[] => [roles.host, roles.pipeline, ...roles.work.values()]
-// One lookup over the three role places: host, pipeline, or the work map.
+export const removedRolesOf = ({ roles }: Project): readonly Role[] => [...roles.removed.values()]
+// One lookup over the role places: active work, then removed work, then host or pipeline.
 export const roleOf = <R extends { readonly key: Of<typeof RoleKey> }>(
-  roles: Readonly<{ host: R; pipeline: R; work: ReadonlyMap<Of<typeof RoleKey>, R> }>,
+  roles: Readonly<{ host: R; pipeline: R; work: ReadonlyMap<Of<typeof RoleKey>, R>; removed?: ReadonlyMap<Of<typeof RoleKey>, R> }>,
   key: Of<typeof RoleKey>,
 ): R | undefined =>
-  roles.work.get(key) ?? (roles.host.key === key ? roles.host : roles.pipeline.key === key ? roles.pipeline : undefined)
+  roles.work.get(key) ?? roles.removed?.get(key) ??
+  (roles.host.key === key ? roles.host : roles.pipeline.key === key ? roles.pipeline : undefined)
 export const hostRole = ({ roles }: Project): Role => roles.host
 
 // A Role proposal names its role: proposal:writer adds role:writer.

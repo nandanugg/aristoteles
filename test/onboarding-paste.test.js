@@ -1,6 +1,6 @@
 // The three-line paste prompt in the README still runs end to end: the host opens the project
 // from its own shell with its own staff card and the default Host and Pipeline roles, starts the
-// page, and the owner's first page is Set up -> Directions. No AI agent is launched.
+// page, and the owner's first page is Onboarding on the Directions step. No AI agent is launched.
 import { expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -72,14 +72,13 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     expect(project.sessions).toHaveLength(1)
     browser = await openProjectPage(url.href)
     await browser.read(Number(project.read))
-    await browser.page.getByRole('heading', { name: 'Set up test', exact: true }).waitFor()
+    await browser.page.getByRole('heading', { name: 'Onboarding', exact: true }).waitFor()
     // The page opens on the first step of the view-only stepper: Directions, Roles, Staff,
     // Workflow and Activate. There are no tabs and no per-step acceptance.
     await browser.page.getByRole('heading', { name: '1. Directions', exact: true }).waitFor()
     const stepper = browser.page.locator('.stepper')
     for (const name of ['Directions', 'Roles', 'Staff', 'Workflow', 'Activate'])
       await stepper.getByText(name, { exact: true }).waitFor()
-    await browser.page.getByText('To change anything, tell the host.', { exact: true }).waitFor()
     await browser.page.getByText('The host is drafting the directions.', { exact: true }).waitFor()
     expect(await browser.page.getByRole('tab').count()).toBe(0)
     expect(await (await run(['stop', '--noguide'])).code).toBe(0)

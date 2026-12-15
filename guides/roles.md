@@ -47,10 +47,15 @@ key, so `proposal:builder` adds `role:builder`. R1–R3 review the value like a 
 
 Accepting the Role adds one role to the project. A role addition is always Major: the fresh
 review records its facts and the owner decides through the host, which relays `Accept`,
-`SendBack`, or `Remove` with their words. The page shows the waiting proposal as its change
-only. Accepting the Role never changes or removes another role; an accepted Responsibility
-proposal edits a role, and no proposal deletes one. The new role is uncovered until a staffing
-proposal assigns it to staff. No task may be sent to a stage whose role has no staff.
+`SendBack`, or `Remove` with their words. The pipeline shows the waiting proposal as its
+change diff only. Accepting the Role never changes another role; an accepted Responsibility proposal edits
+a role. A work role is removed by a Role removal proposal: a `Removed` value with the role key
+and why. Removal is always Major, applies folder-wide through that role's shared guidance item,
+and keeps the role record for any work still finishing. Host and Pipeline cannot be removed.
+Work at a removed role may finish or be moved, and its staff keep serving it until that work
+ends; no new task, part or review may be sent to it, and a new Direction cannot name it. A
+removed role may be added back later by a new Role proposal. The new role is uncovered until a
+staffing proposal assigns it to staff. No task may be sent to a stage whose role has no staff.
 
 ## A complete responsibility proposal
 
@@ -99,4 +104,22 @@ input:
         - Reports the files and evidence its result rests on.
     introduction: Read the brief and the accepted direction.
     duties: [Build the assigned deliverable against its artifacts.]
+```
+
+## A complete role removal proposal
+
+The value names the active work role and why it is removed. Host and Pipeline cannot be removed.
+
+```yaml
+# schema: ProposalSubmission
+line: Proposal
+key: proposal:remove-builder
+move: open
+input:
+  subject: { _tag: Onboarding }
+  previous: { _tag: None }
+  value:
+    _tag: Removed
+    role: role:builder
+    why: The work no longer needs this role.
 ```

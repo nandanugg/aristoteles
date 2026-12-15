@@ -327,7 +327,7 @@ A task with no run (`run: { _tag: None }`) has no limit. With a run, an item sta
 when the run's reported tokens reach the budget or its wall time does. The engine raises the
 run with cause `Budget`; the owner tells the host, which relays `AddBudget` with the new
 `value: { tokens, minutes }` (work guide relay), takes a retained result as is, or drops the
-run. The page shows the wait read-only and says to tell the host. An added Budget is additive:
+run. The task view shows the raised state read-only; the owner tells the host. An added Budget is additive:
 either field may be zero, but not both. The run's budget meter is an `Availability` tag:
 `Available` until a limit is reached, then `Used`.
 

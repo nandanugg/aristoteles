@@ -1,14 +1,19 @@
 import { Result, Schema } from 'effect'
 import { guideText } from '../../guides/registry.ts'
+import type { OwnerWait } from '../../core/derived/project/owner-waits.ts'
+import type { StaffLiveness } from '../../core/derived/project/liveness.ts'
+import { waitKind, type WaitKind } from '../../core/derived/project/wait-kind.ts'
 import { addedBudget, noHistory, runSpentTokens, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { recheckUnaffected } from '../../core/derived/project/guidance-changes.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
+import { raisedWaiter } from '../../core/derived/project/raises.ts'
+import { recheckChange } from '../../core/derived/project/work-layout.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, TaskKey, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, fixDuty, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, proposalText, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type PartitionDraft, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskEvent, type TaskReviewFacts, type TaskPhase, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type Timestamp, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
@@ -555,6 +560,9 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             if (value._tag === 'Role')
               return [`Added role ${value.name} (version ${number})`,
                 value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
+            if (value._tag === 'Removed')
+              return [`Removed role ${roleOf(project.roles, value.role)?.name ?? value.role} (version ${number})`,
+                value.why].join('\n')
             if (value._tag === 'Staffing') {
               const staff = value.staff.get(session.staff)
               return [`Applied staffing (version ${number})`, ...(staff
@@ -961,3 +969,894 @@ export const staffCheckStatusWords = (
     state: 'partial',
   }
 }
+
+// The work page staff sidebar's owner-facing words (P8/W5). The page lays them out and owns
+// no shown wording itself.
+export const staffPanelLabel = 'Staff'
+export const staffTitleEllipsis = '…'
+export const staffWatchLabel = 'Watch'
+export const staffThreadWords = 'In T3 Code, thread'
+export const staffOpenThreadLabel = 'Open in T3 Code'
+export const staffThreadSeparator = ' · '
+export const staffSubagentWords = (model: string): string => `subagent · ${model}`
+export const staffIdleWords = 'Waiting for work'
+export const staffUsageUnreadableWords = "Usage can't be read for this staff member."
+export const staffDownWords = (down: string): string => `⚠ ${down}`
+
+// The host and owner waits warn about a staff member that is not answering: Quiet asks the
+// host to check that staff; Gone says the pane or thread ended. One wording for every surface.
+export const staffLivenessWarningWords = (name: string, state: StaffLiveness): string | undefined => {
+  switch (state._tag) {
+    case 'Waiting':
+    case 'Active': return undefined
+    case 'Quiet': return `Warning · ${name} is quiet. Check that staff.`
+    case 'Gone': return `Warning · ${name} stops answering. Check the pane or thread.`
+  }
+}
+// ---- lean top bar and projects page
+export const workTopbarSeparator = '/'
+export const workTopbarOnboardingTitle = 'Onboarding'
+export const workTopbarAllTickets = 'All tickets'
+export const workTopbarTicketGroupLabel = 'Show one ticket'
+export const workTopbarSidebarLabel = (open: boolean): string =>
+  `${open ? 'Hide' : 'Show'} the sidebar: finished tasks and display`
+export const workTopbarFolderLabel = (folder: string): string =>
+  `Browse the projects in ${folder}`
+
+// The projects page: the folder heading, its one muted line, and the conditions outside the
+// ready list. A card's link label names the project it opens, or that it is the current one.
+export const projectProjectsHeading = (folder: string): string => `Projects in ${folder}`
+export const projectProjectsIntro =
+  'Every project here follows the same directions, roles and staff. Open one to see its work.'
+export const projectProjectsLoading = 'Reading the projects in this folder…'
+export const projectProjectsUnavailable = 'The projects in this folder could not be read.'
+export const projectProjectsUnavailableWords = (problem: string): string =>
+  problem.trim() === '' ? projectProjectsUnavailable : `${projectProjectsUnavailable} ${problem}`
+export const projectProjectsEmpty = 'No projects are in this folder.'
+export const projectCardLinkLabel = (name: string, current: boolean): string =>
+  current ? `Current project ${name}` : `Open project ${name}`
+
+// W9 cards show real names, not counts: the first few open tickets or owner waits, then
+// "and N more". A project with no work says Nothing in progress (P26); no waits says Nothing
+// needs you. The limits keep a card compact while the full lists stay in each project.
+export const PROJECT_CARD_TICKET_LIMIT = 2
+export const PROJECT_CARD_WAIT_LIMIT = 2
+export const projectCardNothingInProgress = 'Nothing in progress'
+export const projectCardNothingNeedsYou = 'Nothing needs you'
+export const projectCardMoreWords = (count: number): string => `and ${count} more`
+
+export const projectCardTicketWords = (tickets: readonly Of<typeof Name>[]): string => {
+  if (tickets.length === 0) return projectCardNothingInProgress
+  const visible = tickets.slice(0, PROJECT_CARD_TICKET_LIMIT).map(String)
+  const hidden = tickets.length - visible.length
+  return hidden > 0 ? [...visible, projectCardMoreWords(hidden)].join(', ') : visible.join(', ')
+}
+
+const waitKindWords = (kind: WaitKind): string => {
+  switch (kind) {
+    case 'System': return 'system problem'
+    case 'Guidance': return 'guidance problem'
+    case 'Question': return 'question'
+    case 'Proposal': return 'proposal'
+    case 'Activation': return 'activation'
+  }
+}
+
+const questionKindWords = (question: Question): string => {
+  switch (question.expects._tag) {
+    case 'ShortAnswer': return 'short answer'
+    case 'Markdown': return 'Markdown'
+    case 'OneChoice': return 'one choice'
+    case 'ManyChoices': return 'many choices'
+    case 'Matrix': return 'matrix'
+  }
+}
+
+// A proposal's value has its existing page title. A responsibility edit has no project on the
+// card to resolve its role name, so it falls back to the role key as the waits view does.
+const proposalTitleWords = (value: ProposalValue): string => {
+  switch (value._tag) {
+    case 'Direction': return `Direction · ${value.name}`
+    case 'Role': return `Role · ${value.name}`
+    case 'Responsibility': return `Role · ${String(value.role)}`
+    case 'Staffing': return 'Staffing arrangement'
+    case 'Settings': return 'Project settings'
+    case 'Contract': return 'Contract'
+    case 'Removed': return `Removed role · ${String(value.role)}`
+  }
+}
+
+export const projectCardWaitWords = (wait: OwnerWait): string => {
+  const kind = waitKindWords(waitKind(wait))
+  switch (wait.subject._tag) {
+    case 'Project': return `${kind} · Accept and activate the onboarding drafts`
+    case 'Task': return `${kind} · ${wait.subject.task.name}`
+    case 'Question': return `${kind} · ${wait.subject.question.text} (${questionKindWords(wait.subject.question)})`
+    case 'Proposal': return `${kind} · ${proposalTitleWords(wait.subject.proposal.subject.value)}`
+  }
+}
+
+export const projectCardWaitLines = (waits: readonly OwnerWait[]): readonly Of<typeof Words>[] => {
+  if (waits.length === 0) return [Words.make(projectCardNothingNeedsYou)]
+  const visible = waits.slice(0, PROJECT_CARD_WAIT_LIMIT)
+    .map((wait) => Words.make(projectCardWaitWords(wait)))
+  const hidden = waits.length - visible.length
+  return hidden > 0 ? [...visible, Words.make(projectCardMoreWords(hidden))] : visible
+}
+
+// The work page's lost-connection banner words (P24): the page passes its stale moment
+// formatted in the browser's local clock and owns no wording of its own.
+export const connectionTimeWords = (at: number): string =>
+  new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(at))
+export const connectionNotUpdatingWords = (time: string): string =>
+  `Not updating since ${time} · retrying`
+// ---- pipeline bar
+// The pipeline bar's owner-facing wording: stages, cards, header, diff labels and lines.
+// The page composes no shown string itself.
+type PipelineKindTag = 'Direction' | 'Role' | 'Responsibility' | 'Removed' | 'Staffing'
+type PipelineStageTag = 'Drafting' | 'Reviewing' | 'WaitingForOwner'
+type PipelineRoleLike = Extract<ProposalValue, { readonly _tag: 'Role' | 'Responsibility' }>
+
+export const pipelineHeadingWords = 'Pipeline'
+
+export const pipelineStageWords = (stage: PipelineStageTag): string => {
+  switch (stage) {
+    case 'Drafting': return 'Drafting'
+    case 'Reviewing': return 'Reviewing'
+    case 'WaitingForOwner': return 'Waits for you'
+  }
+}
+
+export const pipelineKindWords = (kind: PipelineKindTag): string => {
+  switch (kind) {
+    case 'Direction': return 'Direction'
+    case 'Role': return 'Role'
+    case 'Responsibility': return 'Responsibility'
+    case 'Removed': return 'Role removal'
+    case 'Staffing': return 'Staffing'
+  }
+}
+
+export const pipelineHeaderParts = (changes: number, waits: number): {
+  readonly heading: Of<typeof Words>
+  readonly detail: Of<typeof Words>
+  readonly words: Of<typeof Words>
+} => {
+  const change = `${changes} change${changes === 1 ? '' : 's'}`
+  const wait = waits > 0 ? ` · ${waits} wait${waits === 1 ? '' : 's'} for you` : ''
+  const detail = ` · ${change}${wait}`
+  return { heading: Words.make(pipelineHeadingWords), detail: Words.make(detail),
+    words: Words.make(`${pipelineHeadingWords}${detail}`) }
+}
+export const pipelineHeaderWords = (changes: number, waits: number): Of<typeof Words> =>
+  pipelineHeaderParts(changes, waits).words
+
+export const pipelineAuthorYouWords = (): Of<typeof Words> => Words.make('you')
+
+export const pipelineRiskWords = (risk: Risk): string =>
+  risk._tag === 'Major' ? `Major — ${risk.why}` : 'Minor'
+
+export const pipelineKindRiskParts = (
+  kind: PipelineKindTag, risk: string | undefined,
+): { readonly kind: Of<typeof Words>; readonly separator: '' | ' · '; readonly risk: Of<typeof Words> | undefined } => ({
+  kind: Words.make(pipelineKindWords(kind)),
+  separator: risk === undefined ? '' : ' · ',
+  risk: risk === undefined ? undefined : Words.make(risk),
+})
+
+export const pipelineByAuthorWords = (author: string): string => `by ${author}`
+
+export const pipelineCardLabelWords = (
+  kind: PipelineKindTag, title: string, author: string, risk: string | undefined = undefined,
+): string => `${pipelineKindWords(kind)} · ${title} · ${pipelineByAuthorWords(author)}` +
+  (risk === undefined ? '' : ` · ${risk}`)
+
+export const pipelineOpenDiffWords = (label: string): string => `${label}. Open the change diff.`
+
+export const pipelineStackAriaWords = (count: number, column: string): string =>
+  `${count} changes in ${column}`
+export const pipelineStackListAriaWords = (column: string): string => `Changes in ${column}`
+export const pipelineStackSummaryWords = (
+  cards: readonly {
+    readonly title: string
+    readonly kind: PipelineKindTag
+    readonly author: string
+  }[],
+): string => cards.map((card) =>
+  `${card.title} · ${pipelineKindWords(card.kind)}, by ${card.author}`).join('\n')
+export const pipelineMoreWords = (count: number): string => `+${count} more`
+
+export const pipelineEmptyStageWords = 'Nothing here'
+export const pipelineModalWhyWords = 'Why'
+export const pipelineModalChangeWords = 'The change'
+export const pipelineNoChangeWords = 'No change to the accepted guidance.'
+export const pipelineDiffMarkedWords = (kind: 'add' | 'remove', text: string): string =>
+  kind === 'add' ? `+ ${text}` : `− ${text}`
+
+export const pipelineDiffLabels = {
+  name: 'Name',
+  summary: 'Summary',
+  brief: 'Brief',
+  source: 'Source',
+  label: 'Label',
+  role: 'Role',
+  icon: 'Icon',
+  introduction: 'Introduction',
+  duty: 'Duty',
+  staffName: 'Staff name',
+  staff: 'Staff',
+  model: 'Model',
+  roles: 'Roles',
+  launch: 'Launch',
+  subagents: 'Subagents',
+  subscription: 'Subscription',
+  checks: 'Checks',
+  why: 'Why',
+} as const
+
+export const pipelineDiffFieldWords = (label: string, value: string): Of<typeof Words> =>
+  Words.make(`${label}: ${value}`)
+export const pipelineDiffPointLabelWords = (label: string): string => `${label} point`
+export const pipelineDiffPointWords = (label: string, point: string): Of<typeof Words> =>
+  pipelineDiffFieldWords(pipelineDiffPointLabelWords(label), point)
+
+export const pipelineStandardFieldLabelWords = (
+  name: string, field: 'summary' | 'brief' | 'scope',
+): string => {
+  switch (field) {
+    case 'summary': return `Standard ${name} summary`
+    case 'brief': return `Standard ${name} brief`
+    case 'scope': return `Standard ${name} scope`
+  }
+}
+
+export const pipelineRoleNameWords = (project: Project, key: Of<typeof RoleKey>): string => {
+  const role = roleOf(project.roles, key)
+  return role === undefined ? String(key) : String(role.name)
+}
+
+export const pipelineRoleHeadingWords = (project: Project, value: PipelineRoleLike): string =>
+  value._tag === 'Role' ? String(value.name) : pipelineRoleNameWords(project, value.role)
+
+export const pipelineRoleListWords = (
+  project: Project, roles: readonly Of<typeof RoleKey>[],
+): string => roles.map((role) => pipelineRoleNameWords(project, role)).join(', ')
+
+export const pipelineScopeWords = (
+  project: Project, scope: Direction['standards'][number]['scope'],
+): string => scope._tag === 'Everywhere'
+  ? 'Everywhere'
+  : [
+    `role ${scope.role._tag === 'Anyone' ? 'anyone' : pipelineRoleNameWords(project, scope.role.key)}`,
+    ...scope.labels.map((label) => `${label.name}=${label.value}`),
+  ].join(' · ')
+
+export const pipelineWhereWords = (where: Direction['stages'][number]['where']): string =>
+  where._tag === 'Project'
+    ? 'in the project'
+    : where._tag === 'File'
+      ? String(where.file)
+      : `${where.file}:${where.lines.first}–${where.lines.last}`
+
+export const pipelineQuotePlaceWords = (quote: {
+  readonly file: unknown
+  readonly lines: { readonly first: unknown; readonly last: unknown }
+}): string => `${quote.file}:${quote.lines.first}–${quote.lines.last}`
+
+export const pipelineRuleLineWords = (
+  standardName: string, rule: Direction['standards'][number]['rules'][number],
+): Of<typeof Words> => {
+  const verification = rule.verification._tag === 'Command'
+    ? `command ${rule.verification.text}`
+    : `prompt ${rule.verification.question} (${pipelineQuotePlaceWords(rule.verification.source)}: ${rule.verification.source.text})`
+  const example = (item: Direction['standards'][number]['rules'][number]['examples']['holds'][number]): string =>
+    item._tag === 'Quote' ? `${pipelineQuotePlaceWords(item)} ${item.text}` : String(item.text)
+  const holds = rule.examples.holds.map(example).join(' | ')
+  const breaks = rule.examples.breaks.map(example).join(' | ')
+  const known = rule.knownBreaks.length === 0
+    ? ''
+    : ` · known breaks: ${rule.knownBreaks.map((quote) => `${pipelineQuotePlaceWords(quote)} ${quote.text}`).join(' | ')}`
+  return Words.make(`Rule: ${standardName} / ${rule.name} · ${rule.brief} · ${verification} · holds: ${holds} · breaks: ${breaks}${known}`)
+}
+
+export const pipelineArtifactLineWords = (artifact: Direction['artifacts'][number]): Of<typeof Words> =>
+  Words.make(`Artifact: ${artifact.name} · ${artifact.access} · ${artifact.count} · ${artifact.brief}`)
+
+export const pipelineStageLineWords = (
+  project: Project, stage: Direction['stages'][number],
+): Of<typeof Words> =>
+  Words.make(`Stage: ${stage.name} · role ${pipelineRoleNameWords(project, stage.role)} · ${stage.brief} · ${pipelineWhereWords(stage.where)}`)
+
+export const pipelineRelationLineWords = (relation: Direction['relations'][number]): Of<typeof Words> =>
+  Words.make(`Relation: ${relation.name} · ${relation.from} → ${relation.to} · ${relation.kind} · ` +
+    `${summaryWords(relation.summary)} · hands over: ${relation.handsOver} · expects back: ${relation.expectsBack}`)
+
+export const pipelineStandardLineWords = (
+  project: Project, standard: Direction['standards'][number],
+): Of<typeof Words> =>
+  Words.make(`Standard: ${standard.name} · ${summaryWords(standard.summary)} · brief: ${standard.brief} · ` +
+    `scope: ${pipelineScopeWords(project, standard.scope)}`)
+
+export const pipelineSourceValueWords = (source: Direction['source']): string =>
+  source._tag === 'Local'
+    ? 'Local'
+    : `Company · ${source.repository} · ${source.commit} · ${source.folder}`
+
+export const pipelineStaffFieldLabelWords = (field: string, name: string): string =>
+  `${field} (${name})`
+
+export const pipelineCheckListWords = (checks: readonly { readonly _tag: string }[]): string =>
+  checks.map((check) => check._tag).join(', ')
+
+export const pipelineSubscriptionLabelWords = (
+  plan: Pick<StaffingPlan, 'subscriptions'> | undefined, key: Subscription['key'],
+): string => {
+  const subscription = plan?.subscriptions.get(key)
+  return subscription === undefined ? String(key) : `${subscription.plan} · ${subscription.account}`
+}
+
+export const pipelineSubscriptionLineWords = (
+  subscription: Subscription, estimate: string,
+): Of<typeof Words> => {
+  const sessions = subscription.sessions._tag === 'Limited'
+    ? `${subscription.sessions.max} sessions`
+    : 'Unlimited sessions'
+  return Words.make(`${pipelineDiffLabels.subscription}: ${subscription.key} · ${subscription.plan} · ${subscription.account} · ` +
+    `window ${subscription.usageWindow} minutes · ${sessions} · estimate ${estimate}`)
+}
+
+export const pipelineStaffAllLines = (
+  project: Project,
+  plan: Pick<StaffingPlan, 'subscriptions'>,
+  member: Staff,
+  subagents: string,
+): readonly Of<typeof Words>[] => {
+  const label = (field: string) => pipelineStaffFieldLabelWords(field, String(member.name))
+  return [
+    pipelineDiffFieldWords(pipelineDiffLabels.staff, String(member.name)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.model), String(member.model)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.roles), pipelineRoleListWords(project, member.roles)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.launch), String(member.launch)),
+    pipelineDiffFieldWords(label(staffInstructionLabel), staffInstructionWords(member)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.subagents), subagents),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.subscription), pipelineSubscriptionLabelWords(plan, member.subscription)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.checks), pipelineCheckListWords(member.checks)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.why), String(member.why)),
+  ]
+}
+
+// ---- sidebar
+// The left sidebar's owner-facing wording: finished tasks and display settings.
+export const sidebarHeadingWords = 'Finished tasks and display'
+export const sidebarCloseWords = 'Close'
+export const sidebarFinishedHeadingWords = 'Finished tasks'
+export const sidebarFinishedEmptyWords = 'Nothing finished yet.'
+export const sidebarOlderWorkWords = 'Older work: ask the host'
+export const sidebarDisplayHeadingWords = 'Display'
+export const sidebarDisplayNoteWords = 'How this page looks and sounds in this browser only.'
+export const sidebarThemeLabelWords = 'Theme'
+export const sidebarAnimationLabelWords = 'Animation'
+export const sidebarAnimationNoteWords = 'Moving work, glowing warnings, fading cards.'
+export const sidebarSoundLabelWords = 'Sound on alerts'
+export const sidebarSoundNoteWords = 'Plays a chime for the events you pick below.'
+export const sidebarAlertEventsLegendWords = 'Which events chime'
+export const sidebarTestSoundWords = 'Play the alert sound'
+
+export const sidebarThemeOptions = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const satisfies readonly {
+  readonly value: 'system' | 'light' | 'dark'
+  readonly label: string
+}[]
+
+export const sidebarAlertEventWords = {
+  you: 'Something waits for you',
+  down: 'A staff member stops answering',
+  raise: 'A task is raised',
+  ticket: 'A ticket is finished',
+} as const satisfies Readonly<Record<'you' | 'down' | 'raise' | 'ticket', string>>
+
+export const finishedTimeWords = (at: number): string =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
+
+export const finishedTaskLineWords = (ticketTitle: string, at: number): string =>
+  `${ticketTitle} · ${finishedTimeWords(at)}`
+// ---- task view
+// The task view modal's owner-facing words. The app only draws these; no shown string or raw
+// tag lives in adapters/web/app/task-view.ts.
+export const taskViewLabels = {
+  raisedWarning: 'Raised warning',
+  raised: '⚠ Raised',
+  separator: ' · ',
+  summary: 'Summary',
+  parts: 'Parts',
+  carried: 'carried',
+  history: 'History',
+} as const
+
+const taskPhaseWords = (phase: TaskPhase['_tag']): string => {
+  switch (phase) {
+    case 'Sent': return 'Sent'
+    case 'Working': return 'Working'
+    case 'ReadyToReview': return 'Ready to review'
+    case 'Reviewing': return 'Reviewing'
+    case 'Done': return 'Done'
+    case 'Split': return 'Split'
+    case 'Raised': return 'Raised'
+    case 'Requested': return 'Requested'
+    case 'Dropped': return 'Dropped'
+  }
+}
+
+export const taskStateWords = (phase: Task['phase']): string => taskPhaseWords(phase._tag)
+
+export const taskPartStateWords = (task: Task | undefined): string =>
+  task === undefined ? 'Missing' : taskStateWords(task.phase)
+
+export const taskWhoRoleWords = (
+  project: Project, roleKey: Of<typeof RoleKey>, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string => {
+  const roleName = roleOf(project.roles, roleKey)?.name ?? roleKey
+  const staff = staffOf(project, roleKey, guidance)
+  return `${roleName} · ${staff ? staff.name : 'unassigned'}`
+}
+
+// P29: the one line a rechecked task carries, naming what changed: criteria first, then a
+// removed artifact, then the direction version fallback. The facts come from recheckChange.
+export const recheckingWords = (project: Project, task: Task): string | undefined => {
+  const change = recheckChange(task)
+  if (change === undefined) return undefined
+  const criteria = [...new Set([...change.changed, ...change.removed]
+    .map((criterion) => taskCriterionWords(project, task, criterion)))]
+  if (criteria.length > 0) return `Rechecking · ${criteria.join(', ')}`
+  if (change.removedArtifacts.length > 0)
+    return `Rechecking · artifact ${change.removedArtifacts.map(({ name }) => String(name)).join(', ')}`
+  return `Rechecking · direction version ${change.direction.number}`
+}
+
+// The fix wording available for a raised task, from the engine's own fix duty and pending
+// proposal, never a second wording of the raise itself.
+export const taskFixWords = (project: Project, task: Task): string | undefined => {
+  if (task.phase._tag !== 'Raised') return undefined
+  const proposal = pendingFix(project, task.key)
+  if (proposal) {
+    return `Fix proposal · ${proposalStateWords(proposal)}` +
+      (proposal.phase._tag === 'WaitingForOwner' ? ' · waits for you' : '')
+  }
+  const duty = fixDuty(project, task)
+  if (duty === 'Assess') return 'The pipeline is assessing the raise.'
+  if (duty === 'DraftFix') return 'The pipeline is drafting a fix.'
+  if (duty === 'TryAgain') return 'The task is sent for its one automatic retry.'
+  if (task.phase.cause._tag === 'Work' && task.phase.fix._tag === 'Unassessed')
+    return 'The fix is not assessed yet.'
+  return undefined
+}
+
+// P20: who must act on a raised task, from the one derived waiter (W3).
+export const taskRaisedWaitsWords = (project: Project, task: Task): string | undefined => {
+  if (task.phase._tag !== 'Raised') return undefined
+  const waiter = raisedWaiter(project, task)
+  if (waiter === null) return undefined
+  return waiter._tag === 'Human'
+    ? 'Waits for you'
+    : `Waits for ${roleOf(project.roles, waiter.key)?.name ?? waiter.key}`
+}
+
+const raisedHistoryReasonWords = (event: TaskEvent): string => {
+  const input = event.input
+  if ('reason' in input && typeof input.reason === 'string') {
+    switch (input.reason) {
+      case 'Tries': return 'tries ran out'
+      case 'Misses': return 'missed the rule'
+      case 'NoRule': return 'no rule'
+      case 'TooBig': return 'too big'
+      case 'WrongTask': return 'wrong task'
+      case 'Interference': return 'interference'
+      case 'ContractWrong': return 'broken contract promise'
+      default: return 'review'
+    }
+  }
+  if ('_tag' in input && input._tag === 'Budget') return 'budget spent'
+  if ('_tag' in input && input._tag === 'Brief') return 'too big'
+  return 'review'
+}
+
+const foundTagWords = (tag: 'None' | 'Finished' | 'NotStarted' | 'Partly'): string | undefined => {
+  switch (tag) {
+    case 'None': return undefined
+    case 'Finished': return 'finished'
+    case 'NotStarted': return 'not started'
+    case 'Partly': return 'partly done'
+  }
+}
+
+const missedWords = (missed: 'Staff' | 'Guidance' | 'MovingArtifact'): string => {
+  switch (missed) {
+    case 'Staff': return 'the staff missed it'
+    case 'Guidance': return 'the guidance missed it'
+    case 'MovingArtifact': return 'the artifact moved under the work'
+  }
+}
+
+const operationStatusWords = (status: 'NotStarted' | 'Running' | 'Succeeded' | 'Failed'): string => {
+  switch (status) {
+    case 'NotStarted': return 'not started'
+    case 'Running': return 'running'
+    case 'Succeeded': return 'succeeded'
+    case 'Failed': return 'failed'
+  }
+}
+
+// One task line event in owner-facing words; never a raw phase, found or status tag.
+export const taskEventWords = (event: TaskEvent, to: TaskPhase['_tag']): string => {
+  const from = event.from
+  switch (event.move) {
+    case 'open': {
+      if (event.input._tag === 'Partition')
+        return `Split into ${event.input.partition.parts.length} part${event.input.partition.parts.length === 1 ? '' : 's'}`
+      if (event.input._tag === 'Part') return 'Sent as a part'
+      return 'Sent'
+    }
+    case 'split':
+      return from === 'Split' ? 'Split into new parts' : 'Split into parts'
+    case 'joinParts': return 'Parts joined'
+    case 'redistribute': return 'Parts redistributed'
+    case 'next':
+      if (from === 'Sent') return 'Started'
+      if (from === 'Working') return 'Reported for review'
+      if (from === 'ReadyToReview') return 'Review started'
+      if (from === 'Split') return 'Collected part results'
+      if (from === 'Reviewing') return 'Done · passed review'
+      return taskPhaseWords(to)
+    case 'drop': {
+      if (from === 'Dropped') {
+        const found = 'found' in event.input ? foundTagWords(event.input.found._tag) : undefined
+        return found === undefined ? 'Drop settled' : `Drop settled · found ${found}`
+      }
+      return to === 'Requested' ? 'Drop requested' : 'Dropped'
+    }
+    case 'stop':
+      return 'Stop requested · ' + ('_tag' in event.input && event.input._tag === 'Budget'
+        ? 'run budget spent' : 'dropped by sender')
+    case 'raise':
+      return `Raised · ${raisedHistoryReasonWords(event)}`
+    case 'track':
+      return `Tracked operation · ${operationStatusWords(event.input.status._tag)}`
+    case 'restart': return 'Restarted'
+    case 'assign': return 'Review assigned'
+    case 'release': return 'Review released'
+    case 'recheck': return 'Recheck opened · newer guidance'
+    case 'back': {
+      if (from === 'Raised') return 'Returned with a corrected brief'
+      if (from === 'Done') {
+        const reason = event.input._tag
+        if (reason === 'Recheck') return 'Reopened · rechecking'
+        if (reason === 'Reuse') return `Reopened · recheck ${event.input.repaired}`
+        if (reason === 'BrokenPromise') return 'Reopened · broken promise'
+        return 'Reopened · review breaks'
+      }
+      return 'Returned for changes'
+    }
+    case 'assess':
+      return `Assessed · ${missedWords(event.input.missed)}`
+    case 'tryAgain': return 'Retried once'
+    case 'applyFix': return 'Fix applied'
+    case 'addBudget': return 'Budget extended'
+    case 'takeAsIs': return 'Done · taken as is'
+    case 'stopped':
+      return to === 'Raised' ? 'Stop confirmed · raised'
+        : to === 'Dropped' ? 'Stop confirmed · dropped' : 'Stop confirmed'
+    case 'close': return 'Dropped after stop'
+  }
+}
+
+export const historyTimeWords = (at: Of<typeof Timestamp>): string => {
+  const date = new Date(at.epochMilliseconds)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+export { taskProblemWords } from '../../core/derived/project/owner-waits.ts'
+
+// ---- staff usage bar (P8/W6/X2)
+// The staff card's live quota words: the shortest window's percent and reset line, and every
+// reported window in the hover/focus title, with reset instants formatted in the local clock.
+export const usageWindowWords = (usageWindow: number): string => {
+  if (usageWindow >= 1440 && usageWindow % 1440 === 0) return `${usageWindow / 1440}-day`
+  if (usageWindow >= 60 && usageWindow % 60 === 0) return `${usageWindow / 60}-hour`
+  return `${usageWindow}-minute`
+}
+
+export const usagePercentWords = (percent: number): string => `${percent}%`
+
+export const usageLineWords = (percent: number, usageWindow: number): string =>
+  `${usagePercentWords(percent)} of ${usageWindowWords(usageWindow)} limit`
+
+export const usageResetTimeWords = (at: Of<typeof Timestamp>): string => historyTimeWords(at)
+
+export const usageResetWords = (at: Of<typeof Timestamp>): string =>
+  `resets ${usageResetTimeWords(at)}`
+
+export const usageWindowLineWords = (
+  percent: number, usageWindow: number, resetsAt: Of<typeof Timestamp>,
+): string => `${usageLineWords(percent, usageWindow)} · ${usageResetWords(resetsAt)}`
+
+export const usageWindowsWords = (lines: readonly string[]): string => lines.join('\n')
+
+// ---- live workflow canvas
+// The canvas draws role cards, relation lines, task cards, queues and stacks and owns no shown
+// wording itself. These are its owner-facing labels, summaries, stack lists and zoom controls.
+export const workCanvasDiagramLabel =
+  'Live workflow: each role with the task it works on and the tasks queued on the lines into it'
+export const workCanvasZoomGroupLabel = 'Zoom'
+export const workCanvasZoomInText = '+'
+export const workCanvasZoomInLabel = 'Zoom in'
+export const workCanvasZoomOutText = '−'
+export const workCanvasZoomOutLabel = 'Zoom out'
+export const workCanvasFitText = 'Fit'
+export const workCanvasFitLabel = 'Fit the whole workflow'
+export const workCanvasNeedsStaffWords = 'Needs staff'
+export const workCanvasStaffLabelWords = (model: string, subagent: boolean): string =>
+  `${model}${subagent ? ' (subagent)' : ''}`
+export const workCanvasRoleFallbackSummary = (): Summary => Summary.make({
+  lead: Words.make('No role summary yet.'),
+  points: [Words.make('The host has not given this role an owner-facing summary.')],
+})
+export const workCanvasRoleAriaWords = (roleName: string, staffLabel: string): string =>
+  `Role ${roleName}, ${staffLabel}`
+export const workCanvasRelationKindWords = (kind: 'Delegation' | 'Completion'): string =>
+  kind === 'Delegation' ? 'Delegation' : 'Completion'
+export const workCanvasRelationAriaWords = (
+  name: string, kind: 'Delegation' | 'Completion', fromName: string, toName: string,
+): string => `Relation ${name} (${workCanvasRelationKindWords(kind)}): ${fromName} to ${toName}`
+export const workCanvasRoleTipTitleWords = (roleName: string): string => `Role · ${roleName}`
+export const workCanvasRelationTipTitleWords = (relationName: string): string => `Relation · ${relationName}`
+export const workCanvasTaskTipTitleWords = (state: string): string => `Task · ${state}`
+export const workCanvasTaskTipMetaWords = (ticket: string, role: string): string => `${ticket} · ${role}`
+export const workCanvasTaskAriaWords = (title: string, state: string): string => `${title}, ${state}`
+export const workCanvasRoleHereWords = (count: number): string =>
+  count === 0 ? 'Idle' : `${count} task${count === 1 ? '' : 's'} here`
+export const workCanvasLineQueuedWords = (count: number): string | undefined =>
+  count === 0 ? undefined : `${count} task${count === 1 ? '' : 's'} queued`
+export const workCanvasWorkingStackWords = (count: number): string => `${count} working`
+export const workCanvasWaitingStackWords = (count: number): string => `${count} waiting`
+export const workCanvasQueuedMoreWords = (count: number): string => `+${count} more queued`
+export const workCanvasWorkingStackAriaWords = (count: number): string => `${count} working tasks`
+export const workCanvasWaitingStackAriaWords = (count: number): string => `${count} waiting tasks`
+export const workCanvasQueuedStackAriaWords = (count: number): string => `${count} more tasks queued`
+export const workCanvasStackTipTitleWords = (kind: 'working' | 'waiting' | 'queued', count: number): string =>
+  kind === 'working' ? workCanvasWorkingStackWords(count)
+    : kind === 'waiting' ? workCanvasWaitingStackWords(count)
+      : `${count} queued`
+export const workCanvasStackTipItemWords = (title: string, ticket: string): string => `${title} · ${ticket}`
+export const workCanvasWaitsForWords = (roleName: string | null): string =>
+  roleName === null ? 'Waits for you' : `Waits for ${roleName}`
+export const workCanvasRemovedRoleWords = (count: number): string =>
+  `Removed · finishing ${count} task${count === 1 ? '' : 's'}`
+export const workCanvasRaisedStateWords = (state: string): string => `⚠ ${state}`
+export const workCanvasTruncateWords = (text: string, max: number): string => {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, Math.max(1, max - 1)).join('') + '…'
+}
+
+// ---- work page shell
+// The stacked-tasks modal and the staff card's liveness warning. The shell composes no shown
+// wording itself; Quiet asks the owner to check that staff and Gone says it stops answering.
+export const taskStackModalTitleWords = (count: number): string =>
+  count === 1 ? '1 task waiting' : `${count} tasks waiting`
+export const taskStackListWords = 'Tasks in this stack'
+export const staffLivenessCardWords = (state: StaffLiveness): string | undefined => {
+  switch (state._tag) {
+    case 'Waiting':
+    case 'Active': return undefined
+    case 'Quiet': return `Quiet since ${historyTimeWords(state.since)} · check that staff`
+    case 'Gone': return `Stops answering since ${historyTimeWords(state.since)} · check the pane or thread`
+  }
+}
+
+// The relayed act effect lines: every accept, split, drop, back, answer, role, settings or
+// budget act reads its exact effect from these functions. The CLI and the page share them.
+const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
+const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project.roles, key)?.name ?? key
+
+const evidenceWords = (evidence: Of<typeof Evidence>): string => {
+  const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})`
+    : evidence.source._tag === 'Artifact' ? ` · artifact ${evidence.source.name}` : ''
+  const words = evidence.observed._tag === 'CommandOutput'
+    ? `${evidence.observed.command.text} · exit ${evidence.observed.exit} · ${evidence.observed.stdout}${evidence.observed.stderr ? ' · ' + evidence.observed.stderr : ''}${source}`
+    : `${evidence.observed.file}:${evidence.observed.lines.first}–${evidence.observed.lines.last} · ${evidence.observed.text}${source}`
+  // A command's captured output is not a Markdown word; the journal's NUL filter still holds.
+  return words.replaceAll('\0', '')
+}
+
+// A summary as its Pyramid-order lines: the lead sentence, then each supporting point.
+const summaryEffectLines = (summary: Summary): readonly Of<typeof Markdown>[] => [
+  Markdown.make(summary.lead),
+  ...summary.points.map((point) => Markdown.make('- ' + point)),
+]
+
+const orderWords = (order: PartitionDraft['parts'][number]['order'], taskName: (key: Of<typeof TaskKey>) => string) =>
+  order._tag === 'Independent' ? 'Independent'
+    : order._tag === 'Parallel' ? 'Parallel'
+      : `Serial · after ${order.after.map(taskName).join(', ')} · needs ${order.needs}`
+
+// Every part of the proposed split, with its own summary, stage, order and why, so the owner's
+// yes is a yes to the work the parts will do and not only to the count. The second argument may
+// be the task-name resolver (or a legacy role resolver, ignored now that a part names its stage).
+export const splitEffectLines = (
+  partition: PartitionDraft,
+  taskNameOrRoleName: ((key: Of<typeof TaskKey>) => string) | ((key: Of<typeof RoleKey>) => string),
+  taskNameMaybe?: (key: Of<typeof TaskKey>) => string,
+): readonly Of<typeof Markdown>[] => {
+  const taskName = taskNameMaybe ?? taskNameOrRoleName as (key: Of<typeof TaskKey>) => string
+  return [
+    Markdown.make(`Why split: ${partition.why}`),
+    Markdown.make(`Fits the review: ${partition.reviewFit}`),
+    ...partition.parts.map((part, index) => Markdown.make(
+      `${index + 1}. ${part.name} · ${part.stage} · ${orderWords(part.order, taskName)} · summary: ${summaryWords(part.summary)} · why: ${part.why}`)),
+  ]
+}
+
+// A drop carries the finding the sender looked at; the owner sees the tag and the observation,
+// not only the reason the sender typed.
+export const dropEffectLines = (
+  taskName: string,
+  move: Extract<ActMove, { _tag: 'Drop' }>,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Drop ${taskName}: ${move.why}`),
+  ...(move.found._tag === 'None'
+    ? [Markdown.make('Found: no finding reported.')]
+    : [Markdown.make(`Found: ${move.found._tag} · ${move.found.evidence.map(evidenceWords).join('; ')}`)]),
+]
+
+export const backEffectLines = (
+  taskName: string,
+  move: Extract<ActMove, { _tag: 'Back' }>,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Back ${taskName} to a corrected brief.`),
+  Markdown.make('New summary:'),
+  ...summaryEffectLines(move.summary),
+  Markdown.make(`Why: ${move.why}`),
+]
+
+const questionFor = (project: Project, move: Extract<ActMove, { _tag: 'Answer' }>) => {
+  switch (move.owner._tag) {
+    case 'Project': return project.questions.get(move.key)
+    case 'Task': return project.tasks.get(move.owner.key)?.questions.get(move.key)
+    case 'Proposal': return project.proposals.get(move.owner.key)?.questions.get(move.key)
+  }
+}
+
+// The answer text as the journal carries it, with choice and matrix indexes named by the
+// question's own option labels.
+export const answerEffectLines = (
+  project: Project,
+  move: Extract<ActMove, { _tag: 'Answer' }>,
+): readonly Of<typeof Markdown>[] => {
+  const expects = questionFor(project, move)?.expects
+  const choice = (index: number) => expects?._tag === 'OneChoice' || expects?._tag === 'ManyChoices'
+    ? expects.options[index] ?? String(index) : String(index)
+  const answer = move.answer
+  switch (answer._tag) {
+    case 'ShortAnswer':
+    case 'Markdown': return [Markdown.make(`Answer: ${answer.text}`)]
+    case 'OneChoice': return [Markdown.make(`Answer: ${choice(answer.picked)}`)]
+    case 'ManyChoices': return [Markdown.make(`Answer: ${answer.picked.map(choice).join(', ')}`)]
+    case 'Matrix': {
+      const rows = expects?._tag === 'Matrix' ? expects.rows : undefined
+      const columns = expects?._tag === 'Matrix' ? expects.columns : undefined
+      return answer.cells.map((cell, index) => Markdown.make(
+        `${rows?.[index] ?? `Row ${index + 1}`}: ${columns?.[cell] ?? cell}`))
+    }
+  }
+}
+
+// A new role names itself and the responsibilities the project accepts with it, so an add-role
+// relay reads as the role it creates rather than its encoded value.
+export const roleEffectLines = (
+  value: Extract<ProposalValue, { _tag: 'Role' }>,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Accept the role ${value.name}`),
+  Markdown.make(`Icon · ${value.icon}`),
+  ...summaryEffectLines(value.summary),
+  Markdown.make(value.introduction),
+  ...value.duties.map((duty) => Markdown.make('- ' + duty)),
+]
+
+// Accept names the exact subject and value the proposal carries: a direction's summary and stages, a
+// responsibility's duties, a contract's promises or the staffing plan. A value added later (a new
+// role) falls back to its exact encoded value in actEffectValue.
+export const acceptEffectLines = (
+  project: Project,
+  move: Extract<ActMove, { _tag: 'Accept' }>,
+): readonly Of<typeof Markdown>[] => {
+  const proposal = project.proposals.get(move.proposal)
+  if (!proposal) return [Markdown.make(`Accept proposal ${move.proposal}: the proposal is not in the journal.`)]
+  const value = proposal.subject.value
+  const tag: string = value._tag
+  switch (value._tag) {
+    case 'Direction': return [
+      Markdown.make(`Accept the direction ${value.name}`),
+      ...summaryEffectLines(value.summary),
+      ...value.stages.map((stage) => Markdown.make(
+        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · ${stage.brief}`)),
+    ]
+    case 'Responsibility': return [
+      Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
+      Markdown.make(`Icon · ${value.icon}`),
+      ...summaryEffectLines(value.summary),
+      Markdown.make(value.introduction),
+      ...value.duties.map((duty) => Markdown.make('- ' + duty)),
+    ]
+    case 'Role': return roleEffectLines(value)
+    case 'Removed': return [
+      Markdown.make(`Accept the removal of ${roleLabel(project, value.role)}`),
+      Markdown.make(`Why: ${value.why}`),
+    ]
+    case 'Contract': return [
+      Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
+      ...value.promises.map((promise) => Markdown.make('- ' + promise)),
+      ...(value.basis._tag === 'Present'
+        ? [Markdown.make(`Pinned basis: ${contractBasisWords(project, value.basis)}`)] : []),
+    ]
+    case 'Staffing': return [
+      Markdown.make('Accept the staffing arrangement'),
+      ...[...value.staff.values()].map((staff) => Markdown.make(
+        `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
+    ]
+    case 'Settings': return [
+      Markdown.make('Accept the project settings'),
+      Markdown.make(`Retry limit · ${value.retryLimit}`),
+      Markdown.make(`Host wait · ${value.hostWait} minutes`),
+    ]
+  }
+  return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
+}
+
+const actBudgetWords = (value: Budget): string => [
+  value.tokens._tag === 'Limited' ? `${value.tokens.max} tokens` : 'unlimited tokens',
+  value.minutes._tag === 'Limited' ? `${value.minutes.max} minutes` : 'unlimited minutes',
+].join(' · ')
+
+export const actEffectLines = (project: Project, move: Of<typeof ActMove>): readonly Of<typeof Markdown>[] => {
+  switch (move._tag) {
+    case 'Answer': return answerEffectLines(project, move)
+    case 'SendBack': return [Markdown.make(`Send the proposal ${move.proposal} back: ${move.why}`)]
+    case 'Back': return backEffectLines(taskLabel(project, move.task), move)
+    case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, move.task)} as is: ${move.why}`)]
+    case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, move.task)} again.`)]
+    case 'Drop': return dropEffectLines(taskLabel(project, move.task), move)
+    case 'Accept': return acceptEffectLines(project, move)
+    case 'Settings': return [
+      Markdown.make('Change the project settings'),
+      Markdown.make(`Retry limit · ${move.retryLimit}`),
+      Markdown.make(`Host wait · ${move.hostWait} minutes`),
+      Markdown.make(`Why: ${move.why}`),
+    ]
+    case 'AddBudget': return [
+      Markdown.make(`Add budget to ${taskLabel(project, move.task)}`),
+      Markdown.make(`Budget · ${actBudgetWords(move.value)}`),
+    ]
+    case 'Remove': return [Markdown.make(`Remove the proposal ${move.proposal}: ${move.why}`)]
+    case 'Start': return [Markdown.make('Accept and activate the onboarding drafts.')]
+    case 'Split':
+      return splitEffectLines(move.partition, (key: Of<typeof TaskKey>) => taskLabel(project, key))
+  }
+}
+
+// The exact encoded value behind an accept, for the value kinds the card cannot spell out.
+export const actEffectValue = (project: Project, move: Of<typeof ActMove>): string | undefined => {
+  if (move._tag !== 'Accept') return undefined
+  const proposal = project.proposals.get(move.proposal)
+  return proposal ? proposalText(proposal.subject.value) : undefined
+}
+
+// The card's shared lines are the words renderer's own lines, so the CLI and the page cannot
+// disagree about the relayer or the move. The effect lines are the card's own.
+export const actCardWords = (project: Project, act: RelayedAct): readonly Of<typeof Markdown>[] => [
+  ...relayedActWords(project, act).split('\n').map((line) => Markdown.make(line)),
+  ...actEffectLines(project, act.move),
+]

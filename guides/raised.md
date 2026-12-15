@@ -80,8 +80,9 @@ The owner decides their raised and budgeted tasks in conversation with the host,
 the checked move with their words (work guide relay). To take a finished result as is, the host
 relays `TakeAsIs` with the owner's `why`. As sender of the root task, the owner drops it
 through the host's relayed `Drop` with `why` and, for a started task, `found`; the finding is
-`{ _tag: Finished | NotStarted | Partly, evidence }`. The Project page shows these waits
-read-only and says to tell the host; it has no take-as-is, drop, or add-budget control.
+`{ _tag: Finished | NotStarted | Partly, evidence }`. The Project page shows a raised task as a
+warning on the canvas and in its task view, read-only, and says to tell the host; it has no
+take-as-is, drop, or add-budget control.
 
 A direct drop of a started task carries the finding its attempt left and the observation it
 rests on, with the same meaning as a report's `found`; the drop settles the attempt on that

@@ -3,10 +3,32 @@
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
+import { observeSession } from '../core/actions/staff-session.ts'
+import { Address, StaffSessionKey, staffedIn } from '../core/schema/project.ts'
+import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
 import {
-  create, open, owner, startFixtureSession, startTestServer, withJournal,
+  create, open, owner, session, startSession, startTestServer, withJournal,
 } from '../src/store/project.probe.ts'
+import { activateTasks } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
+
+const mux = (dir, ...args) =>
+  Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+
+const watchedKey = StaffSessionKey.make('session:' + '2'.repeat(32))
+
+const booted = (dir) => {
+  const run = watchedKey.slice('session:'.length)
+  expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + run, '-c', dir,
+    '--', 'bash', '--noprofile', '--norc', '-i').exitCode).toBe(0)
+  const pane = mux(dir, 'list-panes', '-t', '=boot-' + run, '-F', '#{pane_id}').stdout.toString().trim()
+  expect(pane).toMatch(/^%\d+$/u)
+  for (let index = 0; index < 100; index++) {
+    if (mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString().includes('bash-')) return pane
+    Bun.sleepSync(20)
+  }
+  throw new Error('The pane never printed its shell prompt')
+}
 
 const gitOwner = (dir) => {
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
@@ -37,7 +59,13 @@ test('the modal focuses Close, traps Tab and restores focus on close', () =>
     const dir = dirname(dirname(path))
     gitOwner(dir)
     const created = yield* create(journal)
-    const live = (yield* startFixtureSession(journal, created.state)).state
+    const active = yield* activateTasks(journal, created.state)
+    const pane = booted(dir)
+    const ended = yield* observeSession(journal, active, session.key, 'Ended')
+    const live = (yield* startSession(journal, ended.state, {
+      key: watchedKey, staff: session.staff, address: { _tag: 'Pane', id: Address.Pane.make(pane) },
+      staffedIn: staffedIn(ended.state),
+    })).state
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
@@ -45,8 +73,9 @@ test('the modal focuses Close, traps Tab and restores focus on close', () =>
       const page = browser.page
       yield* Effect.promise(async () => {
         await browser.read(Number(live.read))
-        const settings = page.locator('button[aria-label="Settings"]')
-        await settings.click()
+        const watch = page.getByRole('button', { name: 'Watch', exact: true })
+        await watch.waitFor()
+        await watch.click()
         const dialog = page.locator('.modal[role="dialog"]')
         await dialog.waitFor()
         await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Close')
@@ -86,18 +115,19 @@ test('the modal focuses Close, traps Tab and restores focus on close', () =>
         // Escape hides the dialog and restores focus to its opener.
         await page.keyboard.press('Escape')
         await dialog.waitFor({ state: 'detached' })
-        expect(await settings.evaluate((el) => el === document.activeElement)).toBe(true)
+        expect(await watch.evaluate((el) => el === document.activeElement)).toBe(true)
 
         // Clicking Close also restores focus to the opener.
-        await settings.click()
+        await watch.click()
         await dialog.waitFor()
         await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Close')
         await dialog.locator('button[aria-label="Close"]').click()
         await dialog.waitFor({ state: 'detached' })
-        expect(await settings.evaluate((el) => el === document.activeElement)).toBe(true)
+        expect(await watch.evaluate((el) => el === document.activeElement)).toBe(true)
       })
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()
+      mux(dir, 'kill-server')
     }
   })))), 60_000)

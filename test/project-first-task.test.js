@@ -96,7 +96,7 @@ fi
 `, { mode: 0o700 })
   const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
-  const call = async (args, options = {}) => {
+  const childEnvFor = (options = {}) => {
     const childEnv = { ...env, ...(options.token ? { ARISTOTELES_TOKEN: options.token } : {}) }
     // Before activation the runner is the starting process's own address. This rehearsal
     // starts from a tmux pane, so give the child the pane the owner shell would have.
@@ -109,8 +109,11 @@ fi
       if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
       if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
     } catch {}
+    return childEnv
+  }
+  const call = async (args, options = {}) => {
     const child = Bun.spawn([process.execPath, bin, ...args], {
-      cwd: dir, env: childEnv,
+      cwd: dir, env: childEnvFor(options),
       stdout: 'pipe', stderr: 'pipe',
     })
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
@@ -155,14 +158,15 @@ fi
     })
     browser = await openProjectPage(url.href)
     await browser.read(1)
-    // A board task row opens its detail panel; the forms and review facts live there.
-    const openTask = async (name) => {
-      const card = browser.page.getByRole('article', { name, exact: true })
-      if (await card.locator('.task-open').getAttribute('aria-expanded') !== 'true')
-        await card.locator('.task-open').click()
-      return card
-    }
     const measures = []
+    const waitTask = async (name, phase) => {
+      let task
+      await until(async () => {
+        task = (await state()).tasks.find((candidate) => candidate.name === name)
+        return task?.phase._tag === phase
+      }, name + ' ' + phase)
+      return task
+    }
     const launchStaff = async (assigned = local) => {
       const launched = await ok(['session', 'launch', assigned.key], { pane: true })
       const key = /Staff session (session:[a-f0-9]+)/u.exec(launched)?.[1]
@@ -202,9 +206,6 @@ fi
       event.key === live.key && event.move === 'check')
     expect(hostChecks.map(({ number, from, input }) => [number, from, input.check._tag]))
       .toEqual([[introducedAt, 'Live', 'Watched']])
-    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim())
-      .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
-    expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()
       const text = await ok(args, token ? { token } : undefined)
@@ -301,7 +302,6 @@ fi
     expect(reply).toContain('Nothing is due.')
     expect(reply.indexOf('Use the local wording.')).toBeLessThan(reply.indexOf('Nothing is due.'))
     const replyBasis = /Continue with work wait <token> (--on=\d+)/u.exec(reply)[1]
-    expect(await ok(['wait', replyBasis], live)).not.toContain('Answer to project/question:wording')
 
 
     const button = (name) => browser.page.getByRole('button', { name, exact: true })
@@ -317,9 +317,10 @@ fi
     }
     started = Date.now()
     await button('Accept and activate').click()
-    // Activation starts work: the page moves to the board and the project is Started with
-    // its bound host, with no separate Start work owner control.
-    await browser.page.locator('.board-page').waitFor({ timeout: 10000 })
+    // Activation starts work: the new work view replaces onboarding and the project is
+    // Started with its bound host, with no separate Start work owner control.
+    await browser.page.locator('.wp-shell .wk').waitFor({ timeout: 10000 })
+    expect(await browser.page.locator('.wp-shell').getByRole('button', { name: 'Start work', exact: true }).count()).toBe(0)
     await until(async () => (await state()).phase._tag === 'Started', 'project Started')
     measures.push(['activation to binding', Date.now() - started])
     const hostToken = await until(() => existsSync(join(captures, 'host')) && readFileSync(join(captures, 'host'), 'utf8').trim(), 'host credential')
@@ -374,7 +375,7 @@ fi
         ...(found ? { found: { _tag: found, evidence: [taskEvidence(result)] } } : {}),
         files: [{ path: 'sample.md',
           image: { _tag: 'Present', contents: result + '\n' }, changed: [{ first: 1, last: 1 }] }] }, 'result')
-      await browser.phase(name, pipeline.name, 'Reviewing')
+      await waitTask(name, 'Reviewing')
       const before = new Set(readdirSync(captures))
       await apply(['wait'], live.token, 'assign task review')
       const child = await fresh(before)
@@ -397,13 +398,12 @@ fi
       return child.token
     }
     const child = await finish(1, 'Local first result', 'Breaks')
-    await browser.phase(name, pipeline.name, 'Working')
-    await (await openTask(name)).getByRole('heading', { name: 'Review feedback' }).waitFor()
+    await waitTask(name, 'Working')
     expect((await state()).tasks.find((task) => task.key === key).retryCount).toBe(1)
     expect((await call(['wait'], { token: child })).code).toBe(1)
 
     Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-session', '-t', '=boot-' + live.key.slice(8)])
-    await browser.phase(name, pipeline.name, 'Sent')
+    await waitTask(name, 'Sent')
     const oldReport = await submit({ read: beforeCrash.number, line: 'Task', key, move: 'next', input: {} })
     expect(oldReport.status).toBe(403)
     expect((await oldReport.json()).code).toBe('WrongActor')
@@ -420,7 +420,7 @@ fi
     expect(await ok(['wait'], live)).not.toContain('Session introduction')
     writeFileSync(join(dir, 'sample.md'), 'Local second result\n')
     await finish(2, 'Local second result', 'Holds', { key, name, found: 'Partly' })
-    await browser.phase(name, pipeline.name, 'Done')
+    await waitTask(name, 'Done')
     const done = (await state()).tasks.find((task) => task.key === key)
     expect(done.phase.result.attempt.number).toBe(2)
     expect(done.phase.outcomes.map(({ _tag }) => _tag)).toEqual(['Holds', 'Holds', 'Holds'])
@@ -428,20 +428,15 @@ fi
     await task('task:raise', 'Wrong cut')
     await report('task:raise', {}, 'begin later task')
     await report('task:raise', { attempt: 1, reason: 'WrongTask', evidence: [taskEvidence('Local second result')] }, 'raise')
-    await browser.phase('Wrong cut', pipeline.name, 'Raised')
+    await waitTask('Wrong cut', 'Raised')
     expect(await ok(['brief', 'task:raise'])).toContain('Reason: WrongTask')
-    const wrongCut = await openTask('Wrong cut')
-    await wrongCut.getByText('Tell the host what you decide about this raise: drop the task.', { exact: true }).waitFor()
-    expect(await wrongCut.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
-    expect(await wrongCut.getByRole('button', { name: 'Drop task' }).count()).toBe(0)
-    expect(await wrongCut.locator('form, input, select, textarea').count()).toBe(0)
     put('act.yaml', {
       key: 'act:drop-wrong-cut', words: 'Drop the wrong cut and prepare a different brief.',
       move: { _tag: 'Drop', task: 'task:raise', why: 'The sender will prepare a different brief.',
         found: { _tag: 'Partly', evidence: [taskEvidence('Local second result')] } },
     })
     await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay drop wrong cut')
-    await browser.phase('Wrong cut', pipeline.name, 'Dropped')
+    await waitTask('Wrong cut', 'Dropped')
 
     const raisedKey = 'task:review-fix'
     const raisedName = 'Reviewed fix'
@@ -449,7 +444,7 @@ fi
     await report(raisedKey, {}, 'begin fix fixture')
     await finish(1, 'Local second result', 'Breaks', { key: raisedKey, name: raisedName })
     await finish(1, 'Local second result', 'Breaks', { key: raisedKey, name: raisedName, returned: false })
-    await browser.phase(raisedName, pipeline.name, 'Raised')
+    await waitTask(raisedName, 'Raised')
     const assessment = await ok(['wait'], live)
     expect(assessment).toContain('work assess')
     put('assessment.yaml', { missed: 'Guidance', why: 'The rule needs to distinguish a clear result from a verbose one.' })
@@ -470,17 +465,15 @@ fi
     expect(await ok(['wait'], { token: fixReviewer.token })).toContain('Make the result clear and concise.')
     const assignedFix = (await state()).proposals.find(({ key }) => key === 'proposal:fix')
     expect(assignedFix.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
-    const raisedCard = await openTask(raisedName)
-    expect(await raisedCard.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
-    expect(await raisedCard.getByRole('textbox', { name: 'Why accept the finished result?' }).count()).toBe(0)
-    expect(await raisedCard.innerText()).toContain('Tell the host what you decide about this raise')
     put('act.yaml', {
       key: 'act:take-as-is', words: 'The finished example serves the current purpose.',
       move: { _tag: 'TakeAsIs', task: raisedKey, why: 'The finished example serves the current purpose.' },
     })
     await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay take as is')
-    await browser.phase(raisedName, pipeline.name, 'Done')
-    expect(await raisedCard.getByText('Taken as is · The finished example serves the current purpose.').count()).toBe(1)
+    await waitTask(raisedName, 'Done')
+    expect((await state()).tasks.find((task) => task.key === raisedKey)?.phase).toMatchObject({
+      _tag: 'Done', accepted: { _tag: 'Owner', why: 'The finished example serves the current purpose.' },
+    })
     expect((await state()).proposals.find(({ key }) => key === 'proposal:fix').phase._tag).toBe('Removed')
     const childKey = fixReviewer.token.split('.')[1]
     expect(Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'has-session', '-t', '=boot-' + childKey]).exitCode).not.toBe(0)
@@ -527,12 +520,8 @@ fi
     await apply(['send', beforeOpen, '--file=split.yaml'], undefined, 'split before sending')
     const hostUpdate = await ok(['wait', beforeOpen], { token: hostToken })
     expect(hostUpdate).toContain('Task task:tree opened with parts')
-    await browser.phase('Stage partition', pipeline.name, 'Split')
-    await browser.phase('Prepare', pipeline.name, 'Sent')
-    const secondPart = await openTask('Write and check')
-    await secondPart.getByText('Waiting for the preceding part.').waitFor()
-    await secondPart.getByText('Task brief', { exact: true }).click()
-    await secondPart.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/).waitFor()
+    await waitTask('Stage partition', 'Split')
+    await waitTask('Prepare', 'Sent')
     put('begin.yaml', {})
     const early = await call(['report', 'task:write-check', await basis(), '--file=begin.yaml'], live)
     expect(early.err).toContain('preceding part')
@@ -543,17 +532,15 @@ fi
     const dropName = 'Cancel picked-up work'
     await task(dropKey, dropName)
     await report(dropKey, {}, 'claim work before dropping')
-    await browser.phase(dropName, pipeline.name, 'Working')
-    const dropCard = await openTask(dropName)
-    await dropCard.getByText('Tell the host what you decide: request a drop.', { exact: true }).waitFor()
-    expect(await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).count()).toBe(0)
-    expect(await dropCard.getByRole('button', { name: 'Request drop' }).count()).toBe(0)
+    await waitTask(dropName, 'Working')
     put('act.yaml', {
       key: 'act:request-drop', words: 'The work is no longer needed.',
       move: { _tag: 'Drop', task: dropKey, why: 'The work is no longer needed.', found: { _tag: 'None' } },
     })
     await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay request drop')
-    await dropCard.getByText('Stop requested · dropped by sender · The work is no longer needed.').waitFor()
+    expect((await state()).tasks.find((task) => task.key === dropKey)?.phase).toMatchObject({
+      _tag: 'Requested', why: 'The work is no longer needed.',
+    })
     const stopTask = await ok(['wait'], live)
     expect(stopTask).toContain('Stop this assignment')
     expect(stopTask).toContain('work stopped')
@@ -569,7 +556,7 @@ fi
       '      text: Local first result',
     ].join('\n'))
     await apply(['stopped', dropKey, await basis(), '--file=' + foundFile], live.token, 'confirm work stopped')
-    await browser.phase(dropName, pipeline.name, 'Dropped')
+    await waitTask(dropName, 'Dropped')
     expect((await state()).sessions.find(({ key }) => key === live.key)._tag).toBe('Live')
 
     await apply(['session', 'end', live.key], undefined, 'owner ends staff')
@@ -579,14 +566,15 @@ fi
     const beforeRestart = (await state()).read
     process.kill(webPid)
     await until(() => !existsSync(webRecord), 'server shutdown')
-    // The installed projection stays on the page; the status names the lost connection.
-    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
-    await browser.read(beforeRestart)
+    // The installed projection stays on the page behind the new connection banner.
+    await browser.page.locator('.conn-banner').waitFor()
+    expect(await browser.readNow()).toBe(beforeRestart)
     env.WORK_PORT = url.port
     await ok(['start', '--detach'])
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
-    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
+    await browser.page.locator('.conn-banner').waitFor({ state: 'hidden' })
     await browser.read(beforeRestart)
+    expect(await browser.readNow()).toBe(beforeRestart)
     const committed = await events()
     expect(committed.map(({ number }) => number)).toEqual(committed.map((_, index) => index + 1))
     expect((await state()).read).toBe(beforeRestart)

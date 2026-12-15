@@ -3,10 +3,9 @@
 The bound host relays the owner's instruction as an **Act**. The Act records the owner's
 words and one exact move; the move applies at once, in the same append as the Act. Every
 owner decision after onboarding goes through the host this way: the owner tells the host in
-conversation, and the host relays the checked move with their words. The Project page shows
-what waits on the owner, read-only, and says to tell the host; it offers no owner controls
-after onboarding. Onboarding also keeps the page's **Accept and activate** button, and the
-host may relay `Start` instead.
+conversation, and the host relays the checked move with their words. The Project page is
+read-only after onboarding and offers no owner controls; the owner tells the host. Onboarding
+also keeps the page's **Accept and activate** button, and the host may relay `Start` instead.
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
@@ -261,8 +260,8 @@ activation in the same batch. There is no asked act to accept, decline, or withd
 The owner's choices are made in conversation with the host. During onboarding the owner may
 also use the page's **Accept and activate** button; it performs the same acceptance and
 activation without a relayed act. After onboarding the page is read-only: it shows the
-waiting proposal change, open questions, and raised or budgeted tasks, and says to tell the
-host.
+live workflow, the guidance pipeline with a waiting proposal's change diff, the staff sidebar
+and the folder projects page, and tells the host what to decide.
 
 ## Refusals
 

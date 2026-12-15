@@ -71,6 +71,7 @@ test('the commands map to the topics the round names', () => {
     expect(textOf(command)).toContain('[guide onboarding]')
   expect(textOf(['session', 'launch'])).toContain('[guide staffing]')
   expect(textOf(['act', 'relay'])).toContain('[guide relay]')
+  expect(textOf(['ping'])).toContain('[guide live-work]')
 })
 
 test('the CLI reference is generated from the command definitions and inputs', () => {

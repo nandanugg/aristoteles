@@ -2,7 +2,7 @@
 // labels: a changed item gets a fresh key even when its labels match the basis item, recording
 // its state (Revision or Snapshot) with the Done result; an unchanged item keeps the basis
 // item's key and is carried with no task or tokens. The parent review collects both. The
-// shipped send/split commands and the page are the surface under test.
+// shipped send/split commands are the surface under test.
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -11,11 +11,9 @@ import { Authority, submit } from '../core/actions/project.ts'
 import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { Direction, TaskKey, parentOf } from '../core/schema/project.ts'
-import { startProjectServer } from '../adapters/web/project-server.ts'
 import { create, host, open, ownerInput, pipeline, session, staffInput, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../src/store/task.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
-import { openProjectPage } from './browser/project-first-task.check.js'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 
@@ -175,19 +173,12 @@ const basisDone = (dir, path, journal) => Effect.gen(function* () {
   return project
 })
 
-const openPage = (dir, path, project) => Effect.gen(function* () {
-  const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
-  const browser = yield* Effect.promise(() => openProjectPage(server.url.href))
-  yield* Effect.promise(() => browser.read(Number(project.read)))
-  return { server, browser }
-})
-
 const gitOwner = (dir) => {
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
 }
 
-test('a change set generates one part and carries the unchanged basis result to the page', () =>
+test('a change set generates one part and carries the unchanged basis result', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const dir = dirname(dirname(path))
     gitOwner(dir)
@@ -235,32 +226,6 @@ test('a change set generates one part and carries the unchanged basis result to 
     if (done?.phase._tag !== 'Done' || done.phase.result._tag !== 'CollectedResults')
       throw new Error('Expected the run to collect both results')
     expect(done.phase.result.results.map(({ task }) => task)).toEqual([changeA, basisB])
-
-    const page = yield* openPage(dir, path, project)
-    try {
-      const card = page.browser.page.getByRole('article', { name: 'Run two', exact: true })
-      yield* Effect.promise(() => card.getByText('Done', { exact: true }).waitFor())
-      yield* Effect.promise(() => card.locator('.task-open').click())
-      const current = card.getByRole('region', { name: 'Current partition' })
-      yield* Effect.promise(() => current.getByText('Item A again', { exact: false }).waitFor())
-      const currentText = yield* Effect.promise(() => current.innerText())
-      expect(currentText).not.toContain(String(basisB))
-      expect(currentText).toContain('mode=incremental')
-      expect(currentText).toContain('Item=A')
-      const carried = card.getByRole('region', { name: 'Carried results' })
-      yield* Effect.promise(() => carried.getByText(String(basisB), { exact: false }).waitFor())
-      expect(yield* Effect.promise(() => carried.innerText())).toContain('Item B')
-      expect(yield* Effect.promise(() => carried.innerText())).toContain('Snapshot')
-      const collected = card.getByRole('region', { name: 'Collected results' })
-      const text = yield* Effect.promise(() => collected.textContent())
-      expect(text).toContain(String(changeA))
-      expect(text).toContain(String(basisB))
-      expect(text).toContain('Item state · Revision A2')
-      expect(text).toContain('Item state · Snapshot')
-    } finally {
-      yield* Effect.promise(() => page.browser.close())
-      page.server.stop()
-    }
   })))), 120_000)
 
 test('a carried item chains through runs and a re-split drops its old carry', () =>

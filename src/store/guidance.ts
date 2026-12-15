@@ -231,7 +231,9 @@ const store = (db: Database): GuidanceStore => {
   const checkValue = (input: { kind: Version['kind']; value: ProposalValue }): void => {
     if (input.value._tag === 'Contract')
       throw new GuidanceError(invalid('The guidance store holds no contract.'))
-    if (input.value._tag !== input.kind)
+    const matches = input.value._tag === input.kind ||
+      (input.kind === 'Role' && input.value._tag === 'Removed')
+    if (!matches)
       throw new GuidanceError(invalid(`A ${input.kind} item needs a ${input.kind} value.`))
   }
 

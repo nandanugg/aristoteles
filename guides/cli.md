@@ -53,8 +53,9 @@ work skill install
 The owner decides in conversation with the host, which relays their words and the exact move as
 an Act; it applies at once (work guide relay). Onboarding keeps the page's **Accept and
 activate** button, and the host may relay `Start` instead. After onboarding the page is
-read-only: it shows what waits on the owner as its change and says to tell the host. A proposal
-waiting for the owner is accepted, sent back, or removed through the host's relayed `Accept`,
+read-only and shows the live work — the workflow canvas, guidance pipeline, staff sidebar and
+folder projects page; a proposal waiting for the owner shows its change diff. The host's relayed
+`Accept`,
 `SendBack`, or `Remove` with their words. A send back is their request to revise that same
 proposal; never open a second proposal to replace it. Their `Answer`, `Drop`, `AddBudget`,
 `TakeAsIs`, `Back`, `TryAgain`, `Settings`, and `Split` choices are relayed the same way.
@@ -81,6 +82,7 @@ prints the same address.
 ## Work
 
 ```sh
+work ping
 work wait "$ARISTOTELES_TOKEN" --on=<read>
 work brief "$ARISTOTELES_TOKEN" task:example
 work send "$ARISTOTELES_TOKEN" --on=<read> --file=task.yaml
@@ -104,6 +106,22 @@ work question "$ARISTOTELES_TOKEN" staff:host --on=<read> --file=question.yaml
 work answer "$ARISTOTELES_TOKEN" task:example/question:catalog --on=<read> --file=answer.yaml
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
 ```
+
+While working, a staff session runs `work ping` about every minute as part of its work, not a
+shell loop. Ping authenticates the staff session, touches its local liveness record beside the
+journal, prints `Pong <session> <at>`, and never writes the journal or changes its read position.
+Any staff `work` command also counts as activity; owner commands do not. The owner shell, a
+retired credential, and extra ping arguments or flags are refused.
+
+`work wait` for a staff, host or review session is long-running: when no step is due and no
+journal change applies, it prints its waiting lines, records its process id in the session’s
+liveness record beside the journal, and stays alive until a due step or applicable change
+arrives or the session retires. A wait with a due step returns at once. The recorded pid is
+cleared on return and on `SIGINT`, `SIGTERM` or `SIGHUP`; it is checked only on the same
+machine, and a remote T3 Code thread is judged by its thread. The host’s and owner’s wait warn
+when a staff member is quiet (three minutes without activity: check that staff) or gone (the
+host wait passed and the pane or thread ended: the staff stops answering). The owner’s wait
+returns at once and records no staff pid.
 
 ## Input files
 

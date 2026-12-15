@@ -10,8 +10,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import {
-  TokenCount,
-  type Staff, type StaffSession, type Usage,
+  Name, TokenCount,
+  type Of, type Staff, type StaffSession, type Usage,
 } from '../../core/schema/project.ts'
 import { providerSessionLaunchUuid } from '../../core/services/project.ts'
 
@@ -155,11 +155,15 @@ const rolloutFiles = (directory: string): readonly string[] => {
   return files
 }
 
+// The fields a rollout reader needs: identity and window bounds for usage, and the last
+// token_count's rate limits for quota. The raw rate limits stay unknown here; the quota
+// reader validates the provider shape.
 const rolloutOf = (file: string) => {
   let start: number | undefined
   let id: string | undefined
   let cwd: string | undefined
   let tokens: number | undefined
+  let rateLimits: unknown
   forEachJsonLine(file, (entry) => {
     if (!record(entry)) return
     if (start === undefined && typeof entry.timestamp === 'string') {
@@ -178,8 +182,10 @@ const rolloutOf = (file: string) => {
     }
     const info = record(payload.info) ? payload.info : undefined
     const totals = info && record(info.total_token_usage) ? info.total_token_usage : undefined
-    if (payload.type === 'token_count' && totals && numeric(totals.total_tokens))
-      tokens = totals.total_tokens
+    if (payload.type === 'token_count') {
+      if (totals && numeric(totals.total_tokens)) tokens = totals.total_tokens
+      rateLimits = record(payload.rate_limits) ? payload.rate_limits : undefined
+    }
   })
   if (start === undefined) {
     try {
@@ -188,7 +194,45 @@ const rolloutOf = (file: string) => {
       start = 0
     }
   }
-  return { start, id, cwd, tokens }
+  return { file, start, id, cwd, tokens, rateLimits }
+}
+
+const codexRollouts = (codexHome: string) =>
+  rolloutFiles(join(codexHome, 'sessions')).map(rolloutOf)
+
+const newestRollout = (rollouts: ReturnType<typeof codexRollouts>): ReturnType<typeof rolloutOf> | undefined =>
+  [...rollouts].sort((left, right) => right.start - left.start || left.file.localeCompare(right.file))[0]
+
+// Pick the rollout whose rate limits the quota reader reports: an exact launched id wins over
+// the directory fallback; the directory window is bounded by both session ends, and two
+// matches there are ambiguous rather than a guess. The raw rate limits stay unknown here.
+export const codexRateLimits = (
+  codexHome: string,
+  wantedIds: readonly string[],
+  directory: string | undefined,
+  since: number | undefined,
+  until: number | undefined,
+): unknown => {
+  const rollouts = codexRollouts(codexHome)
+  const wanted = new Set(wantedIds)
+  let chosen = wanted.size === 0 ? undefined : newestRollout(rollouts.filter((rollout) =>
+    rollout.id !== undefined && wanted.has(rollout.id)))
+  if (chosen === undefined && directory !== undefined) {
+    const resolved = resolve(directory)
+    const matching = rollouts.filter((rollout) =>
+      rollout.cwd !== undefined && resolve(rollout.cwd) === resolved)
+    if (since !== undefined && until !== undefined) {
+      const from = since - 5_000
+      const bounded = matching.filter((rollout) =>
+        Number.isFinite(rollout.start) && rollout.start >= from && rollout.start <= until)
+      if (bounded.length === 1) chosen = bounded[0]
+    } else {
+      chosen = newestRollout(matching)
+    }
+  }
+  if (chosen === undefined && wanted.size === 0 && directory === undefined)
+    chosen = newestRollout(rollouts)
+  return chosen?.rateLimits
 }
 
 // Codex stores rollouts under `$CODEX_HOME/sessions/**/rollout-*.jsonl` (default ~/.codex).
@@ -201,7 +245,7 @@ const codexUsage = (
   codexHome: string, directory: string, uuid: string, since: number | undefined, until: number | undefined,
 ): Usage => {
   const wanted = [uuid, 'session:' + uuid]
-  const rollouts = rolloutFiles(join(codexHome, 'sessions')).map(rolloutOf)
+  const rollouts = codexRollouts(codexHome)
   const exact = rollouts
     .filter((rollout) => rollout.id !== undefined && wanted.includes(rollout.id))
     .sort((left, right) => right.start - left.start)[0]
@@ -312,37 +356,59 @@ const nativeStore = (provider: unknown, driver: unknown): 'claude' | 'codex' | u
   return claude === codex ? undefined : claude ? 'claude' : 'codex'
 }
 
-// The native id and store only when every row for this thread names the same one.
-const threadNative = (
-  file: string, threadId: string,
-): { readonly nativeId: string; readonly store: 'claude' | 'codex' } | undefined => {
-  const rows = threadRows(file, threadId)
-  if (rows === undefined) return undefined
-  const named = rows.flatMap((row) => typeof row.nativeId === 'string' && row.nativeId.trim() !== ''
-    ? [{ nativeId: row.nativeId, store: nativeStore(row.provider, row.driver) }] : [])
+export const claudeConfigDirOf = (home: string, env: Readonly<Record<string, string | undefined>>): string =>
+  env.CLAUDE_CONFIG_DIR ?? join(home, '.claude')
+export const codexHomeOf = (home: string, env: Readonly<Record<string, string | undefined>>): string =>
+  env.CODEX_HOME ?? join(home, '.codex')
+export const t3HomeOf = (home: string, env: Readonly<Record<string, string | undefined>>): string =>
+  env.T3CODE_HOME ?? join(home, '.t3')
+export const t3StateFileOf = (home: string, env: Readonly<Record<string, string | undefined>>): string =>
+  join(t3HomeOf(home, env), 'userdata', 'statev2.sqlite')
+
+// What the T3 Code state knows about one thread: its provider instance (for T3's own
+// provider cache), and its native id and local store when every row agrees. A missing
+// thread or an ambiguous set of rows returns undefined.
+export const threadInfoOf = (stateFile: string, threadId: string): Readonly<{
+  readonly provider: Of<typeof Name> | undefined
+  readonly driver: Of<typeof Name> | undefined
+  readonly nativeId: Of<typeof Name> | undefined
+  readonly store: 'claude' | 'codex' | undefined
+}> | undefined => {
+  const rows = threadRows(stateFile, threadId)
+  if (rows === undefined || rows.length === 0) return undefined
+  const uniqueWords = (values: readonly unknown[]): readonly Of<typeof Name>[] => [...new Set(values.flatMap((value) =>
+    typeof value === 'string' && value.trim() !== '' && !value.includes('\0') ? [Name.make(value)] : []))]
+  const providers = uniqueWords(rows.map((row) => row.provider))
+  const drivers = uniqueWords(rows.map((row) => row.driver))
+  const named = rows.flatMap((row) => typeof row.nativeId === 'string' &&
+    row.nativeId.trim() !== '' && !row.nativeId.includes('\0')
+    ? [{ nativeId: Name.make(row.nativeId), store: nativeStore(row.provider, row.driver) }] : [])
   const ids = new Set(named.map((row) => row.nativeId))
-  if (ids.size !== 1) return undefined
-  const stores = new Set(named.map((row) => row.store))
-  if (stores.size !== 1) return undefined
-  const store = [...stores][0]
-  return store === 'claude' || store === 'codex' ? { nativeId: [...ids][0]!, store } : undefined
+  const stores = [...new Set(named.map((row) => row.store))]
+  const store = ids.size === 1 && stores.length === 1 && (stores[0] === 'claude' || stores[0] === 'codex')
+    ? stores[0] : undefined
+  return {
+    provider: providers.length === 1 ? providers[0] : undefined,
+    driver: drivers.length === 1 ? drivers[0] : undefined,
+    nativeId: store === undefined ? undefined : [...ids][0],
+    store,
+  }
 }
 
 const threadUsage = (
   home: string, directory: string, threadId: string, env: Readonly<Record<string, string | undefined>>,
   since: number | undefined, until: number | undefined,
 ): Usage => {
-  const t3 = env.T3CODE_HOME ?? join(home, '.t3')
-  const native = threadNative(join(t3, 'userdata', 'statev2.sqlite'), threadId)
-  if (!native) return NotReported
+  const native = threadInfoOf(t3StateFileOf(home, env), threadId)
+  if (native?.nativeId === undefined || native.store === undefined) return NotReported
   if (native.store === 'claude')
-    return claudeUsage(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), directory, native.nativeId)
-  return codexUsage(env.CODEX_HOME ?? join(home, '.codex'), directory, native.nativeId, since, until)
+    return claudeUsage(claudeConfigDirOf(home, env), directory, native.nativeId)
+  return codexUsage(codexHomeOf(home, env), directory, native.nativeId, since, until)
 }
 
 // Which local store belongs to the staff's launch template. The template names the CLI; an
 // unknown CLI is NotReported: a wrapper launch stays NotReported wherever it is observed.
-const storeOf = (launch: string): 'claude' | 'codex' | 'opencode' | undefined => {
+export const storeOf = (launch: string): 'claude' | 'codex' | 'opencode' | undefined => {
   for (const word of launch.split(/\s+/u)) {
     const name = word.replace(/^['"]+|['"]+$/gu, '').split(/[/\\]/u).at(-1)?.toLowerCase()
     if (name === 'claude' || name === 'claude.exe') return 'claude'
@@ -376,7 +442,7 @@ export const readSessionUsage = (
     // there, and its native transcript follows that config directory.
     if (store === 'claude') return claudeUsage(join(home, '.claude'), directory, uuid)
     if (store === 'codex') {
-      return codexUsage(env.CODEX_HOME ?? join(home, '.codex'), directory, uuid, options.since, options.until)
+      return codexUsage(codexHomeOf(home, env), directory, uuid, options.since, options.until)
     }
     if (store === 'opencode') return opencodeUsage(opencodePath(home, env), key, uuid)
     return NotReported

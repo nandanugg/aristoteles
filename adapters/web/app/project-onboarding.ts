@@ -8,19 +8,20 @@ import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
   hostRole, projectStaffing, responsibilityOf, roleKeyFor, rolesOf, staffOf,
-  type Direction, type Project, type Proposal, type Role, type Staff, type Summary,
+  type ApprovedFiles, type Direction, type Of, type Project, type Proposal, type Role, type Staff,
+  type StoredEvent, type Submission, type Summary,
 } from '../../../core/schema/project.ts'
+import type { History } from '../../../core/state/history.ts'
+import type { ProposalReply } from './project-api.ts'
 import { onboardingActivate } from './onboarding-activate.ts'
 import { onboardingDirections } from './onboarding-directions.ts'
 import { onboardingRoles } from './onboarding-roles.ts'
 import { onboardingStaff } from './onboarding-staff.ts'
 import { onboardingWorkflow } from './onboarding-workflow.ts'
 import { questionCard } from './project-question.ts'
-import type { ScreenProps } from './project-shell.ts'
-import { tellHostWords } from '../../words/project.ts'
 
 type StepId = 'direction' | 'roles' | 'staff' | 'workflow' | 'activate'
-type Guidance = ScreenProps['history']['guidance']
+type Guidance = History['guidance']
 
 const STEPS = [
   {
@@ -185,8 +186,13 @@ const workflowView = (props: Parameters<typeof onboardingWorkflow>[0]): ReturnTy
 const activateView = (props: Parameters<typeof onboardingActivate>[0]): ReturnType<typeof html> =>
   html`<${onboardingActivate} ...${props} />`
 
-function OnboardingView({ project, history, events, submit, markerFiles }: Pick<ScreenProps,
-  'project' | 'history' | 'events' | 'submit' | 'markerFiles'>): ReturnType<typeof html> {
+function OnboardingView({ project, history, events, submit, markerFiles }: {
+  readonly project: Project
+  readonly history: History
+  readonly events: readonly StoredEvent[]
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+  readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
+}): ReturnType<typeof html> {
   const [stepId, setStepId] = useState<StepId>('direction')
   const [seen, setSeen] = useState<ReadonlySet<StepId>>(() => new Set())
 
@@ -234,10 +240,6 @@ function OnboardingView({ project, history, events, submit, markerFiles }: Pick<
           : activateView({ project, directions, roles: roleEntries, staff, submit, markerFiles })
 
   return html`<section class="onboarding onboarding-next" aria-label="Onboarding">
-    <header class="onboarding-host-note">
-      <span class="badge from">View only · changes go through the host</span>
-      <p class="muted">${tellHostWords('changeAnything')}</p>
-    </header>
     ${questions.length === 0 ? null : html`<section class="onboarding-questions review-questions" aria-label="Questions">
       ${questions.map(({ question, owner }) => questionCard({
         key: question.changedIn, question, owner, project,

@@ -5,8 +5,25 @@ import { html } from 'htm/preact'
 import {
   hostRole, staffOf, type Project, type Staff, type StoredEvent,
 } from '../../../core/schema/project.ts'
-import { staffInstructionLabel, staffInstructionWords, tellHostWords } from '../../words/project.ts'
-import { staffCheckPill } from './project-staff.ts'
+import { staffCheckStatusWords, staffInstructionLabel, staffInstructionWords, tellHostWords } from '../../words/project.ts'
+
+
+// A staff member's check status as a pill: green Ready only when every StaffCheck member
+// is recorded, yellow with the recorded count otherwise. The facts are the stored
+// trial/opening checks unioned with the staff's Session check events. No check fact renders
+// no pill at all; the open checks are named on hover. There is no red state.
+function StaffCheckPill({ project, events, staff }: {
+  readonly project: Project
+  readonly events: readonly StoredEvent[]
+  readonly staff: Staff
+}) {
+  const words = staffCheckStatusWords(project, events, staff)
+  if (words === null) return null
+  return html`<span class=${`chip staff-check staff-check-state ${words.state}`} title=${String(words.title)}>
+    ${String(words.label)}</span>`
+}
+export const staffCheckPill = (props: Parameters<typeof StaffCheckPill>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${StaffCheckPill} ...${props} key=${key} />`
 
 const initials = (member: Staff): string => {
   const word = member.model.split(/[\s-]/).find((part) => part.length > 0) ?? member.name

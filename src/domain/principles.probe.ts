@@ -223,6 +223,8 @@ export const recordPrincipleViolations = (program: ts.Program, root: string): st
     '$.phase.proposals[].value',
   ]
   const canonicalMap = (brand: string, path: string) => {
+    // Active and removed work roles are two maps of the same role key.
+    if (brand === 'RoleKey' && (path === '$.roles.work' || path === '$.roles.removed')) return '$.roles'
     // One question map shape is owned by each kind of question subject.
     if (brand === 'QuestionKey' && ['$.questions', '$.tasks[].questions', '$.proposals[].questions'].includes(path))
       return '$.questions'

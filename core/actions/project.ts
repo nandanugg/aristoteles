@@ -97,7 +97,7 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   const from = project.phase._tag
   const value = proposal.subject.value
   if (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
-      value._tag === 'Settings')
+      value._tag === 'Removed' || value._tag === 'Settings')
     moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
   const applyDirection = directionApplyMove(project, history.guidance, proposal)
   if (applyDirection) moves.push(applyDirection)
@@ -717,6 +717,7 @@ const moveFor = (
       }
       const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
         : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
+          : value._tag === 'Removed' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
           : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
             : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
               : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + request.key.slice('proposal:'.length)) }
@@ -1015,7 +1016,7 @@ const openingDiffers = (
 ): string | undefined => {
   const roles = new Map<string, ProposalValue>()
   for (const { name, value } of latestGuidanceItems(guidance, 'Role'))
-    roles.set(String(name), value)
+    if (value._tag === 'Role') roles.set(String(name), value)
   const openingRoles = [input.roles.host, input.roles.pipeline, ...input.roles.work.values()]
   if (openingRoles.length !== roles.size) return 'The opening roles differ from the folder guidance.'
   for (const role of openingRoles) {

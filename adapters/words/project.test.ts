@@ -1,14 +1,25 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import {
-  Proposal, ProposalKey, Rationale, RelayedAct, TokenCount, TaskKey, Staff,
+  Address, Brief, Direction, DutyText, Evidence, EventNumber, FilePath, Found, Introduction,
+  LineNumber, Lines, Markdown, Name, Owner, PartDraft, PartitionDraft, PartOrder, Project, Proposal, ProposalEvent, ProposalKey,
+  QuestionEvent, QuestionKey, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff, StaffSessionKey,
+  Summary, Task, TaskEvent, TaskKey, Timestamp, TokenCount, Words,
+  type ActMove, type Of,
 } from '../../core/schema/project.ts'
 import { journalGuidance } from '../../core/services/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import {
-  actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, staffInstructionLabel,
-  staffInstructionWords, tellHostWords, withStaffBrief,
+  actEffectLines, actMoveWords, backEffectLines, dropEffectLines, finishedTaskLineWords, finishedTimeWords,
+  historyTimeWords, pipelineCardLabelWords,
+  pipelineDiffFieldWords, pipelineDiffLabels, pipelineDiffMarkedWords, pipelineHeaderWords, pipelineRiskWords,
+  pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords,
+  recheckingWords, relayedActWords, sessionUpdateWords, sidebarAlertEventWords, sidebarHeadingWords,
+  sidebarThemeOptions, staffInstructionLabel, staffInstructionWords, staffLivenessCardWords, taskEventWords,
+  taskFixWords, taskProblemWords, taskRaisedWaitsWords,
+  roleEffectLines, splitEffectLines, tellHostWords, withStaffBrief, workCanvasQueuedMoreWords, workCanvasRemovedRoleWords,
+  workCanvasWaitsForWords, workCanvasWorkingStackWords,
 } from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
@@ -102,4 +113,579 @@ test('relayed act words name every new move and state the applied event without 
   expect(words).toContain('Applied in event 4')
   expect(words).not.toContain('Risk')
   expect(words).not.toContain('Asked')
+})
+
+test('pipeline words cover stage labels, header plurals, cards, risk and diff lines', () => {
+  expect(pipelineStageWords('Drafting')).toBe('Drafting')
+  expect(pipelineStageWords('Reviewing')).toBe('Reviewing')
+  expect(pipelineStageWords('WaitingForOwner')).toBe('Waits for you')
+  expect(String(pipelineHeaderWords(0, 0))).toBe('Pipeline · 0 changes')
+  expect(String(pipelineHeaderWords(1, 0))).toBe('Pipeline · 1 change')
+  expect(String(pipelineHeaderWords(1, 1))).toBe('Pipeline · 1 change · 1 wait for you')
+  expect(String(pipelineHeaderWords(3, 2))).toBe('Pipeline · 3 changes · 2 waits for you')
+  expect(pipelineCardLabelWords('Direction', 'Delivery', 'Lead', 'Major — Reason.'))
+    .toBe('Direction · Delivery · by Lead · Major — Reason.')
+  expect(pipelineRiskWords({ _tag: 'Minor' })).toBe('Minor')
+  expect(pipelineRiskWords({ _tag: 'Major', why: Rationale.make('Reason.') })).toBe('Major — Reason.')
+  expect(pipelineStandardFieldLabelWords('Evidence', 'summary')).toBe('Standard Evidence summary')
+  expect(String(pipelineDiffFieldWords(pipelineDiffLabels.source, 'Local'))).toBe('Source: Local')
+  expect(pipelineDiffMarkedWords('remove', 'Old line')).toBe('− Old line')
+})
+
+test('sidebar words cover headings, theme labels, alert event words and finished lines', () => {
+  expect(sidebarHeadingWords).toBe('Finished tasks and display')
+  expect(sidebarThemeOptions.map(({ value, label }) => [value, label])).toEqual([
+    ['system', 'System'], ['light', 'Light'], ['dark', 'Dark'],
+  ])
+  expect(sidebarAlertEventWords).toEqual({
+    you: 'Something waits for you',
+    down: 'A staff member stops answering',
+    raise: 'A task is raised',
+    ticket: 'A ticket is finished',
+  })
+  expect(finishedTaskLineWords('Delivery', 0)).toBe(`Delivery · ${finishedTimeWords(0)}`)
+})
+
+const workerKey = TaskKey.make('task:worker')
+const partKey = TaskKey.make('task:part')
+const historyKey = TaskKey.make('task:history')
+
+const role = (key: 'host' | 'pipeline' | 'worker', name: string) =>
+  Schema.decodeUnknownSync(Role)({
+    key: 'role:' + key, name, icon: `https://example.test/roles/${key}.svg`,
+  })
+const hostRole = role('host', 'Host')
+const pipelineRole = role('pipeline', 'Pipeline')
+const workerRole = role('worker', 'Worker')
+
+const taskDirection = Schema.decodeUnknownSync(Direction)({
+  _tag: 'Direction', source: { _tag: 'Local' }, name: 'Delivery',
+  summary: { lead: 'Ship the change.', points: ['Keep it small.'] },
+  brief: 'Ship the change well.',
+  stages: [{ name: 'Make', role: workerRole.key, brief: 'Do the work.', where: { _tag: 'Project' } }],
+  relations: [], standards: [],
+  artifacts: [{ name: 'Report', brief: 'A written report.', access: 'Read', count: 'One' }],
+})
+const laterTaskDirection = Schema.decodeUnknownSync(Direction)({ ...taskDirection, artifacts: [] })
+
+const taskResponsibility = {
+  number: 1,
+  value: {
+    summary: { lead: 'Do the work.', points: ['Leave a clear result.'] },
+    introduction: 'Work carefully.',
+    duties: ['Do the work.'],
+  },
+}
+const taskAttempt = {
+  number: 1,
+  actor: { _tag: 'Session', key: 'session:' + '1'.repeat(32) },
+  where: 'Session',
+  feedback: { _tag: 'None' },
+  contract: { _tag: 'None' },
+  retryLimit: 1,
+  operations: [],
+}
+const taskAttemptResult = {
+  _tag: 'Attempt', answer: 'Result', files: [], reportedIn: 2,
+  attempt: taskAttempt, found: { _tag: 'None' }, state: { _tag: 'None' },
+}
+const taskQuote = {
+  source: { _tag: 'None' },
+  observed: {
+    _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7',
+  },
+}
+
+const taskFields = (key: string, name: string) => ({
+  key, name,
+  summary: { lead: `${name} is done.`, points: ['It leaves a clear result.'] },
+  brief: 'A brief only staff read.',
+  stage: 'Make',
+  reviewer: pipelineRole.key,
+  responsibility: taskResponsibility,
+  direction: { number: 1, value: taskDirection },
+  reviewerResponsibility: taskResponsibility,
+  labels: [],
+  artifact: { _tag: 'None' },
+  run: { _tag: 'None' },
+  questions: [],
+  retryCount: 0,
+  automaticRetry: { _tag: 'Available' },
+  changedIn: 1,
+})
+
+const taskSent = {
+  _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
+}
+const raisedTaskPhase = (cause: unknown) => ({
+  _tag: 'Raised', attempt: { _tag: 'None' }, cause, fix: { _tag: 'Unassessed' },
+  found: { _tag: 'None' }, retained: { _tag: 'NoResult' },
+})
+const budgetRaised = raisedTaskPhase({ _tag: 'Budget', why: 'The run spent its budget.' })
+const briefRaised = raisedTaskPhase({ _tag: 'Brief', why: 'The part is too big.' })
+const taskReady = (basis: unknown = { _tag: 'None' }) => ({
+  _tag: 'ReadyToReview', result: taskAttemptResult, basis,
+})
+
+const leaf = (key: string, name: string, phase: unknown) =>
+  Schema.decodeUnknownSync(Task)({ ...taskFields(key, name), work: { _tag: 'Leaf' }, phase })
+
+const parent = (
+  key: string, name: string, partKeys: readonly string[], phase: unknown,
+  previous: readonly string[] = [],
+) => Schema.decodeUnknownSync(Task)({
+  ...taskFields(key, name),
+  work: {
+    _tag: 'Parent',
+    partition: {
+      why: 'The parts are separate.',
+      reviewFit: 'One review checks both.',
+      parts: partKeys.map((task) => ({
+        task, order: { _tag: 'Independent' }, why: 'It can run alone.',
+      })),
+    },
+    previous,
+    acceptedIn: 1,
+  },
+  phase,
+})
+
+const projectOf = (tasks: readonly Task[], proposals: readonly Proposal[] = []) =>
+  Schema.decodeUnknownSync(Project)({
+    owner: { _tag: 'Human' },
+    roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole], removed: [] },
+    openedIn: 1,
+    proposals: proposals.map((item) => Schema.encodeSync(Proposal)(item)),
+    sessions: [], tasks: tasks.map((task) => Schema.encodeSync(Task)(task)),
+    questions: [], acts: [],
+    phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },
+    changedIn: 20, read: 20,
+  })
+
+const recheckTask = (
+  direction: Direction, basisDirection: Direction, basisNumber: number,
+  changed: readonly unknown[] = [], removed: readonly unknown[] = [],
+) => Schema.decodeUnknownSync(Task)({
+  ...taskFields('task:recheck', 'Rechecked'),
+  direction: { number: 1, value: direction },
+  work: { _tag: 'Leaf' },
+  phase: taskReady({
+    _tag: 'Recheck', outcomes: [], doneIn: 1,
+    direction: { number: basisNumber, value: basisDirection },
+    changed, removed,
+  }),
+})
+
+test('a recheck names the criteria it must judge or lost', () => {
+  const task = recheckTask(taskDirection, taskDirection, 1, [
+    { _tag: 'Direction', name: 'Name the report', brief: 'Name it.' },
+  ], [
+    { _tag: 'Direction', name: 'Old rule', brief: 'It is gone.' },
+  ])
+  const project = projectOf([task])
+  expect(recheckingWords(project, task)).toBe('Rechecking · Name the report, Old rule')
+})
+
+test('a recheck with no changed criterion names a removed artifact', () => {
+  const task = recheckTask(taskDirection, laterTaskDirection, 2)
+  const project = projectOf([task])
+  expect(recheckingWords(project, task)).toBe('Rechecking · artifact Report')
+})
+
+test('a recheck with no changed criterion or removed artifact names the direction version', () => {
+  const task = recheckTask(laterTaskDirection, laterTaskDirection, 2)
+  const project = projectOf([task])
+  expect(recheckingWords(project, task)).toBe('Rechecking · direction version 2')
+})
+
+test('a task that is not rechecking has no recheck words', () => {
+  const task = leaf('task:plain', 'Plain', taskSent)
+  const project = projectOf([task])
+  expect(recheckingWords(project, task)).toBeUndefined()
+})
+
+const fixProposal = (key: string, task: Of<typeof TaskKey>) =>
+  Schema.decodeUnknownSync(Proposal)({
+    key,
+    subject: { _tag: 'Fix', task, value: taskDirection },
+    questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount: 0,
+    returnedAfterMajor: { _tag: 'None' },
+    phase: { _tag: 'WaitingForOwner', queuedIn: 1, review: { _tag: 'None' } },
+    changedIn: 2,
+  })
+
+test('a fix proposal waiting for the owner words its waiting state', () => {
+  const workKey = TaskKey.make('task:fix')
+  const task = leaf(workKey, 'Fix wait', budgetRaised)
+  const project = projectOf([task], [fixProposal('proposal:fix', workKey)])
+  expect(taskFixWords(project, task)).toBe('Fix proposal · Ready · waits for you')
+})
+
+test('an unassessed work raise says the pipeline is assessing', () => {
+  const task = Schema.decodeUnknownSync(Task)({
+    ...taskFields('task:assessed', 'Raised work'),
+    work: { _tag: 'Leaf' },
+    phase: {
+      _tag: 'Raised', attempt: { _tag: 'None' },
+      cause: { _tag: 'Work', reason: 'Tries', evidence: [taskQuote] },
+      fix: { _tag: 'Unassessed' }, found: { _tag: 'None' },
+      retained: { _tag: 'Retained', result: taskAttemptResult, outcomes: [], feedback: { _tag: 'None' } },
+    },
+  })
+  const project = projectOf([task])
+  expect(taskFixWords(project, task)).toBe('The pipeline is assessing the raise.')
+})
+
+test('a raised budget task has no fix words', () => {
+  const task = leaf('task:budget', 'Budget work', budgetRaised)
+  const project = projectOf([task])
+  expect(taskFixWords(project, task)).toBeUndefined()
+})
+
+test('a raised root task waits for the owner', () => {
+  const task = leaf('task:budget', 'Budget work', budgetRaised)
+  const project = projectOf([task])
+  expect(taskRaisedWaitsWords(project, task)).toBe('Waits for you')
+})
+
+test('a raised part waits for its parent role', () => {
+  const part = leaf(partKey, 'Part', briefRaised)
+  const root = parent(workerKey, 'Ticket', [partKey], {
+    _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
+  })
+  const project = projectOf([root, part])
+  expect(taskRaisedWaitsWords(project, part)).toBe('Waits for Worker')
+})
+
+test('a raised assessed task waits for the pipeline', () => {
+  const task = Schema.decodeUnknownSync(Task)({
+    ...taskFields('task:assessed', 'Raised work'),
+    work: { _tag: 'Leaf' },
+    phase: {
+      _tag: 'Raised', attempt: { _tag: 'None' },
+      cause: { _tag: 'Work', reason: 'Tries', evidence: [taskQuote] },
+      fix: { _tag: 'Unassessed' }, found: { _tag: 'None' },
+      retained: { _tag: 'Retained', result: taskAttemptResult, outcomes: [], feedback: { _tag: 'None' } },
+    },
+  })
+  const project = projectOf([task])
+  expect(taskRaisedWaitsWords(project, task)).toBe('Waits for Pipeline')
+})
+
+test('a task that is not raised has no raised waits', () => {
+  const task = leaf('task:plain', 'Plain', taskSent)
+  const project = projectOf([task])
+  expect(taskRaisedWaitsWords(project, task)).toBeUndefined()
+})
+
+const taskEvent = (number: number, rest: Record<string, unknown>) =>
+  Schema.decodeUnknownSync(TaskEvent)({
+    number, actor: { _tag: 'Human' }, read: Math.max(0, number - 1),
+    at: '2026-12-15T10:00:00.000Z', line: 'Task', key: historyKey,
+    ...rest,
+  })
+
+const openInput = {
+  _tag: 'Brief',
+  name: 'Check the report',
+  summary: { lead: 'Check the report.', points: ['It names the result.'] },
+  brief: 'Check the report.',
+  stage: 'Make',
+  reviewer: pipelineRole.key,
+  direction: { kind: 'Direction', name: 'Delivery', number: 1 },
+  labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
+}
+
+test('history words an open brief as Sent', () => {
+  const event = taskEvent(1, { from: null, move: 'open', input: openInput })
+  expect(taskEventWords(event, 'Sent')).toBe('Sent')
+})
+
+test('history words a start from Sent as Started', () => {
+  const event = taskEvent(2, {
+    from: 'Sent', move: 'next', input: { staffedIn: 2, where: 'Session' },
+  })
+  expect(taskEventWords(event, 'Working')).toBe('Started')
+})
+
+test('history words a report from Working as Reported for review', () => {
+  const event = taskEvent(3, {
+    from: 'Working', move: 'next',
+    input: { attempt: 1, answer: 'Result', files: [], found: { _tag: 'None' }, state: { _tag: 'None' } },
+  })
+  expect(taskEventWords(event, 'ReadyToReview')).toBe('Reported for review')
+})
+
+test('history words a review start as Review started', () => {
+  const event = taskEvent(4, { from: 'ReadyToReview', move: 'next', input: { outcomes: [] } })
+  expect(taskEventWords(event, 'Reviewing')).toBe('Review started')
+})
+
+test('history words a passed review as Done', () => {
+  const event = taskEvent(5, {
+    from: 'Reviewing', move: 'next',
+    input: { facts: { outcomes: [], findings: [] }, queuedIn: 3 },
+  })
+  expect(taskEventWords(event, 'Done')).toBe('Done · passed review')
+})
+
+test('history words a settled drop finding in words, not its tag', () => {
+  const event = taskEvent(2, {
+    from: 'Dropped', move: 'drop',
+    input: { why: 'Dropped.', found: { _tag: 'Finished', evidence: [taskQuote] } },
+  })
+  expect(taskEventWords(event, 'Dropped')).toBe('Drop settled · found finished')
+})
+
+test('history words a tracked operation status in words, not its tag', () => {
+  const event = taskEvent(2, {
+    from: 'Working', move: 'track',
+    input: {
+      kind: 'deploy', handle: 'release',
+      status: { _tag: 'Succeeded' }, previous: { _tag: 'None' },
+    },
+  })
+  expect(taskEventWords(event, 'Working')).toBe('Tracked operation · succeeded')
+})
+
+test('history words an assessment missed cause in words, not its tag', () => {
+  const event = taskEvent(2, {
+    from: 'Raised', move: 'assess',
+    input: { missed: 'Staff', why: 'The staff missed it.' },
+  })
+  expect(taskEventWords(event, 'Raised')).toBe('Assessed · the staff missed it')
+})
+
+test('history words a raise reason in words, not its tag', () => {
+  const event = taskEvent(2, {
+    from: 'Working', move: 'raise',
+    input: { attempt: 1, reason: 'TooBig', evidence: [taskQuote], found: { _tag: 'None' } },
+  })
+  expect(taskEventWords(event, 'Raised')).toBe('Raised · too big')
+})
+
+test('historyTimeWords formats an instant as HH:MM', () => {
+  const at = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(historyTimeWords(at)).toBe('09:05')
+})
+
+test('session updates word a returned proposal with its reason', () => {
+  const event = Schema.decodeUnknownSync(ProposalEvent)({
+    number: 2, actor: { _tag: 'Human' }, read: 1, at: '2026-12-15T10:00:00.000Z',
+    line: 'Proposal', key: ProposalKey.make('proposal:direction'),
+    from: 'WaitingForOwner', move: 'sendBack', input: { why: 'Mention the local file.' },
+  })
+  expect(String(sessionUpdateWords(projectOf([]), session, event)))
+    .toBe('Event 2 · Proposal proposal:direction returned\nMention the local file.')
+})
+
+test('session updates word an answer with the question address and answer text', () => {
+  const owners = [
+    [{ _tag: 'Project' }, 'project/question:example'],
+    [{ _tag: 'Task', key: TaskKey.make('task:first') }, 'task:first/question:example'],
+    [{ _tag: 'Proposal', key: ProposalKey.make('proposal:staffing') }, 'proposal:staffing/question:example'],
+  ] as const
+  for (const [owner, address] of owners) {
+    const event = Schema.decodeUnknownSync(QuestionEvent)({
+      number: 2, actor: { _tag: 'Human' }, read: 1, at: '2026-12-15T10:00:00.000Z',
+      line: 'Question', owner, key: QuestionKey.make('question:example'),
+      from: 'Open', move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Use the local wording.' } },
+    })
+    const words = String(sessionUpdateWords(projectOf([]), session, event))
+    expect(words).toContain('Event 2 · Answer to ' + address)
+    expect(words).toContain('Use the local wording.')
+  }
+})
+
+for (const [reason, words] of [
+  ['Interference', 'something interfered with the work'],
+  ['Misses', 'the result missed the rule again'],
+] as const)
+  test('raised task problem words name ' + reason + ' in words', () => {
+    const task = leaf('task:raised', 'Raised work',
+      raisedTaskPhase({ _tag: 'Work', reason, evidence: [taskQuote] }))
+    expect(taskProblemWords(task)).toEqual([Rationale.make(words)])
+  })
+
+test('canvas wait wording names the owner or the acting role', () => {
+  expect(workCanvasWaitsForWords(null)).toBe('Waits for you')
+  expect(workCanvasWaitsForWords('Checker')).toBe('Waits for Checker')
+})
+
+test('canvas working stack wording names the working count', () => {
+  expect(workCanvasWorkingStackWords(3)).toBe('3 working')
+})
+
+test('canvas queued stack wording names the hidden queued count', () => {
+  expect(workCanvasQueuedMoreWords(2)).toBe('+2 more queued')
+})
+
+test('canvas removed role wording names the finishing task count', () => {
+  expect(workCanvasRemovedRoleWords(1)).toBe('Removed · finishing 1 task')
+  expect(workCanvasRemovedRoleWords(3)).toBe('Removed · finishing 3 tasks')
+})
+
+
+test('staff liveness card words state the quiet warning', () => {
+  const since = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(staffLivenessCardWords({ _tag: 'Quiet', since })).toBe('Quiet since 09:05 · check that staff')
+})
+
+test('staff liveness card words state the gone warning', () => {
+  const since = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(staffLivenessCardWords({ _tag: 'Gone', since }))
+    .toBe('Stops answering since 09:05 · check the pane or thread')
+})
+
+test('staff liveness card words are empty for an active staff', () => {
+  const at = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
+  expect(staffLivenessCardWords({ _tag: 'Active', at })).toBeUndefined()
+})
+
+// Relayed act effect-line wording (moved from the removed old-screen project-act test).
+const why = (text: string) => Rationale.make(text)
+
+const partition = PartitionDraft.make({
+  why: why('The brief names two separate chores.'),
+  reviewFit: why('Each chore has its own rule to check.'),
+  parts: [
+    PartDraft.make({
+      task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
+      summary: Summary.make({ lead: Words.make('Write the plan for the change.'), points: [Words.make('It names every changed file.')] }),
+      brief: Brief.make('Write the plan for the change.'), stage: Name.make('Build'), reviewer: RoleKey.make('role:pipeline'),
+      order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), labels: [], artifact: { _tag: 'None' },
+    }),
+    PartDraft.make({
+      task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
+      summary: Summary.make({ lead: Words.make('Check the plan against the guide.'), points: [Words.make('It names any unmet rule.')] }),
+      brief: Brief.make('Check the plan against the guide.'), stage: Name.make('Check'), reviewer: RoleKey.make('role:pipeline'),
+      order: PartOrder.make({
+        _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
+      }),
+      why: why('It reads the plan the first part writes.'), labels: [], artifact: { _tag: 'None' },
+    }),
+  ],
+})
+
+describe('a split move', () => {
+  test('names every part with its own summary, stage, order and why', () => {
+    const lines = splitEffectLines(
+      partition,
+      (task: Of<typeof TaskKey>) => task === 'task:draft' ? 'Draft the plan' : task,
+    )
+    const text = lines.join('\n')
+
+    expect(text).toContain('Why split: The brief names two separate chores.')
+    expect(text).toContain('Fits the review: Each chore has its own rule to check.')
+    expect(text).toContain('1. Draft the plan · Build · Independent · summary: Write the plan for the change. It names every changed file. · why: It needs no earlier part.')
+    expect(text).toContain('2. Check the plan · Check · Serial · after Draft the plan · needs Result · summary: Check the plan against the guide. It names any unmet rule. · why: It reads the plan the first part writes.')
+  })
+})
+
+const quote = Schema.decodeUnknownSync(Evidence)({
+  source: { _tag: 'None' },
+  observed: {
+    _tag: 'Quote', file: FilePath.make('src/board.ts'),
+    lines: Lines.make({ first: LineNumber.make(4), last: LineNumber.make(5) }),
+    text: QuoteText.make('export const done = true'),
+  },
+})
+
+describe('a drop move', () => {
+  test('names the finding and the evidence the drop rests on', () => {
+    const move = {
+      _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved to another task.'),
+      found: Found.make({ _tag: 'Partly', evidence: [quote] }),
+    } satisfies Extract<Of<typeof ActMove>, { readonly _tag: 'Drop' }>
+    const text = dropEffectLines('Draft the plan', move).join('\n')
+
+    expect(text).toContain('Drop Draft the plan: The work moved to another task.')
+    expect(text).toContain('Found: Partly')
+    expect(text).toContain('src/board.ts:4–5 · export const done = true')
+  })
+
+  test('says so when the drop reports no finding', () => {
+    const move = {
+      _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The task is no longer needed.'),
+      found: { _tag: 'None' } as const,
+    } satisfies Extract<Of<typeof ActMove>, { readonly _tag: 'Drop' }>
+
+    expect(dropEffectLines('Draft the plan', move).join('\n')).toContain('Found: no finding reported.')
+  })
+})
+
+const owner = Owner.make({ _tag: 'Human' })
+const actHostRole = Schema.decodeUnknownSync(Role)({
+  key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg',
+})
+const actPipelineRole = Schema.decodeUnknownSync(Role)({
+  key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg',
+})
+const project = Schema.decodeUnknownSync(Project)({
+  owner, roles: { host: actHostRole, pipeline: actPipelineRole, work: [], removed: [] },
+  openedIn: EventNumber.make(1),
+  proposals: [], sessions: [], tasks: [], questions: [], acts: [],
+  phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: 4,
+})
+const relayer = StaffSessionKey.make('session:' + '1'.repeat(32))
+const applied = RelayedAct.make({
+  key: RelayedActKey.make('act:remove'),
+  move: {
+    _tag: 'Remove', proposal: ProposalKey.make('proposal:waiting'), why: why('The owner withdrew it.'),
+  },
+  words: Markdown.make('Remove that draft, please.'),
+  relayedBy: relayer, askedIn: EventNumber.make(3), changedIn: EventNumber.make(4),
+  phase: { _tag: 'Applied', in: EventNumber.make(5) },
+})
+
+describe('an accepted new role', () => {
+  test('names the role and the duties the project accepts with it', () => {
+    const text = roleEffectLines({
+      _tag: 'Role', name: Name.make('Writer'), icon: Address.Web.make('https://example.test/icons/writer.svg'),
+      summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
+      introduction: Introduction.make('Own the notes from draft to release.'),
+      duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
+    }).join('\n')
+
+    expect(text).toContain('Accept the role Writer')
+    expect(text).toContain('Icon · https://example.test/icons/writer.svg')
+    expect(text).toContain('Write the release notes.')
+    expect(text).toContain('Own the notes from draft to release.')
+    expect(text).toContain('- Draft the notes')
+    expect(text).toContain('- Check the facts')
+  })
+})
+
+describe('a back move', () => {
+  test('shows the new summary lead and points and not the staff brief', () => {
+    const move = {
+      _tag: 'Back', task: TaskKey.make('task:draft'),
+      summary: Summary.make({ lead: Words.make('Keep the report to one page.'), points: [Words.make('Cite one source.')] }),
+      brief: Brief.make('Narrow the report to one page and cite the source.'),
+      why: why('One page is enough.'),
+    } satisfies Extract<ActMove, { _tag: 'Back' }>
+    const text = backEffectLines('Draft the plan', move).join('\n')
+
+    expect(text).toContain('Back Draft the plan to a corrected brief.')
+    expect(text).toContain('New summary:')
+    expect(text).toContain('Keep the report to one page.')
+    expect(text).toContain('- Cite one source.')
+    expect(text).toContain('Why: One page is enough.')
+    expect(text).not.toContain('Narrow the report to one page and cite the source.')
+  })
+})
+
+describe('relayed acts that apply at once', () => {
+  test('names a relayed Remove, AddBudget and Start in the act effect lines', () => {
+    const remove = actEffectLines(project, applied.move).join('\n')
+    expect(remove).toContain('Remove the proposal proposal:waiting: The owner withdrew it.')
+    const addBudget = actEffectLines(project, {
+      _tag: 'AddBudget', task: TaskKey.make('task:draft'),
+      value: { tokens: { _tag: 'Limited', max: TokenCount.make(100) }, minutes: { _tag: 'Unlimited' } },
+    }).join('\n')
+    expect(addBudget).toContain('Add budget to task:draft')
+    expect(addBudget).toContain('Budget · 100 tokens · unlimited minutes')
+    expect(actEffectLines(project, { _tag: 'Start' }).join('\n'))
+      .toBe('Accept and activate the onboarding drafts.')
+  })
 })

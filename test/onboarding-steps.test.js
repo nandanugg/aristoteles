@@ -212,9 +212,8 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       yield* Effect.promise(() => browser.read(Number(project.read)))
       yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
 
-      yield* Effect.promise(() => page.getByRole('heading', { name: 'Set up test', exact: true }).waitFor())
-      yield* Effect.promise(() => page.getByText('View only · changes go through the host', { exact: true }).waitFor())
-      yield* Effect.promise(() => page.getByText('To change anything, tell the host.', { exact: true }).waitFor())
+      yield* Effect.promise(() => page.getByRole('heading', { name: 'Onboarding', exact: true }).waitFor())
+      yield* Effect.promise(() => page.locator('.wp-shell header.lean .crumb').waitFor())
 
       // There is one stepper, never the old role=tab interface, and only the first step is open.
       const stepper = page.locator('ol.stepper')
@@ -568,9 +567,10 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       yield* Effect.promise(() => page.waitForFunction((read) =>
         Number(document.querySelector('[data-read]')?.getAttribute('data-read') ?? 0) >= read,
       Number(after.read)))
-      expect(yield* Effect.promise(() => page.locator('main form, main input, main select, main textarea').count())).toBe(0)
+      yield* Effect.promise(() => page.locator('.wp-shell .wk').waitFor())
+      expect(yield* Effect.promise(() => page.locator('.wp-shell form, .wp-shell input, .wp-shell select, .wp-shell textarea').count())).toBe(0)
       for (const name of ['Accept', 'Send back', 'Remove', 'Answer', 'Add budget', 'Take as is', 'Drop'])
-        expect(yield* Effect.promise(() => page.locator('main').getByRole('button', { name, exact: true }).count())).toBe(0)
+        expect(yield* Effect.promise(() => page.locator('.wp-shell').getByRole('button', { name, exact: true }).count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

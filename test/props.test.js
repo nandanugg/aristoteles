@@ -172,18 +172,12 @@ test('components are only drawn through their checked factory, never interpolate
 // generated per-factory check means making any other field optional fails, not only the three
 // sampled in props.type-test.ts; a new component or a new optional field is caught until the
 // optional is either made required or named here with its reason.
-const allowedOptional = {
-  reviewEvidence: ['current'],
-  exampleText: ['breakingLine'],
-  // The onboarding modal passes the old card words; other surfaces keep the default.
-  proposalCard: ['stateWords'],
-}
+const allowedOptional = {}
 
 test('every factory props field is required except the documented defaults', () => {
   const checker = pageProgram().getTypeChecker()
   const all = factories().found
   const names = all.map(({ declaration }) => declaration.name.text)
-  expect(names).toContain('directionBody')
   expect(names).toContain('questionCard')
   // The view-only onboarding steps with a factory body are checked too: their props reach the
   // component record, so a missing step prop fails here. (The staff and activate steps build
