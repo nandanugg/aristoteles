@@ -1,0 +1,481 @@
+/// <reference types="bun-types" />
+import { describe, expect, test } from 'bun:test'
+import { Schema } from 'effect'
+import {
+  ContractValue, Direction, LiveSession, Name, Project, Proposal, ProposalValue, Role,
+  Staff, Subscription, Summary, type Of,
+} from '../../../core/schema/project.ts'
+import {
+  PIPELINE_STAGES, isPipelineProposal, pipelineAuthor, pipelineColumns, pipelineDiff, pipelineHeaderWords,
+  pipelineProposals, pipelineRisk, pipelineTitle, previousAcceptedValue, selectPipeline,
+  type PipelineDiffLine,
+} from './work-pipeline.ts'
+
+
+const baseDirection = Schema.decodeUnknownSync(Direction)({
+  _tag: 'Direction', name: 'Write a document',
+  summary: { lead: 'Show the evidence for every result.', points: ['Each result names what it changed and the check that passed.'] },
+  brief: 'A direction with a scoped rule.',
+  source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
+  stages: [
+    { name: 'Write', role: 'role:host', brief: 'Write the document.', where: { _tag: 'Project' } },
+    { name: 'Review', role: 'role:pipeline', brief: 'Review the document.', where: { _tag: 'Project' } },
+  ],
+  relations: [
+    {
+      name: 'Write completion', from: 'Write', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review the written document.', points: ['Check the result against the direction.'] },
+      handsOver: 'Hand the document to review.', expectsBack: 'Say whether the document holds the direction.',
+    },
+    {
+      name: 'Review completion', from: 'Review', to: 'Write', kind: 'Completion',
+      summary: { lead: 'Return the review to writing.', points: ['Write the next revision from the review.'] },
+      handsOver: 'Hand the review back to writing.', expectsBack: 'Report the revised document.',
+    },
+  ],
+  standards: [{
+    _tag: 'Standard', name: 'Evidence', summary: { lead: 'Report what the checks show.', points: ['Cite the observation behind each claim.'] },
+    brief: 'Report what the tests show.', scope: { _tag: 'Everywhere' },
+    rules: [{
+      _tag: 'Rule', name: 'Tests pass', brief: 'Run the tests.',
+      verification: { _tag: 'Command', text: 'bun test' },
+      knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'All tests pass.' }], breaks: [{ _tag: 'MadeUp', text: 'One test fails.' }] },
+    }],
+  }],
+})
+
+const summary = (lead: string, points: readonly string[] = ['Supporting point.']) =>
+  Schema.decodeUnknownSync(Summary)( { lead, points })
+
+const role = (key: string, name: string) =>
+  Schema.decodeUnknownSync(Role)( { key, name, icon: `https://example.test/roles/${name.toLowerCase()}.svg` })
+
+const hostRole = role('role:host', 'Host')
+const pipelineRole = role('role:pipeline', 'Pipeline')
+const checkerRole = role('role:checker', 'Checker')
+const staffKey = 'staff:lead'
+const helperKey = 'staff:helper'
+const localSubscriptionKey = 'subscription:local'
+const secondSubscriptionKey = 'subscription:other'
+const sessionKey = 'session:' + '1'.repeat(32)
+
+const subscription = (key = localSubscriptionKey, plan = 'fixed', max = 2) =>
+  Schema.decodeUnknownSync(Subscription)( {
+    key, account: 'test', plan, usageWindow: 300,
+    sessions: { _tag: 'Limited', max }, estimate: { _tag: 'NoEstimate' },
+  })
+
+const staffMember = (over: Partial<Record<string, unknown>> = {}) => Schema.decodeUnknownSync(Staff)( {
+  _tag: 'Staff', key: staffKey, name: 'Lead', model: 'model-a', launch: 'agent',
+  brief: { _tag: 'Present', text: 'Keep it short.' }, subagents: { _tag: 'None' },
+  roles: [hostRole.key, pipelineRole.key], subscription: localSubscriptionKey,
+  why: 'Leads the work', checks: [{ _tag: 'Started' }, { _tag: 'Watched' }],
+  ...over,
+})
+
+const staffing = (over: Readonly<Record<string, unknown>> = {}) =>
+  Schema.decodeUnknownSync(ProposalValue)( {
+    _tag: 'Staffing',
+    staff: [staffMember()],
+    subscriptions: [subscription()],
+    ...over,
+  }) as Extract<Of<typeof ProposalValue>, { readonly _tag: 'Staffing' }>
+
+const directionWith = (name: string) => Schema.decodeUnknownSync(Direction)( { ...baseDirection, name })
+
+const roleValue = (name = 'Writer') => Schema.decodeUnknownSync(ProposalValue)( {
+  _tag: 'Role', name, icon: 'https://example.test/roles/writer.svg',
+  summary: summary('Write the release notes.'), introduction: 'Own the notes.',
+  duties: ['Draft the notes', 'Check the facts'],
+})
+
+const responsibilityValue = (over: Readonly<Record<string, unknown>> = {}) =>
+  Schema.decodeUnknownSync(ProposalValue)( {
+    _tag: 'Responsibility', role: hostRole.key, icon: hostRole.icon,
+    summary: summary('Host the project work.'), introduction: 'Keep the work moving.',
+    duties: ['Open tasks'],
+    ...over,
+  }) as Extract<Of<typeof ProposalValue>, { readonly _tag: 'Responsibility' }>
+
+const settingsValue = () => Schema.decodeUnknownSync(ProposalValue)( {
+  _tag: 'Settings', retryLimit: 1, hostWait: 10,
+})
+
+const contractValue = Schema.decodeUnknownSync(ContractValue)( {
+  _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
+})
+
+const liveSession = Schema.decodeUnknownSync(LiveSession)( {
+  _tag: 'Live', key: sessionKey, staff: staffKey, staffedIn: 1, startedIn: 1, changedIn: 1,
+  address: { _tag: 'Pane', id: '%1' },
+})
+
+const emptyFacts = { outcomes: [], findings: [] }
+
+const drafting = (feedback: unknown = { _tag: 'None' }) => ({ _tag: 'Drafting', feedback })
+const reviewing = () => ({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: 1 } })
+const waiting = (review: unknown = { _tag: 'None' }) => ({ _tag: 'WaitingForOwner', queuedIn: 1, review })
+const accepted = (number = 1) => ({ _tag: 'Accepted', number, acceptedIn: number + 1 })
+const removed = () => ({ _tag: 'Removed' })
+
+const proposal = (input: {
+  readonly key: string
+  readonly value: ProposalValue
+  readonly phase?: unknown
+  readonly changedIn?: number
+  readonly proposer?: unknown
+  readonly basis?: unknown
+  readonly subject?: { readonly _tag: 'Fix' } | undefined
+}): Proposal => {
+  const value = Schema.encodeSync(ProposalValue)(input.value)
+  return Schema.decodeUnknownSync(Proposal)( {
+    key: input.key,
+    subject: input.subject
+      ? { _tag: 'Fix', task: 'task:fix', value }
+      : { _tag: 'Onboarding', value },
+    questions: [], basis: input.basis ?? { _tag: 'None' },
+    proposer: input.proposer ?? { _tag: 'Human' }, retryCount: 0,
+    returnedAfterMajor: { _tag: 'None' },
+    phase: input.phase ?? drafting(), changedIn: input.changedIn ?? 1,
+  })
+}
+
+const contractProposal = Schema.decodeUnknownSync(Proposal)( {
+  key: 'proposal:contract', subject: { _tag: 'Contract', parent: 'task:parent', value: contractValue },
+  questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount: 0,
+  returnedAfterMajor: { _tag: 'None' }, phase: waiting(), changedIn: 2,
+})
+
+const project = (
+  proposals: readonly Proposal[],
+  options: { readonly guidanceSession?: boolean } = {},
+) => Schema.decodeUnknownSync(Project)( {
+  owner: { _tag: 'Human' },
+  roles: { host: hostRole, pipeline: pipelineRole, work: [checkerRole] },
+  openedIn: 1,
+  proposals: proposals.map((item) => Schema.encodeSync(Proposal)(item)),
+  sessions: options.guidanceSession ? [liveSession] : [],
+  tasks: [],
+  questions: [], acts: [],
+  phase: { _tag: 'Onboarding' },
+  changedIn: 20, read: 20,
+})
+
+const guidance = (entries: readonly (readonly [string, ProposalValue])[]) =>
+  new Map<Of<typeof Name>, ProposalValue>(entries.map(([key, value]) => [Name.make(key), value]))
+
+const hasLine = (lines: readonly PipelineDiffLine[], kind: PipelineDiffLine['kind'], text: string): boolean =>
+  lines.some((line) => line.kind === kind && line.text.includes(text))
+
+describe('pipeline selection', () => {
+  test('keeps live guidance proposals including Staffing and Fix subjects, and drops the rest', () => {
+    const proposals = [
+      proposal({ key: 'proposal:resp', value: responsibilityValue(), phase: drafting(), changedIn: 8 }),
+      proposal({
+        key: 'proposal:staffing', value: staffing(), phase: drafting(), changedIn: 3,
+        subject: { _tag: 'Fix' },
+      }),
+      proposal({ key: 'proposal:review-direction', value: directionWith('Review direction'), phase: reviewing(), changedIn: 6 }),
+      proposal({ key: 'proposal:review-role', value: roleValue('Reviewer'), phase: reviewing(), changedIn: 1 }),
+      proposal({ key: 'proposal:wait', value: directionWith('Waiting direction'), phase: waiting(), changedIn: 4 }),
+      proposal({ key: 'proposal:draft-direction', value: directionWith('Draft direction'), phase: drafting(), changedIn: 9 }),
+      proposal({ key: 'proposal:accepted', value: directionWith('Old direction'), phase: accepted(), changedIn: 2 }),
+      proposal({ key: 'proposal:removed', value: roleValue('Old role'), phase: removed(), changedIn: 2 }),
+      proposal({ key: 'proposal:settings', value: settingsValue(), phase: waiting(), changedIn: 2 }),
+      contractProposal,
+    ]
+    const current = project(proposals)
+
+    expect(pipelineProposals(current).map((item) => String(item.key))).toEqual([
+      'proposal:review-role', 'proposal:staffing', 'proposal:wait',
+      'proposal:review-direction', 'proposal:resp', 'proposal:draft-direction',
+    ])
+    expect(pipelineProposals(current).some((item) => item.key === 'proposal:accepted')).toBe(false)
+    expect(pipelineProposals(current).some((item) => item.key === 'proposal:removed')).toBe(false)
+    expect(pipelineProposals(current).some((item) => item.key === 'proposal:settings')).toBe(false)
+    expect(pipelineProposals(current).some((item) => item.key === 'proposal:contract')).toBe(false)
+    expect(isPipelineProposal(proposals[1]!)).toBe(true)
+    expect(isPipelineProposal(proposals[8]!)).toBe(false)
+
+    const selection = selectPipeline(current, new Map())
+    expect(PIPELINE_STAGES.map(({ stage, label }) => [stage, label])).toEqual([
+      ['Drafting', 'Drafting'], ['Reviewing', 'Reviewing'], ['WaitingForOwner', 'Waits for you'],
+    ])
+    expect(selection.columns.map((column) => column.stage)).toEqual(['Drafting', 'Reviewing', 'WaitingForOwner'])
+    expect(selection.columns[0]!.cards.map((card) => String(card.key))).toEqual([
+      'proposal:staffing', 'proposal:resp', 'proposal:draft-direction',
+    ])
+    expect(selection.columns[1]!.cards.map((card) => String(card.key))).toEqual([
+      'proposal:review-role', 'proposal:review-direction',
+    ])
+    expect(selection.columns[2]!.cards.map((card) => String(card.key))).toEqual(['proposal:wait'])
+    expect(selection.cards).toHaveLength(6)
+    expect(selection.waiting).toHaveLength(1)
+  })
+
+  test('the header line counts changes and waits with correct singular and plural words', () => {
+    expect(String(pipelineHeaderWords(0, 0))).toBe('Pipeline · 0 changes')
+    expect(String(pipelineHeaderWords(1, 0))).toBe('Pipeline · 1 change')
+    expect(String(pipelineHeaderWords(1, 1))).toBe('Pipeline · 1 change · 1 wait for you')
+    expect(String(pipelineHeaderWords(3, 2))).toBe('Pipeline · 3 changes · 2 waits for you')
+  })
+})
+
+describe('pipeline cards', () => {
+  test('names the author from the proposer staff or the owner, and reuses proposal titles', () => {
+    const staffingProposal = proposal({
+      key: 'proposal:staffing', value: staffing(), phase: drafting(), changedIn: 1,
+      proposer: { _tag: 'Session', key: sessionKey },
+    })
+    const humanProposal = proposal({
+      key: 'proposal:human', value: responsibilityValue(), phase: drafting(), changedIn: 2,
+    })
+    const current = project([staffingProposal, humanProposal], { guidanceSession: true })
+    const plan = staffing()
+    const planGuidance = guidance([[`Staffing/staffing@1`, plan]])
+
+    expect(String(pipelineAuthor(current, staffingProposal, planGuidance))).toBe('Lead')
+    expect(String(pipelineAuthor(current, staffingProposal.proposer, planGuidance))).toBe('Lead')
+    expect(String(pipelineAuthor(current, humanProposal))).toBe('you')
+    expect(String(pipelineTitle(current, directionWith('Direction name')))).toBe('Direction name')
+    expect(String(pipelineTitle(current, roleValue('Writer')))).toBe('Writer')
+    expect(String(pipelineTitle(current, responsibilityValue()))).toBe('Host')
+    expect(String(pipelineTitle(current, plan))).toBe('Staffing')
+
+    const columns = pipelineColumns(current, planGuidance)
+    const staffingCard = columns[0]!.cards.find((card) => card.key === 'proposal:staffing')!
+    expect(staffingCard.kind).toBe('Staffing')
+    expect(String(staffingCard.title)).toBe('Staffing')
+    expect(String(staffingCard.author)).toBe('Lead')
+  })
+
+  test('shows stored risk where it exists and structural Major where the helper indicates it', () => {
+    const storedMajor = proposal({
+      key: 'proposal:major', value: directionWith('Major direction'),
+      phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'Stored reason.' } }),
+      changedIn: 1,
+    })
+    const storedMinor = proposal({
+      key: 'proposal:minor', value: responsibilityValue(),
+      phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Minor' } }), changedIn: 2,
+    })
+    const draftMinor = proposal({
+      key: 'proposal:draft-minor', value: responsibilityValue(),
+      phase: drafting({ _tag: 'Review', facts: emptyFacts, risk: { _tag: 'Minor' } }), changedIn: 3,
+    })
+    const draftOwner = proposal({
+      key: 'proposal:draft-owner', value: responsibilityValue(),
+      phase: drafting({ _tag: 'Owner', why: 'Owner sent it back.' }), changedIn: 4,
+    })
+    const reviewingResponsibility = proposal({
+      key: 'proposal:review-resp', value: responsibilityValue(), phase: reviewing(), changedIn: 5,
+    })
+    const reviewingDirection = proposal({
+      key: 'proposal:review-dir', value: directionWith('Review direction'), phase: reviewing(), changedIn: 6,
+    })
+    const forcedWaiting = proposal({
+      key: 'proposal:forced', value: directionWith('Forced direction'), phase: waiting(), changedIn: 7,
+    })
+    const current = project([
+      storedMajor, storedMinor, draftMinor, draftOwner, reviewingResponsibility, reviewingDirection, forcedWaiting,
+    ])
+    const map = new Map<Of<typeof Name>, ProposalValue>()
+
+    const storedMajorRisk = pipelineRisk(current, map, storedMajor)
+    expect(storedMajorRisk?._tag).toBe('Major')
+    expect(storedMajorRisk?._tag === 'Major' ? String(storedMajorRisk.why) : '').toBe('Stored reason.')
+    expect(pipelineRisk(current, map, storedMinor)).toEqual({ _tag: 'Minor' })
+    expect(pipelineRisk(current, map, draftMinor)).toEqual({ _tag: 'Minor' })
+    expect(pipelineRisk(current, map, draftOwner)).toBeUndefined()
+    expect(pipelineRisk(current, map, reviewingResponsibility)).toBeUndefined()
+    const forcedReview = pipelineRisk(current, map, reviewingDirection)
+    expect(forcedReview?._tag).toBe('Major')
+    expect(forcedReview?._tag === 'Major' ? String(forcedReview.why) : '').toContain('direction')
+    const forcedWait = pipelineRisk(current, map, forcedWaiting)
+    expect(forcedWait?._tag).toBe('Major')
+    expect(forcedWait?._tag === 'Major' ? String(forcedWait.why) : '').toContain('stages')
+  })
+})
+
+const directionAfter = Schema.decodeUnknownSync(Direction)( {
+  ...baseDirection,
+  summary: summary('Show evidence for every result with proof.', ['Each result names what it changed.']),
+  brief: 'A direction with a scoped rule and a security check.',
+  labels: ['stage-name'],
+  artifacts: [{ name: 'Report', brief: 'Written report.', access: 'Write', count: 'One' }],
+  stages: [
+    ...baseDirection.stages,
+    {
+      name: 'Security', role: checkerRole.key, brief: 'Check security.',
+      where: { _tag: 'Project' },
+    },
+  ],
+  relations: [
+    baseDirection.relations[0]!,
+    {
+      name: 'Security completion', from: 'Security', to: 'Review', kind: 'Completion',
+      summary: summary('Review the security check.', ['Check the result.']),
+      handsOver: 'Hand over the security result.', expectsBack: 'Say whether security holds.',
+    },
+  ],
+  standards: [
+    {
+      ...baseDirection.standards[0]!,
+      summary: summary('Report what the checks show with proof.', ['Cite the observation behind each claim.']),
+      rules: [
+        ...baseDirection.standards[0]!.rules,
+        {
+          _tag: 'Rule', name: 'Security passes', brief: 'Run the security check.',
+          verification: { _tag: 'Command', text: 'bun run security' },
+          knownBreaks: [],
+          examples: {
+            holds: [{ _tag: 'MadeUp', text: 'Security passes.' }],
+            breaks: [{ _tag: 'MadeUp', text: 'Security fails.' }],
+          },
+        },
+      ],
+    },
+  ],
+})
+
+describe('pipeline diffs', () => {
+  test('a Direction diff covers summary, labels, artifacts, stages, relations, standards and rules', () => {
+    const proposalAfter = proposal({
+      key: 'proposal:direction', value: directionAfter, phase: waiting(), basis: {
+        _tag: 'Version', version: { kind: 'Direction', name: baseDirection.name, number: 1 },
+      },
+    })
+    const current = project([proposalAfter])
+    const beforeGuidance = guidance([[`Direction/${baseDirection.name}@1`, baseDirection]])
+    const lines = pipelineDiff(current, beforeGuidance, proposalAfter)
+
+    expect(hasLine(lines, 'remove', 'Show the evidence for every result.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Show evidence for every result with proof.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Label: stage-name')).toBe(true)
+    expect(hasLine(lines, 'add', 'Artifact: Report · Write · One · Written report.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Stage: Security · role Checker')).toBe(true)
+    expect(hasLine(lines, 'add', 'Relation: Security completion · Security → Review')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Relation: Review completion · Review → Write')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Standard Evidence summary: Report what the checks show.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Standard Evidence summary: Report what the checks show with proof.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Rule: Evidence / Security passes')).toBe(true)
+    expect(hasLine(lines, 'add', 'Run the security check.')).toBe(true)
+  })
+
+  test('a Direction diff reads a previous value from an accepted proposal when guidance is absent', () => {
+    const acceptedBase = proposal({
+      key: 'proposal:base', value: baseDirection, phase: accepted(1), changedIn: 1,
+    })
+    const proposalAfter = proposal({
+      key: 'proposal:direction', value: directionAfter, phase: waiting(),
+      basis: { _tag: 'Version', version: { kind: 'Direction', name: baseDirection.name, number: 1 } },
+    })
+    const current = project([acceptedBase, proposalAfter])
+    expect(previousAcceptedValue(current, new Map(), proposalAfter)).toEqual(baseDirection)
+    const lines = pipelineDiff(current, new Map(), proposalAfter)
+    expect(hasLine(lines, 'add', 'Stage: Security')).toBe(true)
+  })
+
+  test('a Role diff adds every field, and a Responsibility diff shows changed fields only', () => {
+    const newRole = proposal({ key: 'proposal:writer', value: roleValue(), phase: drafting() })
+    const empty = project([newRole])
+    const roleLines = pipelineDiff(empty, new Map(), newRole)
+    expect(hasLine(roleLines, 'add', 'Role: Writer')).toBe(true)
+    expect(hasLine(roleLines, 'add', 'Summary: Write the release notes.')).toBe(true)
+    expect(hasLine(roleLines, 'add', 'Duty: Draft the notes')).toBe(true)
+    expect(roleLines.every((line) => line.kind === 'add')).toBe(true)
+
+    const before = Schema.decodeUnknownSync(ProposalValue)( {
+      _tag: 'Role', name: 'Host', icon: hostRole.icon,
+      summary: summary('Old lead.', ['Old point.', 'Keep point.']),
+      introduction: 'Old introduction.', duties: ['Old duty', 'Keep duty'],
+    })
+    const after = responsibilityValue({
+      summary: summary('New lead.', ['Keep point.']),
+      introduction: 'New introduction.',
+      duties: ['Keep duty', 'New duty'],
+    })
+    const responsibility = proposal({
+      key: 'proposal:resp', value: after, phase: waiting(),
+      basis: { _tag: 'Version', version: { kind: 'Role', name: 'role:host', number: 1 } },
+    })
+    const current = project([responsibility])
+    const beforeGuidance = guidance([['Role/role:host@1', before]])
+    const lines = pipelineDiff(current, beforeGuidance, responsibility)
+
+    expect(hasLine(lines, 'remove', 'Summary: Old lead.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Summary: New lead.')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Summary point: Old point.')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Introduction: Old introduction.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Introduction: New introduction.')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Duty: Old duty')).toBe(true)
+    expect(hasLine(lines, 'add', 'Duty: New duty')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Duty: Keep duty')).toBe(false)
+    expect(hasLine(lines, 'remove', 'Role: Host')).toBe(false)
+  })
+
+  test('a Staffing diff covers staff fields, added or removed staff, and subscriptions', () => {
+    const before = staffing({
+      staff: [staffMember()],
+      subscriptions: [subscription()],
+    })
+    const helper = staffMember({
+      key: helperKey, name: 'Helper', model: 'model-h', roles: [checkerRole.key],
+      brief: { _tag: 'None' }, subagents: { _tag: 'Present', count: 1, model: 'model-h', roles: [checkerRole.key] },
+      subscription: secondSubscriptionKey, why: 'Checks the work.',
+    })
+    const after = staffing({
+      staff: [
+        staffMember({
+          model: 'model-b', brief: { _tag: 'None' },
+          subagents: { _tag: 'Present', count: 1, model: 'model-b', roles: [hostRole.key] },
+          why: 'Leads the changed work.',
+        }),
+        helper,
+      ],
+      subscriptions: [
+        { ...subscription(), sessions: { _tag: 'Limited', max: 3 } },
+        subscription(secondSubscriptionKey, 'fixed-other', 1),
+      ],
+    })
+    const proposalAfter = proposal({
+      key: 'proposal:staffing', value: after, phase: waiting(),
+      basis: { _tag: 'Version', version: { kind: 'Staffing', name: Name.make('staffing'), number: 1 } },
+    })
+    const current = project([proposalAfter])
+    const beforeGuidance = guidance([['Staffing/staffing@1', before]])
+    const lines = pipelineDiff(current, beforeGuidance, proposalAfter)
+
+    expect(hasLine(lines, 'remove', 'Model (Lead): model-a')).toBe(true)
+    expect(hasLine(lines, 'add', 'Model (Lead): model-b')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Custom instruction (Lead): Keep it short.')).toBe(true)
+    expect(hasLine(lines, 'add', 'Custom instruction (Lead): None')).toBe(true)
+    expect(hasLine(lines, 'remove', 'Subagents (Lead): None')).toBe(true)
+    expect(hasLine(lines, 'add', 'Subagents (Lead): 1 · model-b · Host')).toBe(true)
+    expect(hasLine(lines, 'add', 'Staff: Helper')).toBe(true)
+    expect(hasLine(lines, 'add', 'Roles (Helper): Checker')).toBe(true)
+    expect(hasLine(lines, 'add', `Subscription (Helper): fixed-other · test`)).toBe(true)
+    expect(hasLine(lines, 'remove', `Subscription: ${localSubscriptionKey} · fixed · test`)).toBe(true)
+    expect(hasLine(lines, 'add', `Subscription: ${localSubscriptionKey} · fixed · test`)).toBe(true)
+    expect(hasLine(lines, 'add', `Subscription: ${secondSubscriptionKey} · fixed-other · test`)).toBe(true)
+
+    const acceptedBefore = proposal({
+      key: 'proposal:accepted-staff', value: before, phase: accepted(1), changedIn: 1,
+    })
+    const firstProposal = proposal({
+      key: 'proposal:first-staff', value: after, phase: drafting(), changedIn: 2,
+    })
+    const acceptedProject = project([acceptedBefore, firstProposal])
+    expect(previousAcceptedValue(acceptedProject, new Map(), firstProposal)).toEqual(before)
+    const acceptedLines = pipelineDiff(acceptedProject, new Map(), firstProposal)
+    expect(hasLine(acceptedLines, 'remove', 'Model (Lead): model-a')).toBe(true)
+    expect(hasLine(acceptedLines, 'add', 'Model (Lead): model-b')).toBe(true)
+
+    const planOnly = proposal({ key: 'proposal:new-staff', value: before, phase: drafting() })
+    const firstLines = pipelineDiff(project([planOnly]), new Map(), planOnly)
+    expect(firstLines.every((line) => line.kind === 'add')).toBe(true)
+    expect(hasLine(firstLines, 'add', 'Staff: Lead')).toBe(true)
+    expect(hasLine(firstLines, 'add', `Subscription: ${localSubscriptionKey}`)).toBe(true)
+  })
+})
+
