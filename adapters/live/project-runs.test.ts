@@ -1,23 +1,25 @@
 // Unit tests of `projectRuns` review reconciliation and submission preflight/recovery.
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { Database } from 'bun:sqlite'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
-import { Effect, Schema } from 'effect'
-import { bootstrapSocket, observeBootstrap } from './bootstrap.ts'
+import { Effect, Result, Schema } from 'effect'
+import { bootstrapSocket, observeBootstrap, stopBootstrap } from './bootstrap.ts'
 import { projectRuns } from './project-runs.ts'
 import { withStaffBrief } from '../words/project.ts'
 import {
-  create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, direction, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { Authority, CommitSubmission, submit } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
 import {
-  Brief, ContractText, Direction, ProposalKey, Rationale, Staff, TaskKey, type Of, type Project,
+  Brief, ContractText, Direction, ProposalKey, Rationale, ReadPosition, Staff, TaskKey, staffedIn, type Of, type Project,
 } from '../../core/schema/project.ts'
-import type { Journal } from '../../core/services/project.ts'
+import { digest, type Journal } from '../../core/services/project.ts'
 import {
-  activateTasks, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, send, taskKey, taskLine,
+  activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, send, taskKey, taskLine,
 } from '../../src/store/task.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
@@ -193,4 +195,179 @@ test('an assigned Contract proposal review with no launched child releases and r
     } finally {
       Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(directory), 'kill-server'])
     }
+  })))), 60_000)
+
+const runArea = (dir: string) => join(dir, '.work', 'test', 'project-runs')
+const stopArea = (dir: string) => join(dir, '.work', 'test', 'project-stops')
+const runToken = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
+const reviewRecord = (run: string, queuedIn: number, line: object) => ({
+  _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(runToken(run)), queuedIn, line,
+})
+const bootPane = (dir: string, key: string) => {
+  const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+  const started = mux('new-session', '-d', '-s', 'boot-' + key, 'sleep 90')
+  if (started.exitCode !== 0) throw new Error('Could not start the fake pane ' + key)
+  return mux
+}
+const submitAsOwnerThrough = (journal: Journal, runs: ReturnType<typeof projectRuns>, input: unknown) =>
+  submit(journal, input).pipe(
+    Effect.provideService(Authority, {
+      actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const),
+    }),
+    Effect.provideService(CommitSubmission, runs.commitSubmission),
+  )
+const untilLiveProposalRun = (dir: string, queuedIn: number) => Effect.gen(function* () {
+  for (let index = 0; index < 80; index++) {
+    const live = runRecords(dir).filter(({ key, record }) =>
+      record._tag === 'Review' && record.line._tag === 'Proposal' && record.line.key === fixProposal &&
+      record.queuedIn === queuedIn && observeBootstrap(dir, key) !== 'ended')
+    if (live.length) return live
+    yield* Effect.promise(() => Bun.sleep(50))
+  }
+  throw new Error('Timed out waiting for the recovered proposal child')
+})
+
+test('a leftover stop intent beside a live proposal review child clears without launching a second child', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const state = yield* pendingFixReview(journal)
+    const assigned = state.proposals.get(fixProposal)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned fix review')
+    const queuedIn = assigned.assignment.queuedIn
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    const runKey = '9'.repeat(32)
+    writeFileSync(join(area, runKey + '.json'), JSON.stringify(reviewRecord(runKey, queuedIn,
+      { _tag: 'Proposal', key: fixProposal })))
+    const mux = bootPane(directory, runKey)
+    try {
+      const stops = stopArea(directory)
+      mkdirSync(stops, { recursive: true })
+      writeFileSync(join(stops, 'stop-' + 'a'.repeat(32) + '.json'), JSON.stringify({
+        session: { _tag: 'Session', key: session.key }, queuedIn, line: { _tag: 'Task', key: taskKey },
+      }))
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
+      expect(readdirSync(stops)).toEqual([])
+      expect(runRecords(directory).filter(({ key, record }) =>
+        record._tag === 'Review' && record.line._tag === 'Proposal' && record.line.key === fixProposal &&
+        record.queuedIn === queuedIn && observeBootstrap(directory, key) !== 'ended')).toHaveLength(1)
+    } finally { mux('kill-server') }
+  })))), 60_000)
+
+test('a stale drop submission through projectRuns.commitSubmission is refused before stopping the fix review child or writing a stop intent', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const state = yield* pendingFixReview(journal)
+    const assigned = state.proposals.get(fixProposal)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned fix review')
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    const runKey = '9'.repeat(32)
+    writeFileSync(join(area, runKey + '.json'), JSON.stringify(reviewRecord(runKey, assigned.assignment.queuedIn,
+      { _tag: 'Proposal', key: fixProposal })))
+    const mux = bootPane(directory, runKey)
+    try {
+      const refused = yield* Effect.result(submitAsOwnerThrough(
+        journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
+        {
+          read: ReadPosition.make(Number(state.read) - 1), line: 'Task', key: taskKey, move: 'drop',
+          input: { why: fixWhy, found: { _tag: 'Partly' as const, evidence: [artifactQuote] } },
+        },
+      ))
+      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
+      expect(yield* journal.eventsAfter(state.read)).toEqual([])
+      expect(existsSync(stopArea(directory))).toBe(false)
+      expect(observeBootstrap(directory, runKey)).toBe('live')
+      expect(existsSync(join(area, runKey + '.json'))).toBe(true)
+      expect((yield* readOpenProject(journal)).proposals.get(fixProposal)?.phase).toMatchObject({
+        _tag: 'Reviewing', assignment: { _tag: 'Assigned' },
+      })
+    } finally { mux('kill-server') }
+  })))), 60_000)
+
+test('a takeAsIs stop intent survives a failed append so reconciliation restores one proposal child and retry completes Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const state = yield* pendingFixReview(journal)
+    const assigned = state.proposals.get(fixProposal)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned fix review')
+    const queuedIn = assigned.assignment.queuedIn
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    const runKey = '9'.repeat(32)
+    writeFileSync(join(area, runKey + '.json'), JSON.stringify(reviewRecord(runKey, queuedIn,
+      { _tag: 'Proposal', key: fixProposal })))
+    const mux = bootPane(directory, runKey)
+    const db = new Database(join(path, 'journal.db'))
+    try {
+      db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
+      const takeAsIs = { read: state.read, line: 'Task', key: taskKey, move: 'takeAsIs', input: { why: fixWhy } }
+      const failed = yield* Effect.result(submitAsOwnerThrough(
+        journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief), takeAsIs,
+      ))
+      expect(failed._tag).toBe('Failure')
+      expect(observeBootstrap(directory, runKey)).toBe('ended')
+      expect(existsSync(join(area, runKey + '.json'))).toBe(false)
+      expect(yield* journal.eventsAfter(state.read)).toEqual([])
+      expect(readdirSync(stopArea(directory))).toHaveLength(1)
+      db.exec('DROP TRIGGER interrupted')
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
+      expect(readdirSync(stopArea(directory))).toEqual([])
+      const recovered = yield* untilLiveProposalRun(directory, queuedIn)
+      expect(recovered).toHaveLength(1)
+      const retried = yield* submitAsOwnerThrough(
+        journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief), takeAsIs,
+      )
+      expect(retried.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Owner' } })
+      expect(retried.state.proposals.get(fixProposal)?.phase).toEqual({ _tag: 'Removed' })
+      expect(readdirSync(stopArea(directory))).toEqual([])
+      expect(observeBootstrap(directory, recovered[0]!.key)).toBe('ended')
+      expect(existsSync(join(area, recovered[0]!.key + '.json'))).toBe(false)
+    } finally {
+      chmodSync(area, 0o700)
+      db.close()
+      mux('kill-server')
+    }
+  })))), 60_000)
+
+test('an unlink failure on an ended run record does not abort projectRuns.review before clearing stop intents and removes the record once writable', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    // Start a live host session so hostRunner resolves without depending on TMUX_PANE in process.env.
+    yield* startSession(journal, opened.state, {
+      key: session.key, staff: staff.key, address: session.address, staffedIn: staffedIn(opened.state),
+    })
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    const runKey = '7'.repeat(32)
+    writeFileSync(join(area, runKey + '.json'), JSON.stringify({
+      _tag: 'Staff', session: { _tag: 'Session', key: session.key },
+      verifier: digest(runToken(runKey)), proof: digest('proof'),
+    }))
+    const mux = bootPane(directory, runKey)
+    try {
+      stopBootstrap(directory, runKey)
+      expect(observeBootstrap(directory, runKey)).not.toBe('live')
+      const stops = stopArea(directory)
+      mkdirSync(stops, { recursive: true })
+      writeFileSync(join(stops, 'stop-' + 'b'.repeat(32) + '.json'), JSON.stringify({
+        session: { _tag: 'Session', key: session.key }, queuedIn: 1, line: { _tag: 'Task', key: taskKey },
+      }))
+      chmodSync(area, 0o500)
+      const first = yield* Effect.result(projectRuns(directory, journal, {}, undefined, withStaffBrief).review)
+      chmodSync(area, 0o700)
+      expect(Result.isSuccess(first)).toBe(true)
+      expect(readdirSync(stops)).toEqual([])
+      expect(existsSync(join(area, runKey + '.json'))).toBe(true)
+      yield* projectRuns(directory, journal, {}, undefined, withStaffBrief).review
+      expect(existsSync(join(area, runKey + '.json'))).toBe(false)
+    } finally { chmodSync(area, 0o700); mux('kill-server') }
   })))), 60_000)
