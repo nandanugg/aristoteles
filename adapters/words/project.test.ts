@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import {
-  Address, Brief, CommandOutcome, Direction, DutyText, Evidence, EventNumber, FilePath, Found, Introduction,
+  Address, Brief, CommandOutcome, ContractText, Direction, DutyText, Evidence, EventNumber, FilePath, Found, Introduction,
   LineNumber, Lines, Markdown, Name, Owner, PartDraft, PartitionDraft, PartOrder, Project, Proposal, ProposalEvent, ProposalKey,
   QuestionEvent, QuestionKey, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff, StaffSessionKey,
   Summary, Task, TaskEvent, TaskKey, Timestamp, TokenCount, Words,
   taskPromptCriteria, type ActMove, type Of,
 } from '../../core/schema/project.ts'
+import { noHistory } from '../../core/state/history.ts'
 import { journalGuidance, type Journal } from '../../core/services/project.ts'
 import { Authority, submit } from '../../core/actions/project.ts'
 import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
@@ -900,4 +901,140 @@ describe('relayed acts that apply at once', () => {
     expect(actEffectLines(project, { _tag: 'Start' }).join('\n'))
       .toBe('Accept and activate the onboarding drafts.')
   })
+})
+
+const returnedPreviousResult = {
+  _tag: 'Present' as const,
+  result: {
+    ...taskAttemptResult,
+    answer: 'Checked result',
+    files: [{
+      path: 'b.txt',
+      image: { _tag: 'Present' as const, contents: 'B1\nONLYINPRIORRESULT' },
+      changed: [{ first: 1, last: 1 }],
+    }],
+  },
+}
+
+const returnedPromises = [
+  ContractText.make('v1: the earlier part supplies its result to the later part before integration.'),
+  ContractText.make('v1: the later part reports the integrated change to the parent review.'),
+] as const
+
+const returnedBrokenPromiseFeedback = {
+  _tag: 'BrokenPromise' as const,
+  promises: returnedPromises.map((text) => ({ text, evidence: taskQuote })),
+}
+
+test('projectTaskWords includes a returned Sent task’s previous result file contents', () => {
+  const task = leaf(partKey, 'Returned part', {
+    ...taskSent, previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain('Previous result: Checked result')
+  expect(words).toContain('Previous b.txt:')
+  expect(words).toContain('ONLYINPRIORRESULT')
+})
+
+test('projectTaskWords keeps a returned task’s previous result file contents after pickup in Working', () => {
+  const task = leaf(partKey, 'Returned part', {
+    _tag: 'Working', attempt: taskAttempt, previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain('Previous result: Checked result')
+  expect(words).toContain('Previous b.txt:')
+  expect(words).toContain('ONLYINPRIORRESULT')
+})
+
+test('projectTaskWords lists every broken promise on a returned Sent task', () => {
+  const task = leaf(partKey, 'Returned part', {
+    ...taskSent, feedback: returnedBrokenPromiseFeedback, previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain(`Broken promise: ${returnedPromises[0]}`)
+  expect(words).toContain(`Broken promise: ${returnedPromises[1]}`)
+})
+
+test('projectTaskWords keeps every broken promise on a returned task after pickup in Working', () => {
+  const task = leaf(partKey, 'Returned part', {
+    _tag: 'Working',
+    attempt: { ...taskAttempt, feedback: returnedBrokenPromiseFeedback },
+    previous: returnedPreviousResult,
+  })
+  const words = projectTaskWords(projectOf([task]), task)
+  expect(words).toContain(`Broken promise: ${returnedPromises[0]}`)
+  expect(words).toContain(`Broken promise: ${returnedPromises[1]}`)
+})
+
+test('projectTaskWords lists every broken promise on a Split parent returned for broken promises', () => {
+  const part = leaf(partKey, 'Returned part', taskSent)
+  const root = parent(workerKey, 'Returned parent', [partKey], {
+    _tag: 'Split', feedback: returnedBrokenPromiseFeedback, lastAttempt: { _tag: 'None' },
+  })
+  const words = projectTaskWords(projectOf([root, part]), root)
+  expect(words).toContain(`Broken promise: ${returnedPromises[0]}`)
+  expect(words).toContain(`Broken promise: ${returnedPromises[1]}`)
+})
+
+test('projectTaskWords shows the current owner’s rewritten quote on a returned Sent task without superseded text', () => {
+  const rewrittenEvidence = {
+    source: { _tag: 'Part' as const, task: partKey, doneIn: 5 },
+    observed: { _tag: 'Quote' as const, file: 'shared.txt', lines: { first: 1, last: 1 }, text: 'NEW-TEXT' },
+  }
+  const returned = leaf(partKey, 'Current owner', {
+    _tag: 'Sent',
+    feedback: {
+      _tag: 'Review',
+      breaks: [{
+        _tag: 'Breaks',
+        criterion: { _tag: 'Direction', name: taskDirection.name, brief: taskDirection.brief },
+        evidence: rewrittenEvidence,
+      }],
+    },
+    previous: {
+      _tag: 'Present',
+      result: {
+        ...taskAttemptResult,
+        files: [{
+          path: 'shared.txt',
+          image: { _tag: 'Present', contents: 'NEW-TEXT\nFACT' },
+          changed: [{ first: 1, last: 1 }],
+        }],
+      },
+    },
+    lastAttempt: { _tag: 'None' },
+  })
+  const prior = leaf('task:superseded', 'Superseded part', {
+    _tag: 'Done',
+    result: {
+      ...taskAttemptResult,
+      files: [{
+        path: 'shared.txt',
+        image: { _tag: 'Present', contents: 'OLD-TEXT\nFACT' },
+        changed: [{ first: 1, last: 1 }],
+      }],
+    },
+    outcomes: [],
+    accepted: { _tag: 'Reviewed' },
+  })
+  if (prior.phase._tag !== 'Done') throw new Error('Expected a Done superseded part')
+  const history = {
+    ...noHistory,
+    completed: new Map([[EventNumber.make(4), {
+      task: prior.key,
+      result: { result: prior.phase.result, outcomes: prior.phase.outcomes, accepted: prior.phase.accepted },
+    }]]),
+  }
+  const words = projectTaskWords(projectOf([prior, returned]), returned, null, history)
+  expect(words).toContain('shared.txt:1–1 NEW-TEXT (source task:part at 5)')
+  expect(words).not.toContain('OLD-TEXT')
+})
+
+test('sessionUpdateWords names every broken promise on a Done.back BrokenPromise event', () => {
+  const event = taskEvent(6, {
+    from: 'Done', move: 'back', input: returnedBrokenPromiseFeedback,
+  })
+  const words = String(sessionUpdateWords(projectOf([]), session, event))
+  expect(words).toContain(returnedPromises[0])
+  expect(words).toContain(returnedPromises[1])
 })
