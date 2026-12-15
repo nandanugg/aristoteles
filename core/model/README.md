@@ -33,10 +33,10 @@ returned change be resubmitted Minor and accept without the owner. The model all
 two versions so it stays finite. The AI task review's duplicate and stale guards (`oneReview`, `current`) are carried
 by `reviewSlot`, which assigns a slot once and refuses a finished child that is not the live run.
 
-`relayedAct` covers the direct relay: a relayed owner act records and applies exactly the
-recorded move once, with no ask, decline or risk phase. A duplicate key, stale basis, another
-actor's relay or an infeasible move is refused. Its guard is `moveGuard`; the mutant applies
-a different move than the recorded one.
+`relayedAct` covers the direct relay: the host records the key and move, and applies that
+move to that key once, with no ask, decline or risk phase. A forged, duplicate, stale, late
+or infeasible relay is refused and leaves the recorded and applied domain unchanged. Its
+guard is `moveGuard`; the mutant records one move and applies a different one.
 
 - `bun run spec:check` checks the models and exercises the good and mutant instances
   with the Quint simulator.
