@@ -99,9 +99,14 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       }))
       expect(refused.status).toBe(409)
       expect((yield* Effect.promise(() => refused.json())).code).toBe('WrongMove')
-      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
+      // After activation the direction's artifact difference belongs to the Directions screen:
+      // onboarding itself is the view-only setup page and shows no artifact list.
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#directions', server.url).href))
       yield* Effect.promise(() => browser.read(Number(project.read)))
-      const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
+      const directions = browser.page.locator('section[aria-label="Directions"]')
+      yield* Effect.promise(() => directions.waitFor())
+      const card = directions.locator('button.review-card[data-state="WaitingForOwner"]')
+        .filter({ hasText: 'Write a document' }).first()
       yield* Effect.promise(() => card.dispatchEvent('click'))
       const dialog = browser.page.getByRole('dialog', { name: 'Direction', exact: true })
       const changes = dialog.locator('[aria-label="Artifact changes"]')

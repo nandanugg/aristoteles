@@ -57,9 +57,14 @@ test('a stale direction action keeps its refusal in the dialog', () =>
     let browser
     let release
     try {
-      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
+      // The waiting direction's dialog lives on the post-activation Directions screen; the
+      // onboarding page is view-only and opens no direction dialog.
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#directions', server.url).href))
       yield* Effect.promise(() => browser.read(Number(project.read)))
-      const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
+      const directions = browser.page.locator('section[aria-label="Directions"]')
+      yield* Effect.promise(() => directions.waitFor())
+      const card = directions.locator('button.review-card[data-state="WaitingForOwner"]')
+        .filter({ hasText: 'Write a document' }).first()
       // The page polls while the dialog is open; a DOM click avoids Playwright's actionability
       // retry against a node the poll re-renders, while still running the real handler.
       yield* Effect.promise(() => card.dispatchEvent('click'))
