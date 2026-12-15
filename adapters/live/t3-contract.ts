@@ -150,7 +150,7 @@ const thread = (value: unknown) => {
   if (threadId === undefined || status === undefined || activeRunId === undefined || pending === undefined)
     return null
   return { threadId: Address.Thread.make(threadId), status, activeRunId, pendingRequestCount: pending,
-    settledAt, link: url(found.link) }
+    settledAt, title: word(found.title) ?? null, link: url(found.link) }
 }
 
 export const t3ThreadStart = (
@@ -179,6 +179,7 @@ export const t3ThreadShow = (
     readonly activeRunId: Of<typeof Name> | null
     readonly pendingRequestCount: Of<typeof ReadPosition>
     readonly settledAt: Date | null
+    readonly title: Of<typeof Name> | null
     readonly link: URL | null
   }
   readonly error: Of<typeof Rationale> | null
