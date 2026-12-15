@@ -17,6 +17,7 @@ import { briefedProjectBootstrap } from '../live/bootstrap.ts'
 import { projectRuns } from '../live/project-runs.ts'
 import { withStaffBrief } from '../words/project.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
+import { folderProjectsResponse, listFolderProjects, openFolderProject } from './folder-projects.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 import { watchStopped } from './project-stop.ts'
 import { terminalRequest } from './project-terminal.ts'
@@ -233,6 +234,10 @@ export const startProjectServer = async (
           (request.method !== 'POST' || !ownOrigin(request, requestPort))) return foreignPage()
       switch (url.pathname) {
         case '/health': return Response.json({ dir, name, format: PROJECT_FORMAT, guidance: guidanceHealth(dir), status: guidanceProblem ?? 'ok' })
+        case '/open':
+          return request.method === 'GET'
+            ? openFolderProject(dir, name, url.searchParams.get('project'), vars)
+            : new Response(null, { status: 405 })
         case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
@@ -244,6 +249,8 @@ export const startProjectServer = async (
       const write = request.method === 'POST' && url.pathname === '/api/project/submissions'
       const terminal = url.pathname === '/api/project/terminal'
       if (request.method !== 'GET' && !write && !terminal) return invalid()
+      if (url.pathname === '/api/project/projects')
+        return folderProjectsResponse(await listFolderProjects(dir, vars))
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, name, write ? 'Write' : 'Read', vars)
         const runs = projectRuns(dir, journal, vars, undefined, withStaffBrief)
