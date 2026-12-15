@@ -11,16 +11,19 @@ import { withStaffBrief } from '../words/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
-import { acceptSettings, acceptStaffing, cliProposal, direction, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import {
+  acceptSettings, acceptStaffing, cliProposal, direction, evidence, minorRisk, settingsValue, stagesAndRelations,
+} from '../../src/store/proposal.probe.ts'
 import { Authority, CommitSubmission, submit } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
+import { recordTaskCommands } from '../../core/actions/task.ts'
 import {
   Brief, ContractText, Direction, ProposalKey, Rationale, ReadPosition, Staff, TaskKey, staffedIn, type Of, type Project,
 } from '../../core/schema/project.ts'
 import { digest, type Journal } from '../../core/services/project.ts'
 import {
-  activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, send, taskKey, taskLine,
+  activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine,
 } from '../../src/store/task.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
@@ -485,3 +488,100 @@ test('projectRuns.review replaces an unreadable proposal review child once the p
       _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn },
     })
   }))))), 60_000)
+
+const firstPart = TaskKey.make('task:first')
+const reviewContract = (journal: Journal, project: Project, proposal: Of<typeof ProposalKey>) => {
+  const phase = project.proposals.get(proposal)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+    throw new Error('Expected the contract review')
+  return cliProposal(journal, project, {
+    read: project.read, line: 'Proposal', key: proposal, move: 'review',
+    input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
+}
+const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
+  let state = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
+  state = (yield* staffInput(journal, {
+    line: 'Task', key, read: state.read, move: 'next',
+    input: {
+      attempt: 1, answer: 'Checked result',
+      files: [{
+        path: 'first.txt',
+        image: { _tag: 'Present' as const, contents: '7\n8' },
+        changed: [{ first: 1, last: 1 }],
+      }],
+    },
+  })).state
+  state = (yield* recordTaskCommands(journal, key, state.read, [])).state
+  const child = yield* startChild(journal, state, key, session, 'Review')
+  return (yield* submit(journal, {
+    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+  }).pipe(Effect.provideService(Authority, {
+    actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })),
+  }))).state
+})
+
+test('accepting a superseding contract through projectRuns.commitSubmission stops the assigned recheck child, deletes its run record, keeps the staff session live, and appends release and recheck', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    let state = yield* shellProjectFor(journal)
+    state = yield* openParent(journal, state)
+    const v1 = ProposalKey.make('proposal:v1')
+    const v2 = ProposalKey.make('proposal:v2')
+    const v3 = ProposalKey.make('proposal:v3')
+    state = yield* pendingContract(journal, state, v1)
+    state = (yield* reviewContract(journal, state, v1)).state
+    state = yield* finishPart(journal, state, firstPart)
+    state = yield* pendingContract(journal, state, v2)
+    state = (yield* reviewContract(journal, state, v2)).state
+    state = (yield* recordTaskCommands(journal, firstPart, state.read, [])).state
+    state = (yield* startChild(journal, state, firstPart, session, 'Review')).state
+    const assigned = state.tasks.get(firstPart)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned recheck child')
+
+    state = yield* pendingContract(journal, state, v3)
+    const pending = state.proposals.get(v3)
+    if (pending?.phase._tag !== 'Reviewing' || pending.phase.assignment._tag !== 'Assigned')
+      throw new Error('Expected the superseding contract review')
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    const childRun = '7'.repeat(32)
+    writeFileSync(join(area, childRun + '.json'), JSON.stringify(reviewRecord(
+      childRun, assigned.assignment.queuedIn, { _tag: 'Task', key: firstPart },
+    )))
+    const staffPane = session.key.slice('session:'.length)
+    const mux = bootPane(directory, childRun)
+    try {
+      const startedStaff = mux('new-session', '-d', '-s', 'boot-' + staffPane, 'sleep 90')
+      if (startedStaff.exitCode !== 0) throw new Error('Could not start the fake staff pane')
+      const runs = projectRuns(directory, journal, {}, undefined, withStaffBrief)
+      const before = state.read
+      const accepted = yield* submit(journal, {
+        read: before, line: 'Proposal', key: pending.key, move: 'review',
+        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+      }).pipe(
+        Effect.provideService(Authority, {
+          actor: Effect.succeed({
+            _tag: 'Review' as const, session, line: 'Proposal' as const,
+            key: pending.key, queuedIn: pending.phase.assignment.queuedIn,
+          }),
+        }),
+        Effect.provideService(CommitSubmission, runs.commitSubmission),
+      )
+      expect(observeBootstrap(directory, childRun)).toBe('ended')
+      expect(existsSync(join(area, childRun + '.json'))).toBe(false)
+      expect(observeBootstrap(directory, staffPane)).toBe('live')
+      expect(accepted.state.sessions.get(session.key)?._tag).toBe('Live')
+      expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
+        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck'],
+      ])
+      const phase = accepted.state.tasks.get(firstPart)?.phase
+      if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+        throw new Error('Expected the released recheck')
+      expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual(
+        [...promises(String(v3))],
+      )
+    } finally { mux('kill-server') }
+  })))), 60_000)
