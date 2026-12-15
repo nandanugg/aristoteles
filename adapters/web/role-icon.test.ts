@@ -37,7 +37,7 @@ test('a role icon falls back to the initial mark on a broken URL and recovers on
         ])
       })))
       const page = await browser.newPage()
-      await page.goto(server.url.href)
+      await page.goto(new URL('#waits', server.url).href)
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const roles = page.getByRole('dialog', { name: 'Settings', exact: true })
         .locator('section[aria-label="Roles"]')

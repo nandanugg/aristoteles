@@ -35,7 +35,7 @@ test('the started gear shows Project settings read-only without a form', () =>
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#board', server.url).href))
       const page = browser.page
       yield* Effect.promise(() => browser.read(Number(live.read)))
       yield* Effect.promise(() => page.locator('.board-page').waitFor())

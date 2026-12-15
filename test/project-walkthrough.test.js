@@ -767,9 +767,9 @@ exec sleep 900
       expect(await activate.locator('[aria-label="Approved artifacts"]').count()).toBe(0)
       expect(await activate.getByRole('button', { name: 'Review activation files', exact: true }).count()).toBe(0)
       await activate.getByRole('button', { name: 'Accept and activate', exact: true }).click()
-      // Activation starts work: the page moves to the board and the project is Started with
-      // its bound host, with no separate Start work owner control.
-      await page.locator('.board-page').waitFor({ timeout: 10000 })
+      // Activation starts work: the legacy board screen is one old link away and the project
+      // is Started with its bound host, with no separate Start work owner control.
+      await browser.go('board', screen.board)
       await screen.board.getByText('No task yet.', { exact: true }).waitFor()
       const hostTokenFile = join(captures, 'host')
       const hostIntroFile = join(captures, 'host.intro')

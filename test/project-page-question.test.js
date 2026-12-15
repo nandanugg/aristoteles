@@ -149,7 +149,7 @@ test('the served page draws a staffing-proposal question on Onboarding and Waits
 
     // The same read-only card on the Waits screen reads the proposal too; both call sites
     // used to omit the project prop and threw during render.
-    await browser.page.getByRole('button', { name: /^Waits for you/u }).click()
+    await browser.page.evaluate(() => { location.hash = '#waits' })
     const waitCard = browser.page.getByRole('article', { name: 'Which staffing plan?' })
     await waitCard.waitFor()
     await waitCard.getByText('Proposal · Staffing', { exact: true }).waitFor()
@@ -158,13 +158,13 @@ test('the served page draws a staffing-proposal question on Onboarding and Waits
     expect(await browser.page.locator('form, input, select, textarea').count()).toBe(0)
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
 
-    await browser.page.getByRole('button', { name: 'Onboarding', exact: true }).click()
-    await browser.page.getByRole('heading', { name: /Set up /u }).waitFor()
+    await browser.page.evaluate(() => { location.hash = '#onboarding' })
+    await browser.page.getByRole('heading', { name: 'Onboarding', exact: true }).waitFor()
     await stepper.waitFor()
     await onboardingCard.waitFor()
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
     // The Waits screen still carries the question after the redraw.
-    await browser.page.getByRole('button', { name: /^Waits for you/u }).click()
+    await browser.page.evaluate(() => { location.hash = '#waits' })
     await waitCard.waitFor()
     await Bun.sleep(150)
     expect(await waitCard.count()).toBe(1)

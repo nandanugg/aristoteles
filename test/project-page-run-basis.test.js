@@ -177,7 +177,7 @@ const basisDone = (dir, path, journal) => Effect.gen(function* () {
 
 const openPage = (dir, path, project) => Effect.gen(function* () {
   const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
-  const browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+  const browser = yield* Effect.promise(() => openProjectPage(new URL('#board', server.url).href))
   yield* Effect.promise(() => browser.read(Number(project.read)))
   return { server, browser }
 })

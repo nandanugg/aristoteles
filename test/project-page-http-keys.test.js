@@ -44,7 +44,8 @@ test('the page draws read-only settings and accepts owner submissions without cr
       const pageStatus = yield* Effect.promise(() => page.locator('.page-status').textContent())
       expect(pageStatus).toBe('')
       yield* Effect.promise(() => page.getByRole('heading', { name: '1. Directions', exact: true }).waitFor())
-      yield* Effect.promise(() => page.getByText('View only · changes go through the host', { exact: true }).waitFor())
+      yield* Effect.promise(() => page.getByRole('heading', { name: 'Onboarding', exact: true }).waitFor())
+      yield* Effect.promise(() => page.locator('header.lean .crumb').waitFor())
       expect(yield* Effect.promise(() => page.locator('.stepper button').count())).toBe(5)
       expect(yield* Effect.promise(() => page.getByRole('tab').count())).toBe(0)
       const markers = yield* Effect.promise(() => page.locator('marker').evaluateAll((nodes) => nodes.map((node) => node.id)))
@@ -84,8 +85,11 @@ test('the page draws read-only settings and accepts owner submissions without cr
         summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
       })
 
-      // The Started gear's Project settings are read-only: values stay visible, no form controls.
-      yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).dispatchEvent('click'))
+      // The legacy gear's Project settings are read-only: values stay visible, no form controls.
+      yield* Effect.promise(() => page.evaluate(() => { location.hash = '#waits' }))
+      const settingsButton = page.getByRole('button', { name: 'Settings', exact: true })
+      yield* Effect.promise(() => settingsButton.waitFor())
+      yield* Effect.promise(() => settingsButton.click())
       const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
       yield* Effect.promise(() => dialog.waitFor())
       const settings = dialog.getByRole('region', { name: 'Project settings' })

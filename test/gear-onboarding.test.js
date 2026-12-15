@@ -23,10 +23,9 @@ test('the onboarding gear shows Project settings read-only without a form', () =
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#waits', server.url).href))
       const page = browser.page
       yield* Effect.promise(() => browser.read(Number(live.read)))
-      yield* Effect.promise(() => page.getByRole('heading', { name: 'Set up test', exact: true }).waitFor())
       yield* Effect.promise(() => page.locator('button[aria-label="Settings"]').click())
       const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
       yield* Effect.promise(() => dialog.waitFor())

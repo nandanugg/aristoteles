@@ -41,7 +41,7 @@ test('the modal focuses Close, traps Tab and restores focus on close', () =>
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#waits', server.url).href))
       const page = browser.page
       yield* Effect.promise(async () => {
         await browser.read(Number(live.read))

@@ -318,8 +318,9 @@ fi
     }
     started = Date.now()
     await button('Accept and activate').click()
-    // Activation starts work: the page moves to the board and the project is Started with
-    // its bound host, with no separate Start work owner control.
+    // Activation starts work: the legacy board screen is one old link away and the project
+    // is Started with its bound host, with no separate Start work owner control.
+    await browser.page.evaluate(() => { location.hash = '#board' })
     await browser.page.locator('.board-page').waitFor({ timeout: 10000 })
     await until(async () => (await state()).phase._tag === 'Started', 'project Started')
     measures.push(['activation to binding', Date.now() - started])

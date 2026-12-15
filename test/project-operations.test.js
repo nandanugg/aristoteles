@@ -269,7 +269,7 @@ test('the page shows the operation list and the failures by kind', () =>
     const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     let browser
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#board', server.url).href))
       yield* Effect.promise(() => browser.read(Number(state.read)))
       const operations = browser.page.locator(`[id=${JSON.stringify(secondKey)}]`).getByRole('region', { name: 'Operations' })
       yield* Effect.promise(() => browser.page.locator(`[id=${JSON.stringify(secondKey)}] .task-open`).click())

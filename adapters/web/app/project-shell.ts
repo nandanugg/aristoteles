@@ -79,7 +79,7 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
     const onHash = () => setScreen(screenOf(project))
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-  }, [project])
+  }, [project.phase._tag])
   // The board follows the phase live: once work starts, Set up gives way without a reload.
   // A page opened directly at #onboarding on an already started project keeps its hash.
   const previousPhase = useRef(project.phase._tag)
