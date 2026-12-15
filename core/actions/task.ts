@@ -32,7 +32,7 @@ export const reportWork = (
 export const taskViewerModel = (
   project: Project, task: Task, actor: AuthenticatedActor,
 ): Of<typeof ModelName> | undefined => {
-  if (actor._tag === 'Human') return undefined
+  if (actor._tag === 'Human' || actor._tag === 'Host') return undefined
   if (actor._tag === 'Review') {
     const staff = taskReviewStaff(project, task)
     return staff ? staffModelForRole(staff, taskReviewer(task)) : undefined

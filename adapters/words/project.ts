@@ -177,8 +177,9 @@ const characteristicsWords = (
     const sender = staffOf(project, key)
     if (sender) add('sender', staffModelForRole(sender, key))
   } else {
-    const host = staffOf(project, hostRole(project).key)
-    if (host) add('sender', host.model)
+    const hostRoleKey = hostRole(project).key
+    const host = staffOf(project, hostRoleKey)
+    if (host) add('sender', staffModelForRole(host, hostRoleKey))
   }
   const reviewRole = taskReviewer(task)
   const reviewer = taskReviewStaff(project, task)
