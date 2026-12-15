@@ -1076,11 +1076,12 @@ export const projectCardWaitWords = (wait: OwnerWait): string => {
   }
 }
 
-export const projectCardWaitLines = (waits: readonly OwnerWait[]): readonly string[] => {
-  if (waits.length === 0) return [projectCardNothingNeedsYou]
-  const visible = waits.slice(0, PROJECT_CARD_WAIT_LIMIT).map(projectCardWaitWords)
+export const projectCardWaitLines = (waits: readonly OwnerWait[]): readonly Of<typeof Words>[] => {
+  if (waits.length === 0) return [Words.make(projectCardNothingNeedsYou)]
+  const visible = waits.slice(0, PROJECT_CARD_WAIT_LIMIT)
+    .map((wait) => Words.make(projectCardWaitWords(wait)))
   const hidden = waits.length - visible.length
-  return hidden > 0 ? [...visible, projectCardMoreWords(hidden)] : visible
+  return hidden > 0 ? [...visible, Words.make(projectCardMoreWords(hidden))] : visible
 }
 
 // The work page's lost-connection banner words (P24): the page passes its stale moment
@@ -1119,14 +1120,15 @@ export const pipelineKindWords = (kind: PipelineKindTag): string => {
 }
 
 export const pipelineHeaderParts = (changes: number, waits: number): {
-  readonly heading: string
-  readonly detail: string
+  readonly heading: Of<typeof Words>
+  readonly detail: Of<typeof Words>
   readonly words: Of<typeof Words>
 } => {
   const change = `${changes} change${changes === 1 ? '' : 's'}`
   const wait = waits > 0 ? ` · ${waits} wait${waits === 1 ? '' : 's'} for you` : ''
   const detail = ` · ${change}${wait}`
-  return { heading: pipelineHeadingWords, detail, words: Words.make(`${pipelineHeadingWords}${detail}`) }
+  return { heading: Words.make(pipelineHeadingWords), detail: Words.make(detail),
+    words: Words.make(`${pipelineHeadingWords}${detail}`) }
 }
 export const pipelineHeaderWords = (changes: number, waits: number): Of<typeof Words> =>
   pipelineHeaderParts(changes, waits).words
@@ -1138,10 +1140,10 @@ export const pipelineRiskWords = (risk: Risk): string =>
 
 export const pipelineKindRiskParts = (
   kind: PipelineKindTag, risk: string | undefined,
-): { readonly kind: string; readonly separator: string; readonly risk: string | undefined } => ({
-  kind: pipelineKindWords(kind),
+): { readonly kind: Of<typeof Words>; readonly separator: '' | ' · '; readonly risk: Of<typeof Words> | undefined } => ({
+  kind: Words.make(pipelineKindWords(kind)),
   separator: risk === undefined ? '' : ' · ',
-  risk,
+  risk: risk === undefined ? undefined : Words.make(risk),
 })
 
 export const pipelineByAuthorWords = (author: string): string => `by ${author}`
