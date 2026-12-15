@@ -132,7 +132,7 @@ test('work guidance list and show read the shared store', () => withJournal(asyn
     const out: string[] = []
     const err: string[] = []
     const status = await runProjectCli(argv, {
-      cwd: directory, env: {}, out: (line) => out.push(line), err: (line) => err.push(line), isTTY: false,
+      cwd: directory, env: {}, out: (line) => out.push(line), err: (line) => err.push(line),
     })
     return { status, out: out.join('\n'), err: err.join('\n') }
   }

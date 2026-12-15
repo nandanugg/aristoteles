@@ -39,11 +39,11 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Metered`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner`, `Quiet` |
 | Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
-| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Removed`, `Result` |
-| Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
+| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Relaunch`, `Removed`, `Result` |
+| Tag | `Reported`, `Repository`, `Responsibility`, `Resume`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `Rollback`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Run`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Stopped`, `Subagent`, `System`, `Task`, `TooBig` |
-| Tag | `Tries`, `Succeeded`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
+| Tag | `Tries`, `Succeeded`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Usage`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Read`, `Watched`, `Write`, `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested` |
 | Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
@@ -64,7 +64,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `since`, `source` |
-| Field | `staff`, `staffedIn`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
+| Field | `staff`, `staffedIn`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout`, `step` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `wait`, `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
@@ -115,3 +115,4 @@ table above only.
 | Brief | `Brief` = the staff instruction text; carried as `brief` on Task, TaskDraft, PartDraft, Stage, Direction, Standard, Rule and Artifact, as `handsOver` and `expectsBack` on Relation, and on the Raised task correction (`work send-back`) and relayed `Back` move together with `summary` |
 | Summary | `Summary` = `{ lead, points }`: owner-facing text in Pyramid order, one `lead` sentence then a non-empty list of supporting `points`; carried on Direction, Standard, Responsibility, Relation, Task (and TaskDraft/PartDraft), and on the Raised task correction (`work send-back`) and relayed `Back` move together with `brief` |
 | Page connection | `PageConnection` = `Live { at } | Stale { since }`: the browser's last successful page read; never journaled |
+| Relayed move | `ActMove` = `Answer | SendBack | Back | TakeAsIs | TryAgain | Drop | Accept | Settings | AddBudget | Remove | Start | Split | Usage { session, tokens } | Activation { step: Resume | Relaunch | Rollback }` |

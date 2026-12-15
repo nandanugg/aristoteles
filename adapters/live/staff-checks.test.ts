@@ -507,7 +507,7 @@ test('only the staff stopped confirmation records Stopped after a stop request',
       const err: string[] = []
       const code = yield* Effect.promise(() => runProjectCli(
         ['stopped', taskKey, '--on=' + requested.state.read, '--file=stopped.yaml'], {
-          cwd: dir, env: { ...process.env, ARISTOTELES_TOKEN: token }, isTTY: false,
+          cwd: dir, env: { ...process.env, ARISTOTELES_TOKEN: token },
           out: (line) => out.push(line), err: (line) => err.push(line),
         }))
       expect(err).toEqual([])

@@ -901,6 +901,31 @@ describe('relayed acts that apply at once', () => {
     expect(actEffectLines(project, { _tag: 'Start' }).join('\n'))
       .toBe('Accept and activate the onboarding drafts.')
   })
+
+  test('actMoveWords names a Usage move with its token count and session', () => {
+    expect(actMoveWords({ _tag: 'Usage', session: relayer, tokens: TokenCount.make(250) }))
+      .toBe(`Record 250 tokens for session ${relayer}`)
+  })
+
+  test('actMoveWords names an Activation move with its step', () => {
+    expect(actMoveWords({ _tag: 'Activation', step: 'Resume' })).toBe('Resume activation')
+    expect(actMoveWords({ _tag: 'Activation', step: 'Relaunch' })).toBe('Relaunch activation')
+    expect(actMoveWords({ _tag: 'Activation', step: 'Rollback' })).toBe('Rollback activation')
+  })
+
+  test('actEffectLines names a Usage move with its token count and session', () => {
+    expect(actEffectLines(project, { _tag: 'Usage', session: relayer, tokens: TokenCount.make(250) }).join('\n'))
+      .toBe(`Record 250 tokens for session ${relayer}.`)
+  })
+
+  test('actEffectLines names an Activation move with its step', () => {
+    expect(actEffectLines(project, { _tag: 'Activation', step: 'Resume' }).join('\n'))
+      .toBe('Resume project activation.')
+    expect(actEffectLines(project, { _tag: 'Activation', step: 'Relaunch' }).join('\n'))
+      .toBe('Relaunch project activation.')
+    expect(actEffectLines(project, { _tag: 'Activation', step: 'Rollback' }).join('\n'))
+      .toBe('Rollback project activation.')
+  })
 })
 
 const returnedPreviousResult = {

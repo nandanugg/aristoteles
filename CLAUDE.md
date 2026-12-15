@@ -105,7 +105,7 @@ declined act.
   takes no owner decision after onboarding, only browser-local display preferences (theme,
   animation, and sound on alerts); owner steps go through the host's relayed acts (`Answer`,
   `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`, `SendBack`, `Back`, `TryAgain`,
-  `Settings`, `Split`) and apply at once.
+  `Settings`, `Split`, `Usage`, `Activation`) and apply at once, with no separate owner terminal.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
   waits are listed in `core/derived/project/owner-waits.ts`; the page shows them on the project
   cards and raised task cards, read-only; the owner answers through the host.

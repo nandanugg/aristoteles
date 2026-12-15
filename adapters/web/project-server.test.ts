@@ -143,7 +143,7 @@ test('the shipped CLI reports a fileless result and the page carries its command
     const status = await Effect.runPromise(Effect.promise(() => runProjectCli(
       ['report', token, taskKey, '--on=' + read, '--file=report.yaml'],
       {
-        cwd: dir, isTTY: true, env: { ...process.env, ARISTOTELES_TOKEN: token },
+        cwd: dir, env: { ...process.env, ARISTOTELES_TOKEN: token },
         out: (text) => printed.push(text), err: (text) => printed.push(text),
       },
     )))
@@ -683,7 +683,7 @@ test('work wait observes a ReadyToReview parent’s command rule into Reviewing'
   })))
   writeFileSync(join(dir, 'marker'), '3')
   const status = await runProjectCli(['wait', '--noguide'], {
-    cwd: dir, isTTY: true, env: { ...process.env }, out: () => {}, err: () => {},
+    cwd: dir, env: { ...process.env }, out: () => {}, err: () => {},
   })
   expect(status).toBe(0)
   const waiting = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))

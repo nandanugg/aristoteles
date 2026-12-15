@@ -121,7 +121,7 @@ const runWait = (
   const out: string[] = []
   const err: string[] = []
   const pending = runProjectCli(args, {
-    cwd: dir, env, isTTY: false,
+    cwd: dir, env,
     out: (line) => out.push(line), err: (line) => err.push(line),
   })
   const result = Promise.race([pending, Bun.sleep(8_000).then(() => 'timeout' as const)])

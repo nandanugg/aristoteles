@@ -9,7 +9,7 @@ import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory, recordStaffCheck } from '../../core/actions/staff-session.ts'
 import { taskViewerModel } from '../../core/actions/task.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFindings, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFindings, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFindings, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFindings, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -33,12 +33,12 @@ import { schemaTextLines } from './schema-text.ts'
 import { guideText, refusalHint } from '../../guides/registry.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
-  projectAddBudgetCommand, projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand,
+  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand,
   projectSendCommand, projectTrackCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { resolveProjectFromArgv } from './work-project.ts'
-import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, sessionUpdateWords, staffLivenessWarningWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
+import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, sessionUpdateWords, staffLivenessWarningWords, staffWaitingWords, TaskBriefText, taskCriterionWords, tellHostWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -376,13 +376,8 @@ const projectCommand = (
     return yield* Effect.sync(() => [installSkill(io.cwd)])
 
   const ownerShell = () => !token && !env.ARISTOTELES_SESSION
-  // Setup commands need only the owner's shell; an owner choice needs the owner's terminal,
-  // so the host cannot make it from its own AI shell.
-  const ownerTerminal = () => ownerShell() && io.isTTY
-  const ownerProblem = () => token || env.ARISTOTELES_SESSION
-    ? refuse('WrongActor', Rationale.make('Use the owner’s terminal without a staff session or token.'))
-    : refuse('WrongActor', Rationale.make('The owner’s terminal is required for this choice.'))
-  const requireOwnerTerminal = () => ownerTerminal() ? Effect.void : Effect.fail(ownerProblem())
+  const ownerProblem = () =>
+    refuse('WrongActor', Rationale.make('Use the owner’s shell without a staff session or token.'))
   const open = command === 'onboard' && act === 'open'
   const file = () => {
     const name = parsed.one('file')
@@ -486,7 +481,7 @@ const projectCommand = (
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'ping', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'add-budget', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
+  const allowed = ['onboard', 'status', 'ping', 'project', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
   const ping = command === 'ping'
   if (ping && (act !== undefined || subject !== undefined || parsed.flags.length > 0))
@@ -570,33 +565,11 @@ const projectCommand = (
     return ['Read ' + project.read, JSON.stringify(Schema.encodeSync(Proposal)(proposal), null, 2)]
   }
   if (command === 'usage') {
-    if (subject !== undefined || extra.length) return yield* Effect.fail(invalid())
-    const session = act as Of<typeof StaffSessionKey> | undefined
-    const flags = parsed.flags
-    const proper = flags.every(([key, value]) =>
-      (key === 'model' && value === true) || (key === 'tokens' && typeof value === 'string')) &&
-      new Set(flags.map(([key]) => key)).size === flags.length
-    if (!proper) return yield* Effect.fail(invalid())
-    const measured = parsed.one('tokens')
-    // The per-model view is read-only and needs no session. A manual report names its own
-    // session and only corrects that paused or ended observation.
-    if (session === undefined) {
-      if (measured !== undefined || !flags.some(([key]) => key === 'model')) return yield* Effect.fail(invalid())
-      yield* actor
-      return [...projectUsageWords(project, yield* journal.eventsAfter(ReadPosition.make(0)))]
-    }
-    if (measured === undefined || !Schema.is(StaffSessionKey)(session))
+    if (act !== undefined || subject !== undefined || extra.length) return yield* Effect.fail(invalid())
+    if (parsed.flags.length !== 1 || parsed.flags[0]![0] !== 'model' || parsed.flags[0]![1] !== true)
       return yield* Effect.fail(invalid())
-    // A manual report is an owner-terminal act, never the host's or a staff token's.
-    yield* requireOwnerTerminal()
-    if (!/^\d+$/u.test(measured)) return yield* Effect.fail(invalid())
-    const tokens = yield* decode(TokenCount, Number(measured))
-    const committed = yield* runs.sessions.recordUsage(session, tokens)
-    if (!committed) return yield* Effect.fail(refuse('WrongMove', Rationale.make(
-      'That session cannot record usage.')))
-    const view = yield* readProject(journal)
-    return [`Recorded ${tokens} tokens on ${session}.`, ...commitWords(committed),
-      ...projectUsageWords(view, yield* journal.eventsAfter(ReadPosition.make(0)))]
+    yield* actor
+    return [...projectUsageWords(project, yield* journal.eventsAfter(ReadPosition.make(0)))]
   }
   if (command === 'session' && known([])) {
     yield* requireOwner
@@ -646,15 +619,6 @@ const projectCommand = (
     }
     return yield* Effect.fail(invalid())
   }
-  if (command === 'activation' && known([]) && !subject && (act === 'resume' || act === 'relaunch' || act === 'rollback')) {
-    yield* requireOwnerTerminal()
-    yield* requireOwner
-    yield* requireTools(['tmux'])
-    yield* resumeProjectActivation(journal,
-      projectActivationOperations(io.cwd, journal, briefedProjectBootstrap(
-        io.cwd, journal.directory, liveProjectBootstrap(io.cwd), withStaffBrief)), act)
-    return ['Activation updated.']
-  }
   if (command === 'wait' && !act && !subject && known(['on'])) {
     const on = parsed.flags.length ? yield* read() : undefined
     const by = yield* actor
@@ -688,14 +652,14 @@ const projectCommand = (
     if (by._tag === 'Human') {
       const { project: view, events, history } = yield* readProjectWithHistory(journal)
       const waits = ownerWaits(view, view.owner, events, yield* DateTime.now, history)
-      // A run spent on its budget waits for the owner's addition — whether already Raised or
-      // crossed while idle — shown as the exact command like every other due owner step.
+      // A run spent on its budget waits for the owner's decision — whether already Raised or
+      // crossed while idle — relayed through the host.
       const budget = waits.flatMap((wait) =>
         wait.for === 'Choose' && wait.subject._tag === 'Task' && (
           (wait.subject.task.phase._tag === 'Raised' && raisedReason(wait.subject.task.phase) === 'Budget') ||
           wait.subject.task.phase._tag === 'Sent' || wait.subject.task.phase._tag === 'Working' ||
           wait.subject.task.phase._tag === 'Split')
-          ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
+          ? [`${wait.subject.task.key} spent its run budget. ${tellHostWords('decide', ['add budget', 'drop the task'])}`] : [])
       const down = yield* pageServerDown()
       return [...(yield* waitWarnings(view, events, history)), ...budget,
         ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []),
@@ -885,25 +849,6 @@ const projectCommand = (
   }
   if (command === 'brief' && act && !subject && known([]))
     return [yield* projectBriefCommand(journal, act).pipe(asActor)]
-  if (command === 'add-budget' && act && !subject && known(['on', 'tokens', 'minutes'])) {
-    // Extending a limit is the owner's choice, like take-as-is and drop. Each dimension is
-    // optional; a given one is a positive integer (0 is not a limit) and blank is Unlimited.
-    yield* requireOwnerTerminal()
-    const key = yield* decode(TaskKey, act)
-    const rawTokens = parsed.one('tokens')
-    const rawMinutes = parsed.one('minutes')
-    if (rawTokens === undefined && rawMinutes === undefined) return yield* Effect.fail(invalid())
-    const positive = (raw: string) => /^[1-9]\d*$/u.test(raw)
-    if ((rawTokens !== undefined && !positive(rawTokens)) || (rawMinutes !== undefined && !positive(rawMinutes)))
-      return yield* Effect.fail(invalid())
-    const tokens = rawTokens === undefined
-      ? { _tag: 'Unlimited' as const }
-      : { _tag: 'Limited' as const, max: yield* decode(TokenCount, Number(rawTokens)) }
-    const minutes = rawMinutes === undefined
-      ? { _tag: 'Unlimited' as const }
-      : { _tag: 'Limited' as const, max: yield* decode(BudgetMinutes, Number(rawMinutes)) }
-    return commitWords(yield* projectAddBudgetCommand(journal, key, yield* read(), { tokens, minutes }).pipe(asActor))
-  }
 
   if (command === 'project' && act === 'delete' && subject && !parsed.one('file') &&
       parsed.flags.every(([key]) => key === 'confirm')) {
@@ -915,8 +860,22 @@ const projectCommand = (
   const basis = yield* read()
   const write = (input: Submission) => submit(journal, input).pipe(asActor)
   if (command === 'act') {
-    if (act === 'relay' && !subject && known(['on', 'file']))
-      return commitWords(yield* projectActCommand(journal, basis, yield* file()).pipe(asActor))
+    if (act === 'relay' && !subject && known(['on', 'file'])) {
+      const committed = yield* projectActCommand(journal, basis, yield* file()).pipe(asActor)
+      if (committed.event.line === 'Act' && committed.event.input.move._tag === 'Activation') {
+        const activationAction = { Resume: 'resume', Relaunch: 'relaunch', Rollback: 'rollback' } as const
+        const action = activationAction[committed.event.input.move.step]
+        const runActivation = io.activation ?? ((target: Journal, step: 'resume' | 'relaunch' | 'rollback') =>
+          Effect.gen(function* () {
+            yield* requireTools(['tmux'])
+            yield* resumeProjectActivation(target,
+              projectActivationOperations(io.cwd, target, briefedProjectBootstrap(
+                io.cwd, target.directory, liveProjectBootstrap(io.cwd), withStaffBrief)), step)
+          }))
+        yield* runActivation(journal, action)
+      }
+      return commitWords(committed)
+    }
     return yield* Effect.fail(invalid())
   }
   if (command === 'stopped' && act && !subject && known(['on', 'file'])) {
@@ -958,19 +917,7 @@ const projectCommand = (
     const result = yield* projectOnboard(journal, basis, yield* file(), runs.review).pipe(asActor)
     return commitWords(result)
   }
-  if (command === 'onboard' && (act === 'accept' || act === 'remove' || act === 'send-back') &&
-      known(act === 'send-back' ? ['on', 'why'] : ['on'])) {
-    yield* requireOwnerTerminal()
-    const key = yield* decode(ProposalKey, subject)
-    const proposal = { read: basis, line: 'Proposal', key } as const
-    const request: Submission = act === 'send-back'
-      ? { ...proposal, _tag: 'sendBack', move: 'sendBack', input: { why: yield* decode(Rationale, parsed.one('why')) } }
-      : act === 'accept'
-        ? { ...proposal, _tag: 'accept', move: 'accept', input: {} }
-        : { ...proposal, _tag: 'remove', move: 'remove', input: {} }
-    return commitWords(yield* write(request))
-  }
-  if (act && !subject && (command === 'assess' || command === 'try-again' || command === 'take-as-is' || command === 'drop')) {
+  if (act && !subject && (command === 'assess' || command === 'try-again' || command === 'drop')) {
     const key = yield* decode(TaskKey, act)
     const head = { read: basis, line: 'Task', key } as const
     if (command === 'assess' && known(['on', 'file'])) {
@@ -979,15 +926,9 @@ const projectCommand = (
     }
     if (command === 'try-again' && known(['on']))
       return commitWords(yield* write({ ...head, _tag: 'tryAgain', move: 'tryAgain', input: {} }))
-    if (command === 'take-as-is' && known(['on', 'why'])) {
-      yield* requireOwnerTerminal()
-      const why = yield* decode(Rationale, parsed.one('why'))
-      const committed = yield* write({ ...head, _tag: 'takeAsIs', move: 'takeAsIs', input: { why } })
-      yield* Effect.result(runs.review)
-      return commitWords(committed)
-    }
     if (command === 'drop' && known(['on', 'why', 'file'])) {
-      if (ownerShell() && !io.isTTY) return yield* Effect.fail(ownerProblem())
+      if (ownerShell())
+        return yield* Effect.fail(refuse('WrongActor', Rationale.make('Only a staff sender runs drop directly; tell the host to relay a Drop act.')))
       const named = parsed.one('file')
       // A dropped task's drop is the settle move: the sender reports the missing finding.
       const settled = project.tasks.get(key)?.phase
@@ -1040,13 +981,13 @@ const projectCommand = (
 
 // The process's own surface at the CLI boundary: the directory, the environment, and the writers.
 // It is a parameter shape, not a ruled contract: every command decodes its input and refuses a
-// bad one. `isTTY` distinguishes the owner's terminal from the host's shell; owner choices gate on it.
+// bad one.
 export const runProjectCli = async (argv: readonly string[], io: {
   readonly cwd: string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly out: (line: string) => void
   readonly err: (line: string) => void
-  readonly isTTY: boolean
+  readonly activation?: (journal: Journal, action: 'resume' | 'relaunch' | 'rollback') => Effect.Effect<void, Refusal>
 }): Promise<0 | 1 | 3> => {
   const args = argv.filter((word) => word !== '--noguide' && !word.startsWith('--project'))
   const parsed = parseArgs(args)

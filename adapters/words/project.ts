@@ -380,6 +380,8 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'Remove': return `Remove proposal ${move.proposal}: ${move.why}`
     case 'Start': return 'Accept and activate the onboarding drafts'
     case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`
+    case 'Usage': return `Record ${move.tokens} tokens for session ${move.session}`
+    case 'Activation': return `${move.step} activation`
   }
 }
 
@@ -1844,6 +1846,8 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
     case 'Start': return [Markdown.make('Accept and activate the onboarding drafts.')]
     case 'Split':
       return splitEffectLines(move.partition, (key: Of<typeof TaskKey>) => taskLabel(project, key))
+    case 'Usage': return [Markdown.make(`Record ${move.tokens} tokens for session ${move.session}.`)]
+    case 'Activation': return [Markdown.make(`${move.step} project activation.`)]
   }
 }
 

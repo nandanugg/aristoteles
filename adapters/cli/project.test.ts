@@ -57,7 +57,7 @@ test('work wait invokes ready-task command resumption to commit a captured comma
       expect(yield* journal.eventsAfter(reported.read)).toEqual([])
       const printed: string[] = []
       const status = yield* Effect.promise(() => runProjectCli(['wait'], {
-        cwd: directory, isTTY: true, env: { ...process.env },
+        cwd: directory, env: { ...process.env },
         out: (text) => printed.push(text), err: (text) => printed.push(text),
       }))
       expect(status).toBe(0)
@@ -191,7 +191,7 @@ const writeRun = (dir: string, key: string, record: object) => {
 const cli = (dir: string, token: string, args: readonly string[]) => {
   const printed: string[] = []
   return runProjectCli(args, {
-    cwd: dir, isTTY: true,
+    cwd: dir,
     env: { ...process.env, ARISTOTELES_TOKEN: token },
     out: (text) => printed.push(text), err: (text) => printed.push(text),
   }).then((status) => ({ status, printed: printed.join('\n') }))
@@ -371,7 +371,7 @@ const runCli = (dir: string, token: string, args: readonly string[]) => {
   const out: string[] = []
   const err: string[] = []
   return runProjectCli(args, {
-    cwd: dir, isTTY: true,
+    cwd: dir,
     env: { ...process.env, ARISTOTELES_TOKEN: token },
     out: (text) => out.push(text), err: (text) => err.push(text),
   }).then((status) => ({ status, out: out.join('\n'), err: err.join('\n') }))
