@@ -73,6 +73,8 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
       stop: () => Effect.void,
       launch: () => Effect.succeed(session.address._tag === 'Pane' ? session.address : null),
       observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: (live, _staff, taskKey, child) => Effect.sync(() => {
         if (child._tag !== 'Review') return
         opened.set(lines.findIndex(({ key }) => taskKey === key) + 1, { _tag: 'Review', session: live, line: 'Task', key: taskKey, queuedIn: child.queuedIn })

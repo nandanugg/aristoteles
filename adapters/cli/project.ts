@@ -2,13 +2,14 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DateTime, Effect, Exit, Result, Schema } from 'effect'
-import { Authority, CommitSubmission, submit, syncGuidance, type AuthenticatedActor } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, submit, syncGuidance, withStaffProbe, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
-import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
+import { readProject, readProjectWithHistory, recordStaffCheck } from '../../core/actions/staff-session.ts'
+import { taskViewerModel } from '../../core/actions/task.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -84,6 +85,7 @@ export const reviewMembers = (head: Of<typeof TaskKey>, value: unknown) => Effec
 export const taskReviewWaitText = (
   view: Project, history: History, events: readonly StoredEvent[], group: readonly Task[], head: Of<typeof TaskKey>,
   read: Of<typeof ReadPosition>,
+  viewerModel?: (task: Task) => Of<typeof ModelName> | undefined,
 ): Of<typeof TaskBriefText> => {
   const stopping = group.filter((task) => taskDropRequest(task))
   const live = group.filter((task) => !taskDropRequest(task))
@@ -99,7 +101,7 @@ export const taskReviewWaitText = (
     const pinned = pinnedContracts(view, task)
     return [
       ...(group.length > 1 ? [`Member ${task.key}`] : []),
-      projectTaskWords(view, task, null, history, events),
+      projectTaskWords(view, task, null, history, events, viewerModel?.(task)),
       JSON.stringify(task.phase, null, 2),
       ...(recheck ? [
         `Recheck of Done under direction version ${recheck.direction.number}`,
@@ -119,7 +121,7 @@ export const taskReviewWaitText = (
   }
   const lines = stopping.length ? [
     ...stopping.flatMap((task) => [
-      projectTaskWords(view, task, null, history, events),
+      projectTaskWords(view, task, null, history, events, viewerModel?.(task)),
       guideText('pointer/ReviewStopped', { task: task.key, read }),
     ]),
     ...(reviewable ? [
@@ -139,7 +141,7 @@ const words = (event: { readonly number: typeof EventNumber.Type }) =>
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
 
 const oneLine = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
-const opening = projectLine.null.moves.open.input
+const opening = projectLine.null.moves.open.submission.input
 const openingShape = ['Expected the opening input:', ...schemaTextLines(opening, '  ').map(String)].join('\n')
 const openingIssue = (_input: unknown, message: string) =>
   `${oneLine(message)}.\n${openingShape}`
@@ -251,8 +253,10 @@ const openHostProject = (
   const journal = existing ?? (yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Create', io.env))
   const input = hostOpening()
   const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
+  const runs = projectRuns(io.cwd, journal, io.env)
   return yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
+    withStaffProbe(runs.staffProbe),
   )
 })
 
@@ -438,8 +442,10 @@ const projectCommand = (
     const { input } = yield* openingFile()
     const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Create', env)
     const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
+    const runs = projectRuns(io.cwd, journal, env)
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
+      withStaffProbe(runs.staffProbe),
     )
     return [words(result.event)]
   }
@@ -455,8 +461,11 @@ const projectCommand = (
     const provider = liveProjectBootstrap(io.cwd, journal.directory)
     if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider, env), subject, env[NONCE_ENV])]
     const operations = projectActivationOperations(io.cwd, journal, provider)
-    const result = yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
-    return ['Project host acknowledged.', ...(yield* startingWords(journal, result.state, subject))]
+    yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
+    const runs = projectRuns(io.cwd, journal, env)
+    yield* Effect.result(runs.sessions.check(subject))
+    const view = yield* readProject(journal)
+    return ['Project host acknowledged.', ...(yield* startingWords(journal, view, subject))]
   }
 
   if (command === 'session' && act === 'ack') {
@@ -488,6 +497,7 @@ const projectCommand = (
     : ownerShell() ? activationOwner(journal) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
+    withStaffProbe(runs.staffProbe),
   )
   const requireOwner = Effect.flatMap(actor, (by) => by._tag === 'Human' ? Effect.void : Effect.fail(denied()))
   let loaded = yield* Effect.result(readProject(journal))
@@ -514,8 +524,7 @@ const projectCommand = (
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
     const existing = latest ? project.sessions.get(latest.key) : undefined
     if (existing?._tag === 'Live') return ['The host session is already live.']
-    const started = yield* projectRuns(io.cwd, journal, env)
-      .startCurrent(host, newStaffSession(), address)
+    const started = yield* runs.startCurrent(host, newStaffSession(), address)
     return ['Host session ' + started.key, 'ARISTOTELES_TOKEN=' + started.token,
       'This is the host session. Keep the token private; run work again for the onboarding step.']
   }
@@ -588,6 +597,9 @@ const projectCommand = (
         }
         yield* Effect.promise(() => Bun.sleep(100))
       }
+      // A thread launch already ran its checks after the thread answered; a pane becomes live
+      // only after its own acknowledgement, so the launching command probes it once here.
+      if (phase === 'Live' && runner._tag === 'Pane') yield* Effect.result(runs.sessions.check(key))
       return ['Staff session ' + key, words(result.event),
         phase === 'Live' ? 'The session is live.' : runner._tag === 'Pane'
           ? 'The session is starting in its pane.' : 'The session is starting in its thread.']
@@ -662,7 +674,8 @@ const projectCommand = (
       ).map((event) => sessionUpdateWords(view, by.session, event))
       if (taskReview) {
         return [...updates,
-          taskReviewWaitText(view, history, events, group, taskReview.task.key, view.read),
+          taskReviewWaitText(view, history, events, group, taskReview.task.key, view.read,
+            (task) => taskViewerModel(view, task, by)),
           continuation(view.read),
         ]
       }
@@ -700,6 +713,8 @@ const projectCommand = (
     if (subject._tag === 'Act') return [...updates, relayedActWords(view, subject.act), follow]
     if (subject._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + subject.proposal.key + ' is due.', follow]
     const task = subject.task
+    const brief = (subject: Task) => projectTaskWords(view, subject, null, history, events,
+      taskViewerModel(view, subject, by))
     if (step.for === 'Assign') {
       const committed = yield* runs.sessions.child(by.session.key, task.key, 'Review', staffedIn(view))
       const changed = sessionUpdates(committed.state, session, yield* journal.eventsAfter(view.read), view.read)
@@ -710,24 +725,24 @@ const projectCommand = (
       // A requested stop is confirmed by the staff whose attempt runs; a dropped task's
       // missing finding is settled by its sender with the drop's own move.
       const settle = task.phase._tag === 'Dropped'
-      return [...updates, projectTaskWords(view, task, null, history, events),
+      return [...updates, brief(task),
         settle
           ? guideText('pointer/DropSettled', { task: task.key, read: view.read })
           : guideText('pointer/Stopped', { task: task.key, read: view.read }), follow]
     }
-    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Interference') return [...updates, brief(task),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
-    if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Split') return [...updates, brief(task),
       guideText('pointer/Split', { task: task.key, read: basis }), follow]
-    if (step.for === 'Assess') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Assess') return [...updates, brief(task),
       guideText('pointer/Assess', { task: task.key, read: basis }), follow]
-    if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'TryAgain') return [...updates, brief(task),
       guideText('pointer/TryAgain', { task: task.key, read: basis }), follow]
-    if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'DraftFix') return [...updates, brief(task),
       guideText('pointer/Fix', { read: basis }), follow]
-    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Contract') return [...updates, brief(task),
       guideText('pointer/Contract', { read: basis }), follow]
-    return [...updates, projectTaskWords(view, task, null, history, events),
+    return [...updates, brief(task),
       guideText('pointer/Report', { task: task.key, read: basis }), follow]
   }
   if (command === 'brief' && act && !subject && known([]))
@@ -784,10 +799,16 @@ const projectCommand = (
     if (!task || !pending) return yield* Effect.fail(invalid())
     const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
     const work = pending.work
+    const recordStop = (committed: Committed) => Effect.gen(function* () {
+      if (by._tag !== 'Staff' && by._tag !== 'Review') return
+      yield* Effect.result(recordStaffCheck(journal, committed.state, by.session.key, { _tag: 'Stopped' }))
+    })
     if (work._tag === 'Attempt') {
       if (by._tag !== 'Staff' || by.session.key !== work.session) return yield* Effect.fail(invalid())
-      return commitWords(yield* write({ ...head,
-        input: { _tag: 'Work', attempt: work.attempt, found } }))
+      const committed = yield* write({ ...head,
+        input: { _tag: 'Work', attempt: work.attempt, found } })
+      yield* recordStop(committed)
+      return commitWords(committed)
     }
     const { assignment } = work
     const reviewStop = by._tag === 'Review' && by.line === 'Task'
@@ -797,6 +818,7 @@ const projectCommand = (
         reviewStop.queuedIn === assignment.queuedIn) {
       const committed = yield* write({ ...head,
         input: { _tag: 'Review', queuedIn: reviewStop.queuedIn, found } })
+      yield* recordStop(committed)
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }

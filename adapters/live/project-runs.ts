@@ -4,23 +4,23 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
-import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
+import { acknowledgeSession, readOpenProject, recordStaffCheck, reserveSession } from '../../core/actions/staff-session.ts'
 import {
-  Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
+  Address, EventNumber, FilePath, LaunchText, LiveSession, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
+  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffCheck, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentHost, currentRunner, digest, HostCredential, LaunchNonce, LaunchVerifier, nameOfDatabase, projectLock,
   ProjectCredential, runArea, runAreaRelative, stopArea,
 } from '../../core/services/project.ts'
-import type { Journal } from '../../core/services/project.ts'
+import type { Committed, Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
 import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
-import { staffSessionOperations, type Sessions } from './staff-session.ts'
+import { recordSessionChecks, staffSessionOperations, type Sessions } from './staff-session.ts'
 import { staffForRole } from './staff-model.ts'
 import { readSessionUsage } from './usage-store.ts'
 import { guideText } from '../../guides/registry.ts'
@@ -494,6 +494,15 @@ export const projectRuns = (
     open: (proposal, session, staff, review) => Effect.flatMap(readOpenProject(journal), (project) =>
       child(project, session, staff, { _tag: 'Proposal', key: proposal.key }, review)),
   }
+  const withCheck = (committed: Committed, check: Committed): Committed => ({
+    event: committed.event,
+    following: [...committed.following, check.event, ...check.following],
+    state: check.state,
+  })
+  const watchLive = (session: LiveSession): 'Done' | 'Unavailable' =>
+    runnerFor(session.address, context).watch(named(suffix(session.key)), session.address)
+  const answerLive = (session: LiveSession): 'Done' | 'Unavailable' =>
+    runnerFor(session.address, context).answer(named(suffix(session.key)), session.address)
   const sessions: Sessions = {
     reconcile,
     launch: (staff, key) => Effect.gen(function* () {
@@ -531,6 +540,124 @@ export const projectRuns = (
       ? Effect.flatMap(readOpenProject(journal), (project) =>
         child(project, session, staff, { _tag: 'Task', key }, assignment.queuedIn))
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
+    watch: (session) => perform(() => watchLive(session)),
+    answer: (session) => perform(() => answerLive(session)),
+  }
+  // The onboarding command already runs at the observed address (the host's own pane or
+  // thread): resolving the address proves Started, and the runner's watch proves Watched only
+  // when it can read that pane or thread.
+  const openingProbe = (): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> => Effect.gen(function* () {
+    const address = yield* currentRunner(env)
+    const checks: Of<typeof StaffCheck>[] = [{ _tag: 'Started' }]
+    let watched: 'Done' | 'Unavailable' = 'Unavailable'
+    try {
+      watched = runnerFor(address, context).watch(Name.make('opening'), address)
+    } catch {}
+    if (watched === 'Done') checks.push({ _tag: 'Watched' })
+    return checks
+  })
+  const trialProbe = (staff: Omit<Staff, 'checks'>, project: Project): readonly Of<typeof StaffCheck>[] => {
+    const key = newKey()
+    const nameKey = Name.make(key)
+    const trialSessionKey = StaffSessionKey.make('session:' + key)
+    const passed = new Set<Of<typeof StaffCheck>['_tag']>()
+    const operations = (() => {
+      try {
+        return runnerFor(hostRunner(project), context)
+      } catch {
+        return null
+      }
+    })()
+    if (operations === null) return []
+    let address: Of<typeof EngineRunner> | null = null
+    let threadId: string | undefined
+    const startedAt = Date.now()
+    const waitFor = (test: () => boolean, attempts = 50) => {
+      for (let index = 0; index < attempts; index += 1) {
+        try {
+          if (test()) return true
+        } catch {}
+        Bun.sleepSync(20)
+      }
+      return false
+    }
+    let threadFailure: Error | null = null
+    try {
+      const token = Schema.decodeUnknownSync(ProjectCredential)(
+        'run.' + key + '.' + randomBytes(32).toString('hex'))
+      const prompt = LaunchText.make(
+        'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.')
+      // A thread launch writes its private launch file under the run area, which may not
+      // exist yet on a fresh project. A trial writes no run record beside it.
+      mkdirSync(area, { mode: 0o700, recursive: true })
+      const spawned = operations.spawn({
+        key: nameKey,
+        staff,
+        prompt,
+        token,
+        session: trialSessionKey,
+        nonce: undefined,
+        project: journal.directory,
+      })
+      address = spawned
+      threadId = spawned._tag === 'Thread' ? String(spawned.thread) : undefined
+      if (waitFor(() => {
+        const observed = operations.observe(nameKey, spawned, undefined, undefined, undefined, undefined)
+        return observed === 'Running' || observed === 'Paused'
+      })) passed.add('Started')
+      const watched = waitFor(() => operations.watch(nameKey, spawned) === 'Done')
+      if (watched) passed.add('Watched')
+      if (watched) {
+        try {
+          if (operations.answer(nameKey, spawned) === 'Done') passed.add('Answered')
+        } catch {}
+      }
+      let stopped = false
+      try {
+        stopped = operations.stopRequest(nameKey, spawned) === 'Done'
+      } catch {}
+      if (stopped) passed.add('Stopped')
+      if (spawned._tag === 'Thread') {
+        const settled = waitFor(() =>
+          operations.observe(nameKey, spawned, undefined, undefined, undefined, 'Ended') === 'Ended', 100)
+        if (!settled)
+          threadFailure = new Error(
+            `The staff trial T3 thread ${threadId ?? String(spawned.thread)} did not settle after the stop request.`)
+      }
+      if (threadFailure === null) {
+        try {
+          const trialSession = {
+            _tag: 'Live',
+            key: trialSessionKey,
+            staff: staff.key,
+            staffedIn: EventNumber.make(0),
+            startedIn: EventNumber.make(0),
+            changedIn: EventNumber.make(0),
+            address: spawned,
+          } as const
+          const usage = readSessionUsage(trialSession, staff, dir, { env, since: startedAt, until: Date.now() })
+          if (usage._tag === 'Reported') passed.add('Metered')
+        } catch {}
+      }
+    } catch (error) {
+      if (threadId !== undefined && threadFailure === null)
+        threadFailure = new Error(`The staff trial T3 thread ${threadId} could not complete: ${
+          error instanceof Error && error.message !== '' ? error.message : 'the trial failed.'}`)
+    } finally {
+      if (address !== null) {
+        try {
+          operations.stop(nameKey, address)
+        } catch {}
+      }
+      try {
+        operations.cleanup(nameKey)
+      } catch {}
+    }
+    if (threadFailure !== null) throw threadFailure
+    const order: readonly Of<typeof StaffCheck>[] = [
+      { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
+    ]
+    return order.filter(({ _tag }) => passed.has(_tag))
   }
   return {
     // The pasted AI reserves itself as the host in the address it already runs in. There is no
@@ -542,6 +669,15 @@ export const projectRuns = (
         const project = yield* readOpenProject(journal)
         const reserved = yield* reserveSession(journal, project, key, staff, staffedIn(project))
         const acked = yield* acknowledgeSession(journal, reserved.state, key, address)
+        let state = acked.state
+        const started = yield* Effect.result(recordStaffCheck(journal, state, key, { _tag: 'Started' }))
+        if (Result.isSuccess(started) && started.success) state = started.success.state
+        const live = state.sessions.get(key)
+        if (live?._tag === 'Live') {
+          const checks = yield* Effect.result(recordSessionChecks(
+            journal, state, key, sessions.watch, sessions.answer))
+          if (Result.isSuccess(checks) && checks.success) state = checks.success.state
+        }
         const token = 'run.' + suffix(key) + '.' + randomBytes(32).toString('hex')
         const verifier = LaunchVerifier.make(digest(token))
         try {
@@ -551,7 +687,7 @@ export const projectRuns = (
           })), { flag: 'wx', mode: 0o600 })
           writeFileSync(currentHost(dir, name), JSON.stringify({ key, address }), { mode: 0o600 })
         } catch (error) { throw error }
-        return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state: acked.state, key }
+        return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state, key }
       })),
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews),
       (session, project, startedAt) => {
@@ -561,6 +697,16 @@ export const projectRuns = (
         }) : { _tag: 'NotReported' }
       }, refusals),
     review: launchNextReview(dir, journal, reviews),
+    staffProbe: {
+      opening: openingProbe,
+      trial: (staff: Omit<Staff, 'checks'>, project: Project): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> =>
+        Effect.try({
+          try: () => trialProbe(staff, project),
+          catch: (error) => refuse('Unavailable', Rationale.make(
+            error instanceof Error && error.message !== '' ? error.message
+              : 'The staff trial could not be ended.')),
+        }),
+    },
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Every submission validates its exact moves under the lock before any side effect. The
       // preview is the append the commit folds, so a refused move stops nothing and a direct or
@@ -622,7 +768,9 @@ export const projectRuns = (
         return bootstrapPane(dir, suffix(key))
       }), retired)
       if (!pane) return yield* Effect.fail(retired())
-      return yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', id: Address.Pane.make(pane.pane) })
+      const acked = yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', id: Address.Pane.make(pane.pane) })
+      const started = yield* Effect.result(recordStaffCheck(journal, acked.state, key, { _tag: 'Started' }))
+      return Result.isSuccess(started) && started.success ? withCheck(acked, started.success) : acked
     })),
     authenticate: (token: Of<typeof ProjectCredential>): Effect.Effect<AuthenticatedActor, Refusal> => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)

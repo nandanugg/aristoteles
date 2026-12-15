@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
-import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
+import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, recordStaffCheck, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, staffOf, hostSession, hostReplacement, staffedIn, staffOfSession, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
@@ -64,6 +64,11 @@ const original = (dir: string, file: ApprovedFile) => readFileSync(join(dir, fil
 const unavailable = () => refuse('Unavailable', Rationale.make('Confirm the launch and its approved files before continuing.'))
 const wrong = () => refuse('WrongMove', Rationale.make('That operation is unavailable in the current activation phase.'))
 const retired = () => refuse('RetiredSession', Rationale.make('Use the current bound host and its own credential.'))
+const withCheck = (committed: Committed, check: Committed): Committed => ({
+  event: committed.event,
+  following: [...committed.following, check.event, ...check.following],
+  state: check.state,
+})
 
 export const projectActivationFiles = (dir: string): Effect.Effect<Of<typeof ApprovedFiles>, Refusal> =>
   protectedIO(() => {
@@ -111,8 +116,10 @@ export const projectActivationOperations = (
       safeEntry(dir, entry(file)) !== null || contentOf(original(dir, file), entry(file)) !== 'Marked'))
       throw new Error('Marks are incomplete')
   })
+  // Ask the provider to stop and confirm it ended.
   const stop = (key: Of<typeof StaffSessionKey>) => Effect.gen(function* () {
-    if ((yield* provider.observe(key)) !== 'Ended') yield* provider.stop(key)
+    if ((yield* provider.observe(key)) === 'Ended') return
+    yield* provider.stop(key)
     if ((yield* provider.observe(key)) !== 'Ended') return yield* Effect.fail(unavailable())
   })
   const restore = (project: Project) => Effect.gen(function* () {
@@ -166,10 +173,15 @@ export const projectActivationOperations = (
             const since = events.find((event) => event.line === 'Session' && event.key === previous.key)?.at.epochMilliseconds
             const previousStaff = staffOfSession(project, previous)
             if (!previousStaff) return yield* Effect.fail(unavailable())
-            return yield* observeSession(journal, project, previous.key, 'Ended',
-              readSessionUsage(previous, previousStaff, dir, {
-                since, until: Date.now(),
-              }))
+            const usage = readSessionUsage(previous, previousStaff, dir, {
+              since, until: Date.now(),
+            })
+            let state = project
+            if (usage._tag === 'Reported') {
+              const metered = yield* Effect.result(recordStaffCheck(journal, state, previous.key, { _tag: 'Metered' }))
+              if (Result.isSuccess(metered) && metered.success) state = metered.success.state
+            }
+            return yield* observeSession(journal, state, previous.key, 'Ended', usage)
           })
         state = retired.state
       }
@@ -206,7 +218,9 @@ export const projectActivationOperations = (
       yield* proveHostSession(dir, journal, key, nonce)
       const pane = yield* currentPane(key)
       yield* checkFiles(phase.files, 'Required')
-      return yield* acknowledgeSession(journal, project, key, pane)
+      const acked = yield* acknowledgeSession(journal, project, key, pane)
+      const started = yield* Effect.result(recordStaffCheck(journal, acked.state, key, { _tag: 'Started' }))
+      return Result.isSuccess(started) && started.success ? withCheck(acked, started.success) : acked
     })),
     rollback: (why) => locked((project) => observeActivation(journal, project, { line: 'Project', from: 'Activating', move: 'back', input: { why } })),
     restore: locked(restore),

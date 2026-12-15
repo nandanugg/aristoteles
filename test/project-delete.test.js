@@ -6,7 +6,7 @@ import { activateTasks } from '../src/store/task.probe.ts'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { host, open as openProbe, owner, pipeline, session, staff, subscription } from '../src/store/project.probe.ts'
+import { host, open as openProbe, openingStaff, owner, pipeline, session, staff, subscription } from '../src/store/project.probe.ts'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
 watchPageServers()
@@ -31,7 +31,7 @@ const activate = async (dir, name) => {
 }
 const open = (dir, name) => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
-    owner, roles: { host, pipeline, work: [] }, staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 60' }, subscription,
+    owner, roles: { host, pipeline, work: [] }, staff: { ...openingStaff(staff), roles: [host.key, pipeline.key], launch: 'sleep 60' }, subscription,
   }))
   const opened = run(dir, ['onboard', 'open', '--project=' + name, '--file=project.yaml'], { TMUX_PANE: '%1' })
   expect({ name, code: opened.code, err: opened.err }).toMatchObject({ name, code: 0, err: '' })

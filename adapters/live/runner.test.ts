@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
-import { Address, LaunchText, Name, Rationale, StaffSessionKey, staffedIn, runnerId, type Staff } from '../../core/schema/project.ts'
+import { Address, LaunchText, Markdown, Name, Rationale, ReadPosition, StaffSessionKey, staffedIn, runnerId, type Staff } from '../../core/schema/project.ts'
 import { open, staff as probeStaff, ownerInput, staffInput, startSession } from '../../src/store/project.probe.ts'
 import { agree, hostKey, readyActivation, startWork } from '../../src/store/project-activation.probe.ts'
 import { draftFor } from '../../src/store/task.probe.ts'
@@ -16,7 +16,7 @@ import { observeSession } from '../../core/actions/staff-session.ts'
 import { TaskKey } from '../../core/schema/project.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { runProjectCli } from '../cli/project.ts'
-import { runnerFor } from './runner.ts'
+import { runnerFor, THREAD_REPLY_DEADLINE_MS, THREAD_REPLY_POLL_MS, waitForThreadReply } from './runner.ts'
 import { projectRuns } from './project-runs.ts'
 import { resolveT3, t3Doctor, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited } from './t3-contract.ts'
 import { threadNotStoppedWords } from '../words/project.ts'
@@ -70,6 +70,7 @@ const show = (threadId: string, values: {
   readonly pendingRequestCount?: number
   readonly settled?: boolean
   readonly error?: string | null
+  readonly messages?: readonly { readonly role: 'user' | 'assistant' | 'system'; readonly text: string }[]
 } = {}) => JSON.stringify({
   thread: {
     threadId,
@@ -79,13 +80,67 @@ const show = (threadId: string, values: {
     settledAt: values.settled === true ? '2026-12-07T00:00:00.000Z' : null,
     link: 'https://app.t3.codes/threads/example/' + threadId,
   },
-  messages: [],
+  messages: values.messages ?? [],
   error: values.error ?? null,
 })
 const environmentId = (home: string, value = 'environment-1') => {
   mkdirSync(join(home, 'userdata'), { recursive: true })
   writeFileSync(join(home, 'userdata', 'environment-id'), value)
 }
+const threadShown = (messages: readonly { readonly role: 'user' | 'assistant' | 'system'; readonly text: string }[]) => ({
+  thread: {
+    threadId: Address.Thread.make('thread-1'),
+    status: 'running' as const,
+    activeRunId: Name.make('run:1'),
+    pendingRequestCount: ReadPosition.make(0),
+    settledAt: null,
+    link: null,
+  },
+  error: null,
+  messages: messages.map((message) => ({ role: message.role, text: Markdown.make(message.text) })),
+})
+const fakeClock = () => {
+  let current = 0
+  const sleeps: number[] = []
+  const clock = {
+    now: () => current,
+    sleep: (milliseconds: number) => {
+      sleeps.push(milliseconds)
+      current += milliseconds
+    },
+  }
+  return { clock, sleeps, now: () => current }
+}
+
+test('a T3 reply that arrives after 3 s passes within the 120 s deadline', () => {
+  const { clock, sleeps, now } = fakeClock()
+  const asked = 'aristoteles-check-12345678-abcdef01'
+  const expected = 'reply ' + asked + ' ok'
+  const result = waitForThreadReply('t3', '/project', Address.Thread.make('thread-1'), asked, expected, clock,
+    () => threadShown([
+      { role: 'user', text: asked },
+      ...(now() >= 3_000 ? [{ role: 'assistant' as const, text: expected }] : []),
+    ]))
+  expect(result).toBe('Done')
+  expect(now()).toBe(4_000)
+  expect(sleeps).toEqual([THREAD_REPLY_POLL_MS, THREAD_REPLY_POLL_MS])
+})
+
+test('a T3 reply absent at the 120 s deadline returns Unavailable and an earlier reply never counts', () => {
+  const { clock, sleeps, now } = fakeClock()
+  const asked = 'aristoteles-check-12345678-abcdef01'
+  const expected = 'reply ' + asked + ' ok'
+  const result = waitForThreadReply('t3', '/project', Address.Thread.make('thread-1'), asked, expected, clock,
+    () => threadShown([
+      { role: 'user', text: asked },
+      { role: 'assistant', text: expected },
+      { role: 'user', text: asked },
+    ]))
+  expect(result).toBe('Unavailable')
+  expect(now()).toBe(THREAD_REPLY_DEADLINE_MS)
+  expect(sleeps).toHaveLength(THREAD_REPLY_DEADLINE_MS / THREAD_REPLY_POLL_MS)
+  expect(sleeps.every((milliseconds) => milliseconds === THREAD_REPLY_POLL_MS)).toBe(true)
+})
 
 test('the pinned T3 contract resolves a version and reads the pinned JSON shape', () => {
   const home = root()
@@ -99,7 +154,10 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
   process.env.T3_STUB_LOG = join(home, 'log')
   process.env.T3_STUB_THREAD = 'thread-1'
   process.env.T3_STUB_SHOW = join(home, 'show.json')
-  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', {
+    status: 'completed', activeRunId: null, settled: true,
+    messages: [{ role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' }],
+  }))
 
   expect(t3ThreadStart(binary, project, 'a prompt')).toEqual({
     threadId: Address.Thread.make('thread-1'), projectId: Name.make('project'), runId: Name.make('run:1'),
@@ -107,6 +165,9 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
   const shown = t3ThreadShow(binary, project, 'thread-1')
   expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date) })
   expect(String(shown?.thread.threadId)).toBe('thread-1')
+  expect(shown?.messages.map(({ role, text }) => ({ role, text: String(text) }))).toEqual([
+    { role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' },
+  ])
   expect(t3Settled(shown!.thread)).toBe(true)
   expect(t3Ended(shown!.thread)).toBe(false)
   expect(t3Ended({ ...shown!.thread, status: 'failed' })).toBe(true)

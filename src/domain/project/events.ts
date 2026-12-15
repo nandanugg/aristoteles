@@ -3,8 +3,9 @@ import { ApprovedFiles } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
 import { ContractSubject, ContractValue } from './contract.ts'
+import { Direction } from './direction.ts'
 import {
-  FixKind, OnboardingKind, ProposalBasis, ProjectProposal, ProposalValue,
+  FixKind, OnboardingKind, ProposalBasis, ProjectProposal, ProposalValue, roleProposal, settings,
 } from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
@@ -14,7 +15,7 @@ import { Budget, Label, Named, Run } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { Version, versionOf } from './version.ts'
 import { actLine } from './act.ts'
-import { Owner, Responsibility, Runner, Staff, Subscription, Usage } from './staff.ts'
+import { Owner, Responsibility, Runner, Staff, StaffCheck, StaffingPlan, Subscription, Usage } from './staff.ts'
 import {
   Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, recordsByKey,
   RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
@@ -29,7 +30,26 @@ export const OpeningRoles = Schema.Struct({
   work: recordsByKey(OpeningRole, RoleKey),
 }).check(Schema.makeFilter(({ host, pipeline, work }) =>
   host.key !== pipeline.key && !work.has(host.key) && !work.has(pipeline.key)))
+// Pre-trial submission inputs derive from the stored Staff schemas by omitting checks: the
+// engine runs each new or changed staff member's trial and enriches the input with the passed
+// checks before decoding against the stored schema. These inline shapes deliberately have no
+// exported name; there is one vocabulary for the stored Staff record.
+const { _tag: _staffTag, checks: _staffChecks, ...staffInputFields } = Staff.fields
+const StaffInput = Schema.TaggedStruct('Staff', staffInputFields).check(Schema.makeFilter((staff) =>
+  staff.subagents._tag === 'None' || staff.subagents.roles.every((role) => staff.roles.includes(role))))
+const StaffingInput = Schema.TaggedStruct('Staffing', {
+  staff: recordsByKey(StaffInput, StaffKey).check(Schema.makeFilter((staff) => staff.size > 0)),
+  subscriptions: StaffingPlan.fields.subscriptions,
+})
+const ProjectProposalInput = Schema.Union([
+  Direction, StaffingInput,
+  Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey, icon: Address.Web }),
+  roleProposal, settings,
+])
+const ProposalValueInput = Schema.Union([...ProjectProposalInput.members, ContractValue])
 const configuration = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: Staff, subscription: Subscription,
+  phase: Schema.Literals(['Onboarding', 'Active']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
+const configurationInput = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: StaffInput, subscription: Subscription,
   phase: Schema.Literals(['Onboarding', 'Active']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
 export const TaskDraft = Schema.Struct({
   name: Name, summary: Summary, brief: Brief, stage: Name,
@@ -76,8 +96,10 @@ const resumption = Schema.Struct({
   ]),
 })
 // A manual report corrects the measured usage of a paused or ended session; it never moves
-// the session and never stops its process.
+// the session or stops its process. A check records one of the five ruled staff facts on a
+// live or paused session and never moves it.
 const reported = Schema.Struct({ usage: Usage })
+const checked = Schema.Struct({ check: StaffCheck })
 const acceptedProposal = Schema.Union([
   Schema.TaggedStruct('Proposal', { proposal: ProposalKey }),
   Schema.TaggedStruct('Version', { version: Version }),
@@ -95,12 +117,19 @@ const proposalOpening = Schema.Union([
   Schema.Struct({ subject: OnboardingKind, previous: ProposalBasis, value: ProjectProposal }),
   Schema.Struct({ subject: ContractSubject, previous: ProposalBasis, value: ContractValue }),
 ])
+const proposalOpeningInput = Schema.Union([
+  Schema.Struct({ subject: OnboardingKind, previous: ProposalBasis, value: ProjectProposalInput }),
+  Schema.Struct({ subject: ContractSubject, previous: ProposalBasis, value: ContractValue }),
+])
 const DraftRisk = Schema.Union([Risk, Schema.TaggedStruct('None', {})])
 const firstFixProposal = Schema.Struct({ subject: FixKind, value: ProjectProposal, risk: DraftRisk })
+const firstFixProposalInput = Schema.Struct({ subject: FixKind, value: ProjectProposalInput, risk: DraftRisk })
 const firstContractProposal = Schema.Struct({ subject: ContractSubject, value: ContractValue, risk: DraftRisk })
 const firstProposal = Schema.Union([firstFixProposal, firstContractProposal])
+const firstProposalInput = Schema.Union([firstFixProposalInput, firstContractProposal])
 // A draft's submit may replace its judged risk; a non-Fix draft carries None.
 const proposalDraft = Schema.Struct({ value: ProposalValue, risk: DraftRisk })
+const proposalDraftInput = Schema.Struct({ value: ProposalValueInput, risk: DraftRisk })
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
 const reviewRelease = Schema.Union([
   Schema.TaggedStruct('SessionEnded', session.fields),
@@ -142,7 +171,7 @@ export type ReturnReason = Of<typeof ReturnReason>
 const doneBack = ReturnReason
 
 export const projectLine = line({
-  null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding', 'Active'], input: configuration, submission: { move: 'open', input: configuration } } } },
+  null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding', 'Active'], input: configuration, submission: { move: 'open', input: configurationInput } } } },
   Onboarding: { from: Schema.Literal('Onboarding'), owes: 'Owner', moves: {
     next: { to: ['Activating'], input: activationFiles, submission: { move: 'next', input: activationFiles } },
     apply: { to: ['Onboarding'], input: acceptedProposal, owes: 'Engine' },
@@ -255,9 +284,11 @@ export const sessionLine = line({
   } },
   Live: { from: Schema.Literal('Live'), owes: 'Engine', moves: {
     next: { to: ['Paused', 'Ended'], input: observation },
+    check: { to: ['Live'], input: checked, owes: 'Engine' },
   } },
   Paused: { from: Schema.Literal('Paused'), owes: 'Engine', moves: {
     next: { to: ['Live', 'Ended'], input: resumption },
+    check: { to: ['Paused'], input: checked, owes: 'Engine' },
     report: { to: ['Paused'], input: reported, owes: 'Owner' },
   } },
   Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {
@@ -281,12 +312,12 @@ export const questionLine = line({
 
 export const proposalLine = line({
   null: { from: Schema.Null, owes: 'Anyone', moves: {
-    open: { to: ['Drafting'], input: proposalOpening, submission: { move: 'open', input: proposalOpening } },
+    open: { to: ['Drafting'], input: proposalOpening, submission: { move: 'open', input: proposalOpeningInput } },
     submit: { to: ['Reviewing', 'WaitingForOwner'], input: firstProposal, owes: 'Pipeline',
-      submission: { move: 'submit', input: firstProposal } },
+      submission: { move: 'submit', input: firstProposalInput } },
   } },
   Drafting: { from: Schema.Literal('Drafting'), owes: 'Proposer', moves: {
-    submit: { to: ['Reviewing', 'WaitingForOwner'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
+    submit: { to: ['Reviewing', 'WaitingForOwner'], input: proposalDraft, submission: { move: 'submit', input: proposalDraftInput } },
     // A Settings change is the owner's own act: the owner accepts the draft itself.
     accept: { to: ['Accepted'], input: empty, owes: 'Owner', submission: { move: 'accept', input: empty } },
     remove: { to: ['Removed'], input: empty, owes: 'Engine' },
@@ -401,7 +432,9 @@ export const SessionEvent = Schema.Union([
   sessionProtocol.event('Starting', 'next'),
   sessionProtocol.event('Starting', 'cancel'),
   sessionProtocol.event('Live', 'next'),
+  sessionProtocol.event('Live', 'check'),
   sessionProtocol.event('Paused', 'next'),
+  sessionProtocol.event('Paused', 'check'),
   sessionProtocol.event('Paused', 'report'),
   sessionProtocol.event('Ended', 'report'),
 ])
@@ -436,7 +469,7 @@ export const ProposalEvent = Schema.Union([
 export type ProposalEvent = Of<typeof ProposalEvent>
 const proposalRequests = [
   proposalProtocol.request('null', proposalLine.null.moves.open),
-  proposalProtocol.requestAs('null', proposalLine.null.moves.submit, firstFixProposal, 'Fix'),
+  proposalProtocol.requestAs('null', proposalLine.null.moves.submit, firstFixProposalInput, 'Fix'),
   proposalProtocol.requestAs('null', proposalLine.null.moves.submit, firstContractProposal, 'Contract'),
   proposalProtocol.request('Drafting', proposalLine.Drafting.moves.submit),
   proposalProtocol.request('Drafting', proposalLine.Drafting.moves.accept),

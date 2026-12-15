@@ -31,6 +31,40 @@ test('a Staff Present subagents shape requires a positive count and roles the st
   expect(none.subagents).toEqual({ _tag: 'None' })
 })
 
+test('the Staff schema requires non-empty unique checks', () => {
+  expect(staff.checks.length).toBeGreaterThan(0)
+  const valid = Schema.decodeUnknownSync(Staff)({ ...staff, checks: [{ _tag: 'Started' }] })
+  expect(valid.checks).toEqual([{ _tag: 'Started' }])
+  expect(() => Schema.decodeUnknownSync(Staff)({ ...staff, checks: [] })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    checks: [{ _tag: 'Started' }, { _tag: 'Started' }],
+  })).toThrow()
+})
+
+test('validateStaffing refuses a staff member with no passed checks or duplicate checks', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* create(journal)).state
+    const plan = {
+      staff: new Map([[staff.key, staff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    } satisfies StaffingPlan
+    expect(Result.isSuccess(validateStaffing(project, plan, 'open'))).toBe(true)
+    for (const checks of [[], [{ _tag: 'Started' } as const, { _tag: 'Started' } as const]]) {
+      const badChecks = {
+        ...plan,
+        staff: new Map([[staff.key, { ...staff, checks }]]),
+      } as unknown as StaffingPlan
+      const refused = validateStaffing(project, badChecks, 'open')
+      expect(Result.isFailure(refused)).toBe(true)
+      if (Result.isFailure(refused)) {
+        expect(refused.failure.code).toBe('InvalidInput')
+        expect(String(refused.failure.why)).toContain('Every staff member needs passed staff checks.')
+      }
+    }
+  })))), 10_000)
+
 test('validateStaffing refuses subagent roles outside the staff’s own roles', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

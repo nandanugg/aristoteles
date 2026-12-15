@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openProjectPage } from './browser/project-first-task.check.js'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
-import { owner, host, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { owner, host, openingStaff, pipeline, staff, subscription } from '../src/store/project.probe.ts'
 
 watchPageServers()
 const bin = resolve(import.meta.dir, '../bin/work.js')
@@ -65,7 +65,7 @@ exec sleep 90
     return result.out
   }
   const put = (file, input) => writeFileSync(join(dir, file), Bun.YAML.stringify(input))
-  const local = { ...staff, roles: [host.key, pipeline.key], launch: launch + ' {session}' }
+  const local = { ...openingStaff(staff), roles: [host.key, pipeline.key], launch: launch + ' {session}' }
   const context = {
     dir, env, local, call, ok, put,
     url: undefined, browser: undefined,

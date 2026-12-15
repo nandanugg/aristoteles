@@ -39,6 +39,17 @@ export const Subscription = Schema.Struct({
     Schema.TaggedStruct('Estimated', { share: WindowShare, why: Rationale }),
   ]),
 })
+// The five staff capability checks: started, answered, watched, stopped and metered. A staff
+// member's checks are its passed trial/opening facts unioned with its sessions' Session check events.
+export const StaffCheck = Schema.Union([
+  Schema.TaggedStruct('Started', {}),
+  Schema.TaggedStruct('Answered', {}),
+  Schema.TaggedStruct('Watched', {}),
+  Schema.TaggedStruct('Stopped', {}),
+  Schema.TaggedStruct('Metered', {}),
+])
+export type StaffCheck = Of<typeof StaffCheck>
+
 // An AI staff record: the only kind of staffing member. Subagents are either absent or a
 // checked count, model and subset of the staff's own roles.
 export const Staff = Schema.TaggedStruct('Staff', {
@@ -53,10 +64,19 @@ export const Staff = Schema.TaggedStruct('Staff', {
     }),
   ]),
   roles: Schema.NonEmptyArray(RoleKey), subscription: SubscriptionKey, why: Rationale,
+  // Passed trial/opening facts, unioned with Session check events of this staff's sessions.
+  checks: Schema.NonEmptyArray(StaffCheck).check(Schema.makeFilter((checks) =>
+    new Set(checks.map(({ _tag }) => _tag)).size === checks.length)),
 }).check(Schema.makeFilter((staff) => staff.subagents._tag === 'None' ||
   staff.subagents.roles.every((role) => staff.roles.includes(role))))
 export type Staff = Of<typeof Staff>
 export type Subscription = Of<typeof Subscription>
+
+// The model that actually works one of the staff member's roles: the subagent model when
+// the role is in its subagents, otherwise the staff's own model.
+export const staffModelForRole = (staff: Staff, role: Of<typeof RoleKey>): Of<typeof ModelName> =>
+  staff.subagents._tag === 'Present' && staff.subagents.roles.includes(role)
+    ? staff.subagents.model : staff.model
 // One runner variant: a tagged schema plus the resolver that turns its own fields into the
 // checked Address.Runner. The resolver is code beside the journal data, never serialized.
 const runner = <const Tag extends string, Fields extends Schema.Struct.Fields>(
@@ -311,6 +331,9 @@ const validatePlanRoles = (
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {
+    if (!Array.isArray(member.checks) || member.checks.length === 0 ||
+        new Set(member.checks.map(({ _tag }) => _tag)).size !== member.checks.length)
+      return invalid(Rationale.make('Every staff member needs passed staff checks.'))
     if (!plan.subscriptions.get(member.subscription))
       return invalid(Rationale.make('Use the listed subscriptions.'))
     if (member.subagents._tag === 'Present' &&

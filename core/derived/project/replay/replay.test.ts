@@ -253,6 +253,8 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
       reconcile: () => Effect.void,
       launch: () => Effect.sync(() => { observation = 'Running'; return session.address._tag === 'Pane' ? session.address : null }),
       observe: () => Effect.sync(() => observation),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.void,
     }
     const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)

@@ -1505,6 +1505,11 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .chip.state-running { background: var(--accept-tint); color: var(--accept); }
 .chip.state-waiting { background: var(--amber-tint); color: var(--amber); }
 .staff-subscription { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+/* W4: the staff check status pill. Green Ready only when all five checks pass; yellow with the
+   recorded count otherwise, including a staff with no facts yet. There is no red state. */
+.chip.staff-check { background: var(--amber-tint); color: var(--amber); border-color: var(--amber-line); }
+.chip.staff-check.ready { background: var(--accept-tint); color: var(--accept); border-color: transparent; }
+.staff-sessions .staff-check { flex: none; }
 
 /* W8 screen: the reason a task or staff row waits. The tag is the derived WaitReason, never
    stored; the colors only separate admission (blue) from session/slot (amber) and replaced. */

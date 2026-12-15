@@ -3,10 +3,13 @@ import { fileURLToPath } from 'node:url'
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
   EventNumber, Name, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, projectLine, staffing, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version, latestGuidance, latestGuidanceItems,
+  Staff, hostRole, projectStaffing, staffOf,
   type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
+  type StaffCheck, type StaffKey,
   proposalVersion, guidanceKey } from '../schema/project.ts'
 import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, projectNames, releaseLock, sameGuidanceValue, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
+import { staffCheckFacts } from '../derived/project/staff-rows.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
 import { requiredFollowing, companionKind, budgetRaise, directionApplyMove, type MoveInput } from '../state/required-following.ts'
@@ -39,6 +42,24 @@ export const CommitSubmission = Context.Reference<(
 ) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', {
   defaultValue: () => (_request, _actor, commit, _preview) => commit,
 })
+
+// The live adapter observes the opening host address and runs a staff trial through its
+// runner seam. There is no fake default: callers provide the live probe (CLI/page) or a
+// test service.
+const StaffProbe = Context.Reference<Readonly<{
+  readonly opening: () => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
+  readonly trial: (staff: Omit<Staff, 'checks'>, project: Project) => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
+}>>('project/StaffProbe', {
+  defaultValue: () => ({
+    opening: () => Effect.fail(refuse('Unavailable', Rationale.make('Open the project from a tmux pane or T3 Code thread so the host can be observed.'))),
+    trial: () => Effect.fail(refuse('Unavailable', Rationale.make('The staff trial probe is unavailable.'))),
+  }),
+})
+
+export const withStaffProbe = (probe: Readonly<{
+  readonly opening: () => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
+  readonly trial: (staff: Omit<Staff, 'checks'>, project: Project) => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
+}>) => Effect.provideService(StaffProbe, probe)
 
 type BuildMove = (state: Projection, events: readonly StoredEvent[], history: History) => Result.Result<MoveInput, Refusal>
 type BuildMoves = (state: Projection, events: readonly StoredEvent[], history: History) =>
@@ -307,6 +328,169 @@ const wrongActor = () => refuse('WrongActor', Rationale.make('Use the input for 
 const retired = () => refuse('RetiredSession', Rationale.make(guideText('pointer/Retired')))
 const readSubmission = Schema.decodeUnknownEffect(Submission, { onExcessProperty: 'error' })
 
+const staffCheckOrder: readonly Of<typeof StaffCheck>[] = [
+  { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
+]
+
+const normalizeChecks = (checks: readonly Of<typeof StaffCheck>[]): readonly Of<typeof StaffCheck>[] => {
+  const passed = new Set(checks.map(({ _tag }) => _tag))
+  return staffCheckOrder.filter(({ _tag }) => passed.has(_tag))
+}
+
+const failedChecks = (checks: readonly Of<typeof StaffCheck>[]): readonly Of<typeof StaffCheck>['_tag'][] => {
+  const passed = new Set(checks.map(({ _tag }) => _tag))
+  return staffCheckOrder.map(({ _tag }) => _tag).filter((tag) => !passed.has(tag))
+}
+
+const sameStaffConfig = (left: Omit<Staff, 'checks'>, right: Omit<Staff, 'checks'>): boolean => {
+  if (left.launch !== right.launch || left.model !== right.model) return false
+  if (left.subagents._tag !== right.subagents._tag) return false
+  if (left.subagents._tag === 'None' || right.subagents._tag === 'None') return true
+  if (left.subagents.count !== right.subagents.count || left.subagents.model !== right.subagents.model)
+    return false
+  const leftRoles = new Set(left.subagents.roles)
+  return leftRoles.size === new Set(right.subagents.roles).size &&
+    right.subagents.roles.every((role) => leftRoles.has(role))
+}
+
+type PreparedSubmission = Readonly<{
+  readonly projectOpen: Of<typeof projectLine.null.moves.open.input> | undefined
+  readonly proposalOpen: Of<typeof proposalLine.null.moves.open.input> | undefined
+  readonly proposalFirst: Of<typeof proposalLine.null.moves.submit.input> | undefined
+  readonly proposalDraft: Of<typeof proposalLine.Drafting.moves.submit.input> | undefined
+}>
+const emptyPrepared: PreparedSubmission = {
+  projectOpen: undefined, proposalOpen: undefined, proposalFirst: undefined, proposalDraft: undefined,
+}
+
+const prepareSubmission = (
+  request: Submission, project: Projection, history: History, events: readonly StoredEvent[],
+): Effect.Effect<PreparedSubmission, Refusal> =>
+  Effect.gen(function* () {
+    const probe = yield* StaffProbe
+    if (request.line === 'Project' && request.move === 'open') {
+      const passed = normalizeChecks(yield* probe.opening())
+      if (!passed.some(({ _tag }) => _tag === 'Started'))
+        return yield* Effect.fail(refuse('Unavailable', Rationale.make(
+          'Open the project from a tmux pane or T3 Code thread so the host can be observed.')))
+      const staff = Schema.decodeUnknownSync(Staff)({
+        ...request.input.staff,
+        checks: passed,
+      })
+      return { ...emptyPrepared, projectOpen: { ...request.input, staff } }
+    }
+    if (request.line !== 'Proposal') return emptyPrepared
+    if (request.move !== 'open' && request.move !== 'submit') return emptyPrepared
+    if (!project) return emptyPrepared
+    const existing = project.proposals.get(request.key)
+    const priorDraft = existing?.subject.value._tag === 'Staffing' ? existing.subject.value : undefined
+    const accepted = projectStaffing(project, history.guidance)
+    const hostKey = hostRole(project).key
+    const acceptedHost = staffOf(project, hostKey, history.guidance)?.key
+    const enrichStaff = (staff: ReadonlyMap<Of<typeof StaffKey>, Omit<Staff, 'checks'>>) => Effect.gen(function* () {
+      const checked = new Map<Of<typeof StaffKey>, Staff>()
+      for (const [key, member] of staff) {
+        const host = member.roles.includes(hostKey) || key === acceptedHost
+        let checks: readonly Of<typeof StaffCheck>[]
+        if (host) {
+          checks = normalizeChecks(staffCheckFacts(project, events, key))
+          if (checks.length === 0)
+            return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
+              `The host staff ${key} has no bound-session staff checks.`)))
+        } else {
+          const priorAccepted = accepted?.staff.get(key)
+          const prior = priorDraft?.staff.get(key)
+          const kept = priorAccepted && sameStaffConfig(priorAccepted, member) ? priorAccepted.checks
+            : prior && sameStaffConfig(prior, member) ? prior.checks
+              : undefined
+          if (kept) {
+            checks = normalizeChecks(kept)
+          } else {
+            checks = normalizeChecks(yield* probe.trial(member, project))
+            if (checks.length === 0)
+              return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
+                `Staff ${key} passed none of the staff checks; failed: ${failedChecks(checks).join(', ')}.`)))
+          }
+        }
+        checked.set(key, Schema.decodeUnknownSync(Staff)({ ...member, checks }))
+      }
+      return checked
+    })
+    const checksByKey = (checked: ReadonlyMap<Of<typeof StaffKey>, Staff>) => {
+      const checks = new Map<string, readonly Of<typeof StaffCheck>[]>()
+      for (const [key, member] of checked) checks.set(String(key), member.checks)
+      return checks
+    }
+    if (request.move === 'open') {
+      const input = request.input
+      const encoded = Schema.encodeSync(proposalLine.null.moves.open.submission.input)(input)
+      if (input.subject._tag === 'Onboarding' && input.value._tag === 'Staffing' &&
+          encoded.subject._tag === 'Onboarding' && encoded.value._tag === 'Staffing' && 'staff' in encoded.value) {
+        const checks = checksByKey(yield* enrichStaff(input.value.staff))
+        return {
+          ...emptyPrepared,
+          proposalOpen: Schema.decodeUnknownSync(proposalLine.null.moves.open.input)({
+            ...encoded,
+            value: {
+              ...encoded.value,
+              staff: encoded.value.staff.map((member) => ({
+                ...member, checks: checks.get(String(member.key)) ?? [],
+              })),
+            },
+          }),
+        }
+      }
+      return {
+        ...emptyPrepared,
+        proposalOpen: Schema.decodeUnknownSync(proposalLine.null.moves.open.input)(encoded),
+      }
+    }
+    const input = request.input
+    if ('subject' in input) {
+      const encoded = Schema.encodeSync(proposalLine.null.moves.submit.submission.input)(input)
+      if (input.subject._tag === 'Fix' && input.value._tag === 'Staffing' &&
+          encoded.subject._tag === 'Fix' && encoded.value._tag === 'Staffing' && 'staff' in encoded.value) {
+        const checks = checksByKey(yield* enrichStaff(input.value.staff))
+        return {
+          ...emptyPrepared,
+          proposalFirst: Schema.decodeUnknownSync(proposalLine.null.moves.submit.input)({
+            ...encoded,
+            value: {
+              ...encoded.value,
+              staff: encoded.value.staff.map((member) => ({
+                ...member, checks: checks.get(String(member.key)) ?? [],
+              })),
+            },
+          }),
+        }
+      }
+      return {
+        ...emptyPrepared,
+        proposalFirst: Schema.decodeUnknownSync(proposalLine.null.moves.submit.input)(encoded),
+      }
+    }
+    const encoded = Schema.encodeSync(proposalLine.Drafting.moves.submit.submission.input)(input)
+    if (input.value._tag === 'Staffing' && encoded.value._tag === 'Staffing' && 'staff' in encoded.value) {
+      const checks = checksByKey(yield* enrichStaff(input.value.staff))
+      return {
+        ...emptyPrepared,
+        proposalDraft: Schema.decodeUnknownSync(proposalLine.Drafting.moves.submit.input)({
+          ...encoded,
+          value: {
+            ...encoded.value,
+            staff: encoded.value.staff.map((member) => ({
+              ...member, checks: checks.get(String(member.key)) ?? [],
+            })),
+          },
+        }),
+      }
+    }
+    return {
+      ...emptyPrepared,
+      proposalDraft: Schema.decodeUnknownSync(proposalLine.Drafting.moves.submit.input)(encoded),
+    }
+  })
+
 const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
   switch (party) {
     case 'Sender': return actor._tag === 'Human' || actor._tag === 'Staff'
@@ -325,7 +509,7 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
 
 const moveFor = (
   project: Projection, request: Submission, authenticated: AuthenticatedActor,
-  history: History,
+  history: History, prepared: PreparedSubmission = emptyPrepared,
 ): Result.Result<MoveInput | readonly MoveInput[], Refusal> => {
   // A decoded submission carries its move tag; the stored event keeps line, move and input only.
   const moved = (input: MoveInput & { readonly _tag?: string }) => {
@@ -335,10 +519,12 @@ const moveFor = (
   if (request.line === 'Project') {
     const { _tag: _discard, ...projectMove } = request
     if (projectMove.move === 'open') {
+      if (!prepared.projectOpen)
+        return Result.fail(refuse('InvalidInput', Rationale.make('The opening input was not prepared.')))
       const folderReady = latestGuidanceItems(history.snapshot, 'Direction').length > 0 &&
         latestGuidanceItems(history.snapshot, 'Staffing').length > 0
       const open = { ...projectMove, from: null,
-        input: openingConfiguration(projectMove.input, folderReady ? 'Active' : 'Onboarding') }
+        input: openingConfiguration(prepared.projectOpen, folderReady ? 'Active' : 'Onboarding') }
       if (!folderReady) return Result.succeed(open)
       const latest = (['Direction', 'Role', 'Staffing', 'Settings'] as const).flatMap((kind) =>
         latestGuidanceItems(history.snapshot, kind).map(({ name, number }) => ({ kind, name, number })))
@@ -524,9 +710,11 @@ const moveFor = (
   }
   switch (request.move) {
     case 'open': {
-      if (request.input.subject._tag !== 'Onboarding' || request.input.previous._tag !== 'None')
-        return moved({ ...request, from: null })
-      const value = request.input.value
+      const input = prepared.proposalOpen
+      if (!input) return Result.fail(refuse('InvalidInput', Rationale.make('The proposal opening input was not prepared.')))
+      if (input.subject._tag !== 'Onboarding' || input.previous._tag !== 'None')
+        return moved({ ...request, from: null, input })
+      const value = input.value
       if (value._tag === 'Settings' && project) {
         const current = settingsOf(project, history.guidance)
         if (current.retryLimit === value.retryLimit && current.hostWait === value.hostWait)
@@ -541,19 +729,21 @@ const moveFor = (
       const latest = item ? latestGuidance(history.guidance, item.kind, item.name) : undefined
       const previous = latest && item
         ? { _tag: 'Version' as const, version: { ...item, number: latest.number } }
-        : request.input.previous
-      return moved({ ...request, from: null, input: { ...request.input, previous } })
+        : input.previous
+      return moved({ ...request, from: null, input: { ...input, previous } })
     }
     case 'submit': {
-      if (Schema.is(proposalLine.null.moves.submit.input)(request.input))
-        return moved({ ...request, input: request.input, from: null })
-      const submittedValue = request.input.value
+      if (prepared.proposalFirst)
+        return moved({ ...request, input: prepared.proposalFirst, from: null })
+      const draft = prepared.proposalDraft
+      if (!draft) return Result.fail(refuse('InvalidInput', Rationale.make('The proposal submission input was not prepared.')))
+      const submittedValue = draft.value
       if (submittedValue._tag === 'Settings' && project) {
         const current = settingsOf(project, history.guidance)
         if (current.retryLimit === submittedValue.retryLimit && current.hostWait === submittedValue.hostWait)
           return Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
       }
-      return moved({ ...request, input: request.input, from: 'Drafting' })
+      return moved({ ...request, input: draft, from: 'Drafting' })
     }
     case 'remove': {
       // The proposal's own record names its subject; a Drafting Onboarding draft is removed by
@@ -837,11 +1027,14 @@ const openingDiffers = (
     if (!stored || !sameGuidanceValue(stored, value))
       return 'The opening roles differ from the folder guidance.'
   }
+  const stored = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
+  const storedMember = stored && stored.value._tag === 'Staffing'
+    ? stored.value.staff.get(input.staff.key) : undefined
+  const compared = storedMember ? { ...input.staff, checks: storedMember.checks } : input.staff
   const plan = staffing.make({
-    staff: new Map([[input.staff.key, input.staff]]),
+    staff: new Map([[input.staff.key, compared]]),
     subscriptions: new Map([[input.subscription.key, input.subscription]]),
   })
-  const stored = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
   if (!stored || !sameGuidanceValue(stored.value, plan))
     return 'The opening staff differs from the folder guidance.'
   return undefined
@@ -882,9 +1075,11 @@ export const submitChecked = (
     const submitted = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
       yield* waitForLock(commitLock, COMMIT, dir)
       const loaded = yield* load
+      if (request.read > (loaded.state ? loaded.state.read : ReadPosition.make(0)))
+        return yield* Effect.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
+      const prepared = yield* prepareSubmission(request, loaded.state, loaded.history, loaded.events)
       const source = guidanceSource(journal, loaded.events)
-      const isOpen = request.line === 'Project' && request.move === 'open' && loaded.state === null &&
-        Schema.is(projectLine.null.moves.open.input)(request.input)
+      const isOpen = request.line === 'Project' && request.move === 'open' && loaded.state === null
       const folderReadyForOpen = latestGuidanceItems(journalGuidance(journal).snapshot(), 'Direction').length > 0 &&
         latestGuidanceItems(journalGuidance(journal).snapshot(), 'Staffing').length > 0
       if (isOpen) {
@@ -901,8 +1096,9 @@ export const submitChecked = (
               `${dir} is onboarding in ${name}; open after it activates.`)))
         }
         if (folderReadyForOpen) {
-          const differs = openingDiffers(request.input as Of<typeof projectLine.null.moves.open.input>,
-            journalGuidance(journal).snapshot())
+          if (!prepared.projectOpen)
+            return yield* Effect.fail(refuse('InvalidInput', Rationale.make('The opening input was not prepared.')))
+          const differs = openingDiffers(prepared.projectOpen, journalGuidance(journal).snapshot())
           if (differs) return yield* Effect.fail(refuse('InvalidInput', Rationale.make(differs)))
         }
       }
@@ -911,10 +1107,10 @@ export const submitChecked = (
       if (loaded.state && source === undefined) return yield* Effect.fail(
         refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
       const opening = isOpen && !folderReadyForOpen && writeSource !== undefined && openedAt !== undefined
-        ? yield* appendOpeningGuidance(journal, request.input as Of<typeof projectLine.null.moves.open.input>, writeSource, openedAt)
+        ? yield* appendOpeningGuidance(journal, prepared.projectOpen!, writeSource, openedAt)
         : { versions: [], reserved: [] }
       const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
-        Result.flatMap(moveFor(_project, request, authenticated, history), (move) => {
+        Result.flatMap(moveFor(_project, request, authenticated, history, prepared), (move) => {
           const moves = Array.isArray(move) ? move : [move]
           if (!settingsOpen || !_project ||
               (_project.phase._tag !== 'Active' && _project.phase._tag !== 'Started'))

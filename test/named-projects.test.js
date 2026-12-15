@@ -11,7 +11,7 @@ import { observeSession, readOpenProject } from '../core/actions/staff-session.t
 import { activateTasks } from '../src/store/task.probe.ts'
 import { EventNumber, HostWait, Name, RetryLimit, Timestamp } from '../src/domain/project/values.ts'
 import { openGuidanceStore } from '../src/store/guidance.ts'
-import { host, open as openProbe, owner, pipeline, session, staff, subscription } from '../src/store/project.probe.ts'
+import { host, open as openProbe, openingStaff, owner, pipeline, session, staff, subscription } from '../src/store/project.probe.ts'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
 watchPageServers()
@@ -41,7 +41,7 @@ const activate = async (dir, name) => {
 const open = (dir, name) => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
     owner, roles: { host, pipeline, work: [] },
-    staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 60' },
+    staff: { ...openingStaff(staff), roles: [host.key, pipeline.key], launch: 'sleep 60' },
     subscription,
   }))
   const opened = run(dir, ['onboard', 'open', '--project=' + name, '--file=project.yaml'], { TMUX_PANE: '%1' })

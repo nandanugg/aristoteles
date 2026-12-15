@@ -6,14 +6,14 @@
 //   t3 thread list [--project <dir>] --json           -> thread summaries (newest first)
 //   t3 thread start <project> <message> --json        -> { threadId, projectId, runId }
 //   t3 thread send <thread> <message> --json          -> { threadId, runId, delivery, ... }
-//   t3 thread show <thread> --json                    -> { thread, messages, error }
+//   t3 thread show <thread> --json                    -> { thread, messages: [{ role, text }], error }
 // There is no env flag on start: the provider inherits the T3 Code server's environment.
 // There is no read, wait or interrupt subcommand. `t3` is not on PATH on the VPS; the
 // service's runtime state names the active version under ~/.t3/runtime/versions.
 import { accessSync, constants, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Address, Name, ReadPosition, Rationale, type Of } from '../../core/schema/project.ts'
+import { Address, Markdown, Name, ReadPosition, Rationale, type Of } from '../../core/schema/project.ts'
 
 // The status values `thread.status` can carry: the idle marker plus every run status.
 export const T3_THREAD_STATUSES = [
@@ -182,6 +182,10 @@ export const t3ThreadShow = (
     readonly link: URL | null
   }
   readonly error: Of<typeof Rationale> | null
+  readonly messages: readonly {
+    readonly role: 'user' | 'assistant' | 'system'
+    readonly text: Of<typeof Markdown>
+  }[]
 } | null => {
   const result = call(binary, cwd, ['thread', 'show', threadId, '--json'], env)
   if (!result.ok) return null
@@ -193,7 +197,16 @@ export const t3ThreadShow = (
   }
   const found = thread(value)
   if (found === null || !record(value)) return null
-  return { thread: found, error: value.error === null ? null : text(value.error) }
+  const messages = Array.isArray(value.messages)
+    ? value.messages.flatMap((message) => {
+      if (!record(message) || typeof message.text !== 'string') return []
+      const role: 'user' | 'assistant' | 'system' | undefined =
+        message.role === 'user' || message.role === 'assistant' || message.role === 'system'
+          ? message.role : undefined
+      return role === undefined ? [] : [{ role, text: Markdown.make(message.text) }]
+    })
+    : []
+  return { thread: found, error: value.error === null ? null : text(value.error), messages }
 }
 
 export const t3ThreadSend = (

@@ -13,6 +13,10 @@ role, including the worker's own for self-review), served by AI staff. A pass mo
 `Done`; a fix is `back` with feedback, with no fix relation stored. The owner reviews guidance
 proposals, never Task results: a hold or a break on a result is the reviewer's.
 
+Before reviewing work from a different model, read and update
+`.aristoteles/characteristics/<own-model>-to-<other-model>/` (work guide live-work); the review
+wait prints the exact folder paths.
+
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
 criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
 field: a Rule or a Standard, Direction or Contract criterion. The journal already has the

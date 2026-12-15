@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pageLaunchWords, pageUnit } from '../adapters/live/project-page.ts'
-import { owner, host, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { owner, host, openingStaff, pipeline, staff, subscription } from '../src/store/project.probe.ts'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
 watchPageServers()
@@ -19,7 +19,7 @@ const project = () => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
     owner,
     roles: { host, pipeline, work: [] },
-    staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 1' },
+    staff: { ...openingStaff(staff), roles: [host.key, pipeline.key], launch: 'sleep 1' },
     subscription,
   }))
   return dir
@@ -40,7 +40,7 @@ const stubs = (folder, systemdRun, systemctl) => {
   writeFileSync(join(folder, 'systemctl'), systemctl, { mode: 0o755 })
 }
 const plainEnv = (env) => {
-  const copy = { ...process.env, ...env }
+  const copy = { ...process.env, TMUX_PANE: '%7', ...env }
   delete copy.WORK_PAGE_PLAIN
   return copy
 }
@@ -310,7 +310,7 @@ test('a failed systemd stop is reported and the page is stopped by pid too', asy
   stubs(stub, SYSTEMD_RUN, SYSTEMCTL_FAIL)
   writeFileSync(log, '')
   try {
-    const plain = { ...process.env, WORK_NO_OPEN: '1' }
+    const plain = { ...process.env, WORK_NO_OPEN: '1', TMUX_PANE: '%7' }
     expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, plain).code).toBe(0)
     expect(run(['start', '--detach'], dir, plain).code).toBe(0)
     const pid = trackPageServer(db, dir).pid

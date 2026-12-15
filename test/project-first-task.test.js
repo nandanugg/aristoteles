@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
 import { direction } from '../src/store/proposal.probe.ts'
-import { owner, host, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { owner, host, openingStaff, pipeline, staff, subscription } from '../src/store/project.probe.ts'
 import { PROJECT_FORMAT } from '../src/store/schema.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
@@ -38,7 +38,7 @@ test('shipped work refuses an older SQLite format before writing', () => {
     database.close()
     const original = readFileSync(join(db, 'journal.db'))
     const yaml = join(dir, 'project.yaml')
-    writeFileSync(yaml, Bun.YAML.stringify({ owner, roles: { host, pipeline, work: [] }, staff }))
+    writeFileSync(yaml, Bun.YAML.stringify({ owner, roles: { host, pipeline, work: [] }, staff: openingStaff(staff) }))
     for (const args of [['status'], ['start'], ['onboard', 'open', '--project=test', '--file=' + yaml]]) {
       const result = Bun.spawnSync([process.execPath, bin, ...args], {
         cwd: dir, env: { ...process.env, WORK_DIR: dir, WORK_NO_OPEN: '1' },
@@ -82,6 +82,7 @@ if [ -n "$ARISTOTELES_BOOTSTRAP_PROJECT" ]; then
   printf '%s' "$TMUX_PANE" > ${quote(captures)}/host.pane
   ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_BOOTSTRAP_SESSION" > ${quote(captures)}/host.intro || exit
   ${quote(process.execPath)} ${quote(bin)} session collect "$ARISTOTELES_BOOTSTRAP_SESSION" --noguide > ${quote(captures)}/host || exit
+  exec sleep 90
 else
   key=$(printf '%s' "$ARISTOTELES_SESSION" | cut -c 9-)
   if [ -n "$ARISTOTELES_LAUNCH_NONCE" ]; then
@@ -89,8 +90,9 @@ else
   fi
   printf '%s' "$ARISTOTELES_TOKEN" > ${quote(captures)}/"$key.token"
   date +%s%3N > ${quote(captures)}/"$key.started"
+  printf 'ready\n'
+  exec sed -nu -e '/^echo aristoteles-check-/s/^echo //p' -e '/^Aristoteles staff trial: stop now/s/.*/stopped/p'
 fi
-exec sleep 90
 `, { mode: 0o700 })
   const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
@@ -128,14 +130,14 @@ exec sleep 90
     git(dir, 'config', 'user.name', owner.name)
     writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
     writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
-    const local = { ...staff, roles: [host.key], launch: launch + ' {session}',
+    const local = { ...openingStaff(staff), roles: [host.key], launch: launch + ' {session}',
       subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } }
     const worker = { ...local, key: 'staff:pipeline', name: 'Pipeline staff', roles: [pipeline.key],
       subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [pipeline.key] } }
     put('project.yaml', { owner, roles: { host, pipeline, work: [] }, staff: local, subscription })
     await ok(['skill', 'install'])
     expect(existsSync(join(dir, '.claude/skills/aristoteles/SKILL.md'))).toBe(true)
-    await ok(['onboard', 'open', '--project=test', '--file=project.yaml'])
+    await ok(['onboard', 'open', '--project=test', '--file=project.yaml'], { pane: true })
     const web = await ok(['start', '--detach'])
     const url = new URL(/Project page (http:[^\s]+)/u.exec(web)?.[1])
     const record = readdirSync(join(dir, '.work', 'test', 'project-ui')).find((name) => name.endsWith('.json'))
@@ -181,8 +183,27 @@ exec sleep 90
     expect(live.introduction).toContain(host.responsibility.value.introduction)
     expect(live.introduction).toContain('No accepted directions yet.')
     const introducedAt = (await state()).read
-    expect((await ok(['wait', '--noguide'], live)).trimEnd()).toBe(live.body.split('\n').slice(1).join('\n'))
-    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim()).toContain('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
+    const bodyLines = live.body.split('\n')
+    // The opening stored Started on the host from its own address; this rehearsal names a pane
+    // the opening command cannot read, so Watched arrives later, from the launch's own probe.
+    // Acknowledging the live session therefore commits only that session move.
+    const acknowledged = introducedAt - 1
+    expect(bodyLines[0]).toBe('Committed event ' + acknowledged + '.')
+    expect(bodyLines[1]).toBe('Event ' + acknowledged + ' · Session ' + live.key + ' · Live.')
+    expect(bodyLines.filter((line) => line.includes(' · check '))).toEqual([])
+    expect(live.continuation).toBe('--on=' + acknowledged)
+    expect(bodyLines.at(-1)).toBe('Continue with work wait <token> --on=' + acknowledged)
+    const watched = 'Event ' + introducedAt + ' · Session ' + live.key + ' · Live · check Watched.'
+    const waited = (await ok(['wait', '--noguide'], live)).trimEnd()
+    expect(waited).toBe([bodyLines[1], watched, ...bodyLines.slice(2, -1),
+      'Continue with work wait <token> --on=' + introducedAt].join('\n'))
+    expect(waited.split('\n').filter((line) => line.includes(' · check '))).toEqual([watched])
+    const hostChecks = (await events()).filter((event) => event.line === 'Session' &&
+      event.key === live.key && event.move === 'check')
+    expect(hostChecks.map(({ number, from, input }) => [number, from, input.check._tag]))
+      .toEqual([[introducedAt, 'Live', 'Watched']])
+    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim())
+      .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
     expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()

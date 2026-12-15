@@ -27,7 +27,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | State | `Accepted`, `Activating`, `Active`, `Answered`, `Applied`, `Asked`, `Declined`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
 | State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Requested`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Started`, `Starting` |
 | State | `WaitingForOwner`, `Working` |
-| Move | `accept`, `addBudget`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop` |
+| Move | `accept`, `addBudget`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `check`, `drop` |
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
 | Move | `close`, `stop`, `stopped`, `relay`, `withdraw`, `decline` |
@@ -36,15 +36,15 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Completion`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
-| Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingArtifact`, `NoCapacity` |
+| Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Metered`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
 | Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Refused`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Run`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
-| Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
+| Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Stopped`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Succeeded`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
-| Tag | `Read`, `Write`, `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
+| Tag | `Read`, `Watched`, `Write`, `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested` |
 | Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
 | Tag | `Running`, `Failed` |
@@ -54,7 +54,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Relay`, `Activation` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
-| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
+| Field | `changedIn`, `check`, `checks`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
 | Field | `environment`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `expectsBack`, `facts`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `host`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
 | Field | `handle`, `instance`, `introduction`, `key`, `kind`, `knownBreaks`, `labels`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
@@ -98,6 +98,7 @@ table above only.
 | Limit | `Limit<T>` = `Unlimited | Limited { max }`: one shape for every dimension that is absent or capped |
 | Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `Availability` = tagged `Available | Used` for the budget meter and `Task.automaticRetry`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); `ActiveRunCount` = non-negative integer (`countFrom(0)`) count of current Working work items under a run root; each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
+| Staff checks | `Staff.checks: NonEmptyArray(StaffCheck)` holds passed trial/opening facts and is unioned with Session `check` events of that staff's sessions; `StaffCheck` = `Started | Answered | Watched | Stopped | Metered` |
 | Runner | `Runner` = `Pane { id } | Thread { thread, environment }`: where a session runs, named by its address tag; `runnerId` returns the checked `Address.Runner` |
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |

@@ -240,6 +240,12 @@ const applySessionMove = (project: Project, event: SessionEvent, guidance: Reado
         startedIn < activation.startedIn) return wrongMove()
     return Result.succeed({ ...project, sessions })
   }
+  if (event.move === 'check') {
+    if (edge(sessionLine, previous._tag, 'check', previous._tag) !== 'Allowed') return wrongMove()
+    // A check is a fact derived from the session's events; it never moves the session.
+    sessions.set(key, { ...previous, changedIn: number })
+    return Result.succeed({ ...project, sessions })
+  }
   if (event.move === 'report') {
     if (previous._tag !== 'Paused' && previous._tag !== 'Ended') return wrongMove()
     if (edge(sessionLine, previous._tag, 'report', previous._tag) !== 'Allowed') return wrongMove()

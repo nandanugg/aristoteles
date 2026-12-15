@@ -151,11 +151,12 @@ export const historyWithSnapshot = (
 // observation both state the provider's measured total; a Live observation states none.
 const reportedIn = (event: StoredEvent): Of<typeof TokenCount> | undefined => {
   if (event.line !== 'Session') return undefined
-  const usage = event.move === 'report' && 'usage' in event.input ? event.input.usage
-    : event.move === 'next' && 'observed' in event.input &&
-        (event.input.observed._tag === 'Paused' || event.input.observed._tag === 'Ended')
-      ? event.input.observed.usage : undefined
-  return usage?._tag === 'Reported' ? usage.tokens : undefined
+  if (event.move === 'report')
+    return event.input.usage._tag === 'Reported' ? event.input.usage.tokens : undefined
+  if (event.move !== 'next' || !('observed' in event.input)) return undefined
+  const observed = event.input.observed
+  return (observed._tag === 'Paused' || observed._tag === 'Ended') && observed.usage._tag === 'Reported'
+    ? observed.usage.tokens : undefined
 }
 
 // The tasks a session holds at this instant, before required-following releases or restarts

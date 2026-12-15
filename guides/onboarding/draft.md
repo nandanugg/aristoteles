@@ -3,6 +3,11 @@
 ## Open the project
 
 The host opens the project from its own runner: a tmux pane, or a T3 Code thread on the VPS.
+The host is checked by its own bound session: opening must run from a tmux pane or a T3 Code
+thread, or it is refused. The opening observes that address and stores host checks
+`[Started, Watched]` on the host staff record in the opening record; the opening file's staff
+omits `checks`. `Answered`, `Stopped`, and `Metered` arrive later from the host session's
+`check` events. There is no unchecked host record.
 Plain `work session start --project=<name>` opens a
 fresh project with the host's own staff card and the default Host and Pipeline roles, then
 starts the page. The first page the owner sees is Set up -> Directions; she never fills an
@@ -390,8 +395,12 @@ duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 A staffing value uses `_tag: Staffing`, the single subscriptions list, and all staff
-assignments; work guide staffing describes what to put in it. A direction value is
-described in work guide task.
+assignments; work guide staffing describes what to put in it. A staffing draft's staff records
+omit `checks`: for each added or changed staff member's `launch`, `model`, or `subagents`, the
+engine runs a trial start, probes the five checks, ends the trial, and stores the passed
+`checks` on that staff record in the draft value. A draft is refused if a new or changed staff
+member passes none, naming the failed checks. Unchanged staff members keep their stored checks
+without a new trial. A direction value is described in work guide task.
 
 When you need the owner's input, ask a Question about the proposal and its current draft. Use
 `work question owner` with `owner: { _tag: Proposal, key: ... }` in the input. The draft owns

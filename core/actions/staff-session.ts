@@ -2,12 +2,13 @@ import { Effect, Result } from 'effect'
 import {
   staffOf,
   Rationale, ReadPosition, refuse, liveSession, staffedIn, taskReviewer, TokenCount, type LiveSession, type Of, type Runner, type Project, type Refusal, type Staff,
-  type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
+  type StaffCheck, type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
 } from '../schema/project.ts'
 import { journalGuidance, type Committed, type Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { foldWithHistory } from '../state/project.ts'
 import { hostTaskGroups } from '../state/host-review.ts'
+import { staffCheckFacts } from '../derived/project/staff-rows.ts'
 import { assignTaskReview, assignTaskReviewGroup } from './task-review.ts'
 import { recordObserved } from './project.ts'
 
@@ -90,6 +91,24 @@ export const reportSessionUsage = (
   return recordObserved(journal, { _tag: 'Human' }, project.read, {
     line: 'Session', key, from: session._tag, move: 'report',
     input: { usage: { _tag: 'Reported', tokens } },
+  })
+}
+
+// Record one of the five staff checks as a fact about the session's staff. A fact already
+// recorded is not appended again; only a Live or Paused session may take the check move.
+export const recordStaffCheck = (
+  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, check: Of<typeof StaffCheck>,
+): Effect.Effect<Committed | null, Refusal> => {
+  const session = project.sessions.get(key)
+  if (!session) return Effect.fail(refuse('WrongMove', Rationale.make('That staff session is unavailable.')))
+  if (session._tag !== 'Live' && session._tag !== 'Paused') return Effect.fail(refuse('WrongMove',
+    Rationale.make('Record a check only while the session is live or paused.')))
+  return Effect.flatMap(journal.eventsAfter(ReadPosition.make(0)), (events) => {
+    if (staffCheckFacts(project, events, session.staff).some(({ _tag }) => _tag === check._tag))
+      return Effect.succeed(null)
+    return recordObserved(journal, { _tag: 'Human' }, project.read, {
+      line: 'Session', key, from: session._tag, move: 'check', input: { check },
+    })
   })
 }
 

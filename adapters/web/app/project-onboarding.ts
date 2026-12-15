@@ -5,7 +5,7 @@ import { Result, Schema } from 'effect'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
-  Answer, Name, ProposalKey, ProposalValue, StaffingPlan, acceptedDirections, projectStaffing, responsibilityOf, roleOf, rolesOf,
+  Answer, Name, ProposalKey, ProposalSubmission, ProposalValue, StaffingPlan, acceptedDirections, projectStaffing, responsibilityOf, roleOf, rolesOf,
   staffOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
   type StaffingPlan as ProjectStaffing,
 } from '../../../core/schema/project.ts'
@@ -308,22 +308,30 @@ function StaffingStep({ project, guidance, submit }: {
       return 'Assign every staff at least one role.'
     const checked = validateStaffing(project, value, 'submit', guidance)
     if (Result.isFailure(checked)) return checked.failure.why
-    const decoded = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })({
-      ...Schema.encodeSync(StaffingPlan)(value), _tag: 'Staffing',
-    })
-    if (Result.isFailure(decoded) || decoded.success._tag !== 'Staffing')
-      return 'The plan is not a checked staffing plan yet.'
+    const encoded = Schema.encodeSync(StaffingPlan)(value)
+    const rawValue = {
+      _tag: 'Staffing' as const,
+      staff: encoded.staff.map(({ checks: _checks, ...member }) => member),
+      subscriptions: encoded.subscriptions,
+    }
+    const decode = (request: unknown) => Schema.decodeUnknownResult(ProposalSubmission, { onExcessProperty: 'error' })(request)
     const key = draft?.key ?? ProposalKey.make(randomKey('proposal'))
     if (draft) {
-      const sent = await submit({ read: project.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
-        input: { value: decoded.success, risk: { _tag: 'None' } } })
+      const decoded = decode({ read: project.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
+        input: { value: rawValue, risk: { _tag: 'None' } } })
+      if (Result.isFailure(decoded)) return 'The plan is not a checked staffing plan yet.'
+      const sent = await submit(decoded.success)
       return Result.isFailure(sent) ? sent.failure.why : null
     }
-    const opened = await submit({ read: project.read, line: 'Proposal', key, _tag: 'open', move: 'open',
-      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: decoded.success } })
+    const openedRequest = decode({ read: project.read, line: 'Proposal', key, _tag: 'open', move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: rawValue } })
+    if (Result.isFailure(openedRequest)) return 'The plan is not a checked staffing plan yet.'
+    const opened = await submit(openedRequest.success)
     if (Result.isFailure(opened)) return opened.failure.why
-    const sent = await submit({ read: opened.success.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
-      input: { value: decoded.success, risk: { _tag: 'None' } } })
+    const sentRequest = decode({ read: opened.success.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
+      input: { value: rawValue, risk: { _tag: 'None' } } })
+    if (Result.isFailure(sentRequest)) return 'The plan is not a checked staffing plan yet.'
+    const sent = await submit(sentRequest.success)
     return Result.isFailure(sent) ? sent.failure.why : null
   }
   return html`<section class="review-stage staffing-stage" aria-label="Staffing">

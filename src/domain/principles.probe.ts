@@ -251,7 +251,8 @@ export const recordPrincipleViolations = (program: ts.Program, root: string): st
   for (const name of keys.keys()) {
     const owners = paired.get(name)
     if (!owners) violations.add(name + ' has no matching Project map')
-    else if (owners.size !== 1) violations.add(name + ' has multiple Project maps: ' + [...owners].sort().join(', '))
+    else if (owners.size !== 1)
+      violations.add(name + ' has multiple Project maps: ' + [...owners].sort().join(', '))
   }
   return [...violations].sort()
 }

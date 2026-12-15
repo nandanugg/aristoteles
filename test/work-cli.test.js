@@ -20,7 +20,7 @@ const project = () => {
 }
 const run = (args, { dir, env = {}, tty = false } = {}) => {
   const command = tty ? terminal(args) : [process.execPath, bin, ...args]
-  const result = Bun.spawnSync(command, { cwd: dir, env: { ...process.env, WORK_DIR: dir, ...env } })
+  const result = Bun.spawnSync(command, { cwd: dir, env: { ...process.env, WORK_DIR: dir, TMUX_PANE: '%1', ...env } })
   return {
     code: result.exitCode,
     out: result.stdout.toString().replaceAll('\r', ''),

@@ -4,7 +4,7 @@ import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { Cause, Effect, Exit, Result, Schema, type Scope } from 'effect'
-import { Authority, CommitSubmission, syncGuidance } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, syncGuidance, withStaffProbe } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
 import { ProjectName, ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
@@ -241,14 +241,18 @@ export const startProjectServer = async (
       if (request.method !== 'GET' && !write && !terminal) return invalid()
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, name, write ? 'Write' : 'Read', vars)
+        const runs = projectRuns(dir, journal, vars)
         const token = bearer(request)
         const actor = token === undefined
           ? pageOwner(journal)
           : Effect.flatMap(Effect.try({
             try: () => Schema.decodeUnknownSync(ProjectCredential)(token),
             catch: () => refuse('RetiredSession', Rationale.make('Use a current project credential.')),
-          }), (credential) => projectRuns(dir, journal, vars).authenticate(credential))
-        const provide = Effect.provideService(Authority, { actor })
+          }), (credential) => runs.authenticate(credential))
+        const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
+          Effect.provideService(Authority, { actor }),
+          withStaffProbe(runs.staffProbe),
+        )
         yield* actor
         switch (url.pathname) {
           case '/api/project/snapshot': return withGuidanceStatus(yield* projectSnapshot(journal))
@@ -270,7 +274,7 @@ export const startProjectServer = async (
             // under the project lock. Every later submission goes through the live commit
             // (its review-stop preflight).
             return withGuidanceStatus(yield* submission.pipe(
-              Effect.provideService(CommitSubmission, pageCommit(dir, name, projectRuns(dir, journal, vars).commitSubmission))))
+              Effect.provideService(CommitSubmission, pageCommit(dir, name, runs.commitSubmission))))
           }
           default: return new Response(null, { status: 404 })
         }

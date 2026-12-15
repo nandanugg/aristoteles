@@ -566,7 +566,9 @@ exec sleep 900
 
     const staffingPlan = async () => {
       const current = await staffing()
-      const first = current.staff.find((staff) => staff.key === openingStaff.key)
+      const firstStored = current.staff.find((staff) => staff.key === openingStaff.key)
+      if (!firstStored) throw new Error('Missing the opening staff')
+      const { checks: _checks, ...first } = firstStored
       const subscription = current.subscriptions[0]
       const secondKey = 'staff:checker'
       const secondSubscription = { key: 'subscription:checker', account: 'checker',

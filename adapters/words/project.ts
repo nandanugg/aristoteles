@@ -8,8 +8,9 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
+import { staffCheckFacts } from '../../core/derived/project/staff-rows.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -155,9 +156,48 @@ const currentWords = (files: CurrentCollection): readonly string[] =>
     ]
   })
 
+// The exact characteristics folders a working or reviewing child should read and update:
+// one per distinct other model among the task's sender, reviewer and worker roles, with the
+// model that actually works each role. The child's own model is omitted, and equal models
+// never get a folder.
+const characteristicsWords = (
+  project: Project, task: Task, ownModel: Of<typeof ModelName>,
+): readonly string[] => {
+  const entries: Array<{ readonly model: Of<typeof ModelName>; readonly roles: string[] }> = []
+  const add = (role: string, model: Of<typeof ModelName>) => {
+    if (model === ownModel) return
+    const existing = entries.find((entry) => entry.model === model)
+    if (existing) {
+      if (!existing.roles.includes(role)) existing.roles.push(role)
+    } else entries.push({ model, roles: [role] })
+  }
+  const parent = parentOf(project, task.key)
+  if (parent) {
+    const key = taskRole(parent)
+    const sender = staffOf(project, key)
+    if (sender) add('sender', staffModelForRole(sender, key))
+  } else {
+    const hostRoleKey = hostRole(project).key
+    const host = staffOf(project, hostRoleKey)
+    if (host) add('sender', staffModelForRole(host, hostRoleKey))
+  }
+  const reviewRole = taskReviewer(task)
+  const reviewer = taskReviewStaff(project, task)
+  if (reviewer) add('reviewer', staffModelForRole(reviewer, reviewRole))
+  const workerRole = taskRole(task)
+  const worker = staffOf(project, workerRole)
+  if (worker) add('worker', staffModelForRole(worker, workerRole))
+  if (!entries.length) return []
+  return [
+    'Characteristics:',
+    ...entries.map(({ model, roles }) =>
+      `- .aristoteles/characteristics/${ownModel}-to-${model}/ — ${roles.join(', ')}: read and update before you interact with ${model}.`),
+  ]
+}
+
 export const projectTaskWords = (
   project: Project, task: Task, blocked: Refusal['why'] | null = null, history: History = noHistory,
-  events: readonly StoredEvent[] = [],
+  events: readonly StoredEvent[] = [], viewerModel?: Of<typeof ModelName>,
 ): Of<typeof TaskBriefText> => {
   const { phase } = task
   const pending = taskDropRequest(task)
@@ -209,6 +249,7 @@ export const projectTaskWords = (
     ...task.reviewerResponsibility.value.duties,
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.brief}`),
     ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${criterionBrief(rule)}`),
+    ...(viewerModel === undefined ? [] : characteristicsWords(project, task, viewerModel)),
     `Phase: ${phase._tag}`,
     ...(() => {
       // A root task carries its run settings; every part reads its run's one limit.
@@ -500,10 +541,14 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       }
       case 'Session': {
         const observed = 'observed' in event.input ? event.input.observed : undefined
-        const reported = 'usage' in event.input ? event.input.usage : undefined
+        const reported = event.move === 'report' && event.input.usage._tag === 'Reported'
+          ? event.input.usage.tokens : undefined
+        const check = event.move === 'check' ? event.input.check._tag : undefined
         const phase = observed?._tag ?? (event.from === 'Starting' ? 'Live' : event.from ?? 'Live')
-        const usage = reported ?? (observed && observed._tag !== 'Live' ? observed.usage : undefined)
-        return `Session ${event.key} · ${phase}${usage?._tag === 'Reported' ? ` · ${usage.tokens} tokens` : ''}.`
+        const usage = reported ?? (observed && observed._tag !== 'Live' && observed.usage._tag === 'Reported'
+          ? observed.usage.tokens : undefined)
+        return `Session ${event.key} · ${phase}${usage === undefined ? '' : ` · ${usage} tokens`}` +
+          `${check === undefined ? '' : ` · check ${check}`}.`
       }
       case 'Act': {
         const act = project.acts.get(event.key)
@@ -858,4 +903,13 @@ export const staffWaitingWords = (
   const own = staffWaitReason(project, staff)
   return [...rows, ...queue, ...(own._tag === 'Ready' ? [] : [`This session · ${own._tag} · ${staffReasonWords(project, staff, own)}`])]
     .map((line) => Markdown.make(line))
+}
+
+// One staff member's check status: Ready when all five facts are recorded, otherwise the
+// recorded count ("n of 5 checks"), the yellow state before all facts land.
+export const staffCheckStatusWords = (
+  project: Project, events: readonly StoredEvent[], staff: Staff,
+): Of<typeof Markdown> => {
+  const count = staffCheckFacts(project, events, staff.key).length
+  return Markdown.make(count === 5 ? 'Ready' : `${count} of 5 checks`)
 }

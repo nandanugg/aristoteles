@@ -29,6 +29,7 @@ const makerRole = role('maker')
 const maker = Schema.decodeUnknownSync(Staff)({
   _tag: 'Staff', key: 'staff:maker', name: 'Maker', roles: [makerRole.key], subagents: { _tag: 'None' },
   model: 'test-model', launch: 'agent', why: 'Do the part.', subscription: subscription.key,
+  checks: [{ _tag: 'Started' }],
 })
 const makerSession = StaffSessionKey.make('session:' + '2'.repeat(32))
 const parentKey = TaskKey.make('task:sample')

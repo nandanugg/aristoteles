@@ -1,8 +1,6 @@
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
-import { Schema } from 'effect'
-import { Staff } from '../../core/schema/project.ts'
-import { host, owner, pipeline, staff, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
+import { host, openingStaff, owner, pipeline, staff, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 
 // The empty served page opens once, for the name-less owner, and the opening carries the one
 // staff that serves every role. This is the page's W1 start: no journal, the owner as Human,
@@ -16,7 +14,7 @@ test('the empty served page can open once for the owner', () => withJournal(asyn
     expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [], guidance: [] })
     // The page names the owner without identifying them.
     expect(await (await fetch(new URL('api/project/owner', server.url))).json()).toEqual({ owner: 'the owner' })
-    const opening = { owner, roles: { host, pipeline, work: [] }, staff: Schema.encodeSync(Staff)(staff), subscription }
+    const opening = { owner, roles: { host, pipeline, work: [] }, staff: openingStaff(staff), subscription }
     const post = () => fetch(new URL('api/project/submissions', server.url), {
       method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
       body: JSON.stringify({ line: 'Project', move: 'open', read: 0, input: opening }),

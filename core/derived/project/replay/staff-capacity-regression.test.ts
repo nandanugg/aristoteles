@@ -76,6 +76,8 @@ test('the live work-child port refuses the third first attempt before launching 
       launch: () => Effect.succeed(null),
       stop: () => Effect.void,
       observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.sync(() => { launches++ }),
     }
     const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)

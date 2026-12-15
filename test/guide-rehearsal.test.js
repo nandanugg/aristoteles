@@ -62,12 +62,18 @@ test('a fake host onboards using only work guide topics and their examples', () 
       const db = join(dir, '.work', 'test')
       mkdirSync(join(dir, '.work'), { recursive: true })
 
+      const socketName = 'rehearsal-' + Math.random().toString(36).slice(2)
+      expect(Bun.spawnSync(['tmux', '-L', socketName, 'new-session', '-d', '-s', 'host', 'sleep', '60']).exitCode).toBe(0)
+      const pane = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{pane_id}', '-t', 'host'])
+        .stdout.toString().trim()
+      const socket = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{socket_path}', '-t', 'host'])
+        .stdout.toString().split('\n')[0]
+      const env = { TMUX: socket, TMUX_PANE: pane }
       const opening = block(onboarding, 'Opening')
       opening.owner = { _tag: 'Human' }
       opening.staff.model = 'test-model'
       opening.staff.launch = 'sleep 1'
       writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify(opening))
-      const env = { }
       const checked = run(['onboard', 'check', '--file=project.yaml', '--noguide'], dir, env)
       expect({ code: checked.exitCode, err: checked.stderr.toString() }).toMatchObject({ code: 0 })
       const opened = run(['onboard', 'open', '--project=test', '--file=project.yaml', '--noguide'], dir, env)
@@ -75,15 +81,12 @@ test('a fake host onboards using only work guide topics and their examples', () 
 
       // The pasted host runs plain work in its own pane. That is the only setup command the
       // host runs; it reserves and acknowledges itself, and the owner runs nothing.
-      const socketName = 'rehearsal-' + Math.random().toString(36).slice(2)
-      expect(Bun.spawnSync(['tmux', '-L', socketName, 'new-session', '-d', '-s', 'host', 'sleep', '60']).exitCode).toBe(0)
-      const pane = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{pane_id}', '-t', 'host'])
-        .stdout.toString().trim()
-      const socket = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{socket_path}', '-t', 'host'])
-        .stdout.toString().split('\n')[0]
-      const self = run(['session', 'start', '--project=test', '--noguide'], dir, { ...env, TMUX: socket, TMUX_PANE: pane })
+      const self = run(['session', 'start', '--project=test', '--noguide'], dir, env)
       expect({ code: self.exitCode, err: self.stderr.toString() }).toMatchObject({ code: 0 })
       trackPageServer(db, dir)
+      // This rehearsal drives the CLI, not the page. Stop the background page before
+      // submitting so its guidance watcher cannot race the rehearsal.
+      stopPageServer(db, dir)
       expect(self.stdout.toString()).toContain('Host session session:')
       expect(self.stdout.toString()).toContain('ARISTOTELES_TOKEN=run.')
       expect(self.stdout.toString()).not.toContain('work session ack')

@@ -17,7 +17,8 @@ export const Project = Schema.Struct({
   openedIn: EventNumber,
   proposals: recordsByKey(Proposal, ProposalKey),
   sessions: recordsByKey(StaffSession, StaffSessionKey), tasks: recordsByKey(Task, TaskKey),
-  questions: recordsByKey(Question, QuestionKey), acts: recordsByKey(RelayedAct, RelayedActKey), phase: ProjectPhase,
+  questions: recordsByKey(Question, QuestionKey), acts: recordsByKey(RelayedAct, RelayedActKey),
+  phase: ProjectPhase,
   changedIn: EventNumber, read: ReadPosition,
 })
 

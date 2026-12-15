@@ -4,10 +4,12 @@ module people {
   type Session = SessionPhase[{ staff: int, subscription: int, lifetime: int },
     { staff: int, subscription: int, lifetime: int }, int]
   type SessionKey = SessionPhase[PhaseKey, PhaseKey, PhaseKey]
-  type SessionMove = | SessionNext
+  type SessionMove = | SessionNext | SessionCheck
   pure val sessionLine: Line[SessionKey, SessionMove] = Map(
-    Live(NoPayload) -> { owes: Engine, moves: Set((SessionNext, Ended(NoPayload)), (SessionNext, Paused(NoPayload))) },
-    Paused(NoPayload) -> { owes: Engine, moves: Set((SessionNext, Live(NoPayload)), (SessionNext, Ended(NoPayload))) },
+    Live(NoPayload) -> { owes: Engine, moves: Set((SessionNext, Ended(NoPayload)), (SessionNext, Paused(NoPayload)),
+      (SessionCheck, Live(NoPayload))) },
+    Paused(NoPayload) -> { owes: Engine, moves: Set((SessionNext, Live(NoPayload)), (SessionNext, Ended(NoPayload)),
+      (SessionCheck, Paused(NoPayload))) },
     Ended(NoPayload) -> { owes: NoDuty, moves: Set() }
   )
   pure def live(staff: int, subscription: int, lifetime: int): Session =

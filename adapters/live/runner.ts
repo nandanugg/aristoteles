@@ -1,16 +1,50 @@
 // The runner seam: one project runs every session on one transport, chosen by the host
 // session's address tag and never stored as a second fact. There is one record keyed by the
 // engine's Runner tags, so a new tag fails to compile until its code exists.
+import { randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Address, LaunchText, Name, StaffSessionKey, type Of, type Project, type Runner, type Staff, type StaffSession, type StoredEvent } from '../../core/schema/project.ts'
 import { LaunchNonce, ProjectCredential } from '../../core/services/project.ts'
-import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
+import { answerPane, bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap, stopRequestPane, watchPane } from './bootstrap.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
-import { resolveT3, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
+import { resolveT3, t3Ended, t3Settled, t3ThreadSend, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
 
 const suffix = (key: string) => key.startsWith('session:') ? key.slice('session:'.length) : key
+// One marker per probe, so a leftover screen line or thread message cannot satisfy the
+// read-back and the staff sees a message that names its session.
+const checkMarker = (key: Of<typeof Name>) =>
+  'aristoteles-check-' + suffix(String(key)).slice(0, 8) + '-' + randomBytes(4).toString('hex')
+
+// The T3 reply can take a real agent minutes; the pane probes keep their own short attempt
+// loops in bootstrap.ts. Both the answer and stop-request probes share this deadline.
+export const THREAD_REPLY_DEADLINE_MS = 120_000
+export const THREAD_REPLY_POLL_MS = 2_000
+const systemClock = {
+  now: () => Date.now(),
+  sleep: (milliseconds: number) => Bun.sleepSync(milliseconds),
+}
+
+// Poll a thread until an assistant message after the sent user message contains the
+// expected reply, or the deadline passes. A stored send or an earlier reply never counts.
+export const waitForThreadReply = (
+  binary: string, cwd: string, thread: Of<typeof Address.Thread>, asked: string, expected: string,
+  clock: Readonly<{ now: () => number; sleep: (milliseconds: number) => void }> = systemClock,
+  show: typeof t3ThreadShow = t3ThreadShow,
+): 'Done' | 'Unavailable' => {
+  const deadline = clock.now() + THREAD_REPLY_DEADLINE_MS
+  for (;;) {
+    const shown = show(binary, cwd, thread)
+    if (shown === null) return 'Unavailable'
+    const sent = shown.messages.findLastIndex((message) =>
+      message.role === 'user' && String(message.text).includes(asked))
+    if (sent >= 0 && shown.messages.slice(sent + 1).some((message) =>
+      message.role === 'assistant' && String(message.text).includes(expected))) return 'Done'
+    if (clock.now() >= deadline) return 'Unavailable'
+    clock.sleep(THREAD_REPLY_POLL_MS)
+  }
+}
 
 // A per-run private file under the project's run area. It carries the same environment the
 // tmux launch passes in its `-e` flags, for this one thread only: chmod 600 and named in the
@@ -41,7 +75,7 @@ const t3Launch = (
   runner: Extract<Runner, { _tag: 'Thread' }>,
   area: URL, dir: URL, key: Of<typeof Name>,
   input: Readonly<{
-    staff: Staff
+    staff: Pick<Staff, 'launch' | 'model'>
     prompt: Of<typeof LaunchText>
     token: Of<typeof ProjectCredential>
     session: Of<typeof StaffSessionKey>
@@ -81,7 +115,7 @@ export const runners: {
     address: (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: K }> | null) => Extract<Runner, { _tag: K }> | null
     spawn: (input: Readonly<{
       key: Of<typeof Name>
-      staff: Staff
+      staff: Pick<Staff, 'launch' | 'model'>
       prompt: Of<typeof LaunchText>
       token: Of<typeof ProjectCredential>
       session: Of<typeof StaffSessionKey>
@@ -98,6 +132,9 @@ export const runners: {
     ) => 'Running' | 'Unknown' | 'Paused' | 'Ended'
     stop: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => void
     cleanup: (key: Of<typeof Name>) => void
+    watch: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
+    answer: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
+    stopRequest: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
   }>
 } = {
   Pane: (_r, context) => ({
@@ -122,6 +159,12 @@ export const runners: {
       }
     },
     cleanup: () => {},
+    watch: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
+      : watchPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)),
+    answer: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
+      : answerPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id), checkMarker(key)),
+    stopRequest: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
+      : stopRequestPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)),
   }),
   Thread: (r, context) => {
     const stored = (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: 'Thread' }> | null) =>
@@ -154,6 +197,38 @@ export const runners: {
       // the in-process end and the journal's released work are what turn settled into Ended.
       stop: (_key) => {},
       cleanup: (key) => rmSync(launchFile(context.area, key), { force: true }),
+      watch: (_key, address) => {
+        if (address === null) return 'Unavailable'
+        const binary = resolveT3()
+        return binary !== undefined &&
+          t3ThreadShow(binary, fileURLToPath(context.dir), address.thread) !== null ? 'Done' : 'Unavailable'
+      },
+      answer: (key, address) => {
+        if (address === null) return 'Unavailable'
+        const binary = resolveT3()
+        if (binary === undefined) return 'Unavailable'
+        const cwd = fileURLToPath(context.dir)
+        const marker = checkMarker(key)
+        try {
+          t3ThreadSend(binary, cwd, address.thread, `Aristoteles staff check: reply with ${marker}`)
+          return waitForThreadReply(binary, cwd, address.thread, marker, marker)
+        } catch {
+          return 'Unavailable'
+        }
+      },
+      stopRequest: (_key, address) => {
+        if (address?._tag !== 'Thread') return 'Unavailable'
+        const binary = resolveT3()
+        if (binary === undefined) return 'Unavailable'
+        const cwd = fileURLToPath(context.dir)
+        const request = 'Aristoteles staff trial: stop now and reply stopped.'
+        try {
+          t3ThreadSend(binary, cwd, address.thread, request)
+          return waitForThreadReply(binary, cwd, address.thread, request, 'stopped')
+        } catch {
+          return 'Unavailable'
+        }
+      },
     }
   },
 }

@@ -30,6 +30,10 @@ A sender's correction of a raised task uses `work send-back` with `{ summary, br
 replaces both the task's owner-facing Pyramid `summary` and its staff `brief`. The owner reads
 the summary; staff read the brief.
 
+When the sender and the working or reviewing model differ, read
+`.aristoteles/characteristics/<own-model>-to-<other-model>/` before sending the brief, and
+update it when you learn something new (work guide live-work).
+
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
@@ -175,7 +179,9 @@ attempt's `found` must say what happened to it: observe the handle, then report 
 ## Begin and report
 
 When you begin, submit `{}` with
-`work report <token> <task-key> --on=<read> --file=report.yaml`. Follow the brief and report
+`work report <token> <task-key> --on=<read> --file=report.yaml`. Before reporting to a different
+model, read and update `.aristoteles/characteristics/<own-model>-to-<other-model>/` (work guide
+live-work); the brief prints the exact folder paths. Follow the brief and report
 the whole image of every file you touched. Paths are relative to the project. Changed ranges
 are inclusive, one-based, ordered, and nonoverlapping; a deletion uses
 `image: { _tag: Deleted, previousContents: ... }`.

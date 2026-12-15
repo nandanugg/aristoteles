@@ -34,8 +34,11 @@ subset of the staff's own `roles`. A role in `subagents.roles` is worked by chil
 running `subagents.model`; every other role is worked by the staff itself. Capacity reads
 `subagents.count`. A staff member is one person with one session and one model, and staffing
 stays per role: one staff member per role, so two workers are two roles, not one role with two
-staff. The subscription record has a key, account, plan, usage window, a session limit or
-Unlimited, and an estimate or `NoEstimate`; the page and CLI show it as `<plan> · <account>`.
+staff. Before briefing its subagents, a staff session reads
+`.aristoteles/characteristics/<own-model>-to-<subagent-model>/` when the models differ (work
+guide live-work). The subscription record has a key, account, plan, usage window, a session
+limit or Unlimited, and an estimate or `NoEstimate`; the page and CLI show it as
+`<plan> · <account>`.
 Staffing admits no person; the project owner is a party, not a staff member.
 
 A stage names its role; a task names a stage for its worker role, and the sender chooses its
@@ -49,6 +52,31 @@ estimate. An estimate without evidence is `NoEstimate`.
 A root task's `run` carries its `basis`, `budget` (`tokens`, `minutes`), and `concurrency`; they
 do not live in the direction's labels or in the staff record. The staffing choice decides
 whether the assigned staff has the sessions, subagents, and model to honor them.
+
+## Staff checks
+
+The five staff checks are `Started`, `Answered`, `Watched`, `Stopped`, and `Metered`.
+`Started` is a session start, `Answered` is a real message round trip with the session,
+`Watched` is a session screen or thread that can be read, `Stopped` is a confirmed stop, and
+`Metered` is a measured usage total observed for the session.
+
+Staff are tested before they enter. When a staffing draft adds a staff member or changes its
+`launch`, `model`, or `subagents`, the engine runs a trial start, probes the five checks, ends
+the trial, and stores the passed `checks` on that staff record in the draft value. A draft whose
+new or changed staff member passes none of the checks is refused, naming the failed checks.
+Staff members whose `launch`, `model`, and `subagents` are unchanged keep their stored checks
+without a new trial. Staff records in the staffing input omit `checks`; the engine fills them in
+the draft.
+
+The host is the first staff member and is checked by its own bound session. Opening must run
+from a tmux pane or a T3 Code thread; the opening observes that address and stores host checks
+`[Started, Watched]` in the opening record. `Answered`, `Stopped`, and `Metered` arrive later
+from the host session's `check` events. There is no unchecked host record.
+
+A staff member's status is its stored `checks` unioned with the `check` events of its sessions.
+The page shows green **Ready** only when all five checks pass, and yellow **n of 5 checks**
+otherwise. Every accepted or drafted staff member has at least one check, so there is no red or
+`0 of 5` state.
 
 ## When the fit is wrong
 
