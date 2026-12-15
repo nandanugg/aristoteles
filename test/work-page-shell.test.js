@@ -74,7 +74,9 @@ test('the work page loads real project work in the browser', () =>
         await page.locator('.wp-shell .wk').waitFor()
         await page.locator('svg.cv g.node').first().waitFor()
         await page.locator('svg.cv g.tcard, svg.cv g.tstack').first().waitFor()
-        await page.locator('section.panel[aria-label="Staff"]').waitFor()
+        await page.locator('section.panel[aria-label="Staff"] .sr2').first().waitFor()
+        await page.locator('section.panel[aria-label="Pipeline"] .pipet').waitFor()
+        expect(await page.locator('.page-status').textContent()).toBe('')
       })
     } finally {
       server.stop()
