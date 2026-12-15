@@ -7,11 +7,11 @@ import { recordTaskCommands } from '../actions/task.ts'
 import {
   ContractText, Direction, DirectionVersion, ProposalKey, ReadPosition, TaskKey, acceptedVersion,
   promptCriteriaIn, taskPromptCriteria, taskReviewCriteria,
-  type Of, type Project,
+  type Of, type Project, type Task,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { recheckUnaffected } from './guidance-changes.ts'
-import { fold } from './project.ts'
+import { fold, historyOf, readPosition } from './project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, minorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import {
@@ -340,4 +340,386 @@ test('reviewing a superseded direction recheck against its newest changed criter
     const done = (yield* submitReview(journal, assignedV3, taskKey, recheckChangedFacts(assignedV3, taskKey))).state
     expect(done.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
+  })))))
+
+const promptRule = promptDirection.standards[0]!.rules[0]!
+const unrelatedPromptDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  summary: { lead: 'A different summary only.', points: ['The summary differs but the brief does not.'] },
+})
+const noRuleDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  labels: ['System'],
+  standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [] })),
+})
+const extraRuleDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  labels: ['System'],
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard,
+    rules: [promptRule, { ...promptRule, name: 'Extra rule', brief: 'Also mention the audience.' }],
+  })),
+})
+const duplicateRulesDirection = (count: number): Direction => Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  labels: ['System'],
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard, rules: Array.from({ length: count }, () => promptRule),
+  })),
+})
+const promptFactsWith = (
+  project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks' = 'Holds', ev: unknown = artifactQuote,
+) => ({
+  outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) =>
+    ({ _tag: verdict, criterion, evidence: ev })),
+  findings: [],
+})
+const recheckChangedFactsWith = (
+  project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks' = 'Holds', ev: unknown = artifactQuote,
+) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.basis._tag !== 'Recheck') throw new Error('Expected a recheck basis')
+  return {
+    outcomes: promptCriteriaIn(taskPromptCriteria(project, project.tasks.get(key)!), phase.basis.changed)
+      .map((criterion) => ({ _tag: verdict, criterion, evidence: ev })),
+    findings: [],
+  }
+}
+const completePromptTask = (journal: Journal, value: Direction = promptDirection) => Effect.gen(function* () {
+  const working = yield* toWorking(journal, value)
+  const reported = yield* staffInput(journal, resultInput(working.state.read))
+  const ready = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
+  const reviewer = (yield* startChild(journal, ready.state, taskKey, session, 'Review')).state
+  return yield* submitReview(journal, reviewer, taskKey, promptFacts(reviewer, taskKey))
+})
+const recheckBasisOf = (project: Project, key: Of<typeof TaskKey> = taskKey) => {
+  const phase = project.tasks.get(key)?.phase
+  if ((phase?._tag !== 'Reviewing' && phase?._tag !== 'ReadyToReview') || phase.basis._tag !== 'Recheck')
+    throw new Error('Expected a Recheck basis')
+  return phase.basis
+}
+const doneOutcomesOf = (project: Project, key: Of<typeof TaskKey> = taskKey) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Done') throw new Error('Expected Done')
+  return phase.outcomes
+}
+const chainPart = (key: Of<typeof TaskKey>) => ({
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
+  order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+})
+const completePromptParent = (journal: Journal, value: Direction, piece: Of<typeof TaskKey>) => Effect.gen(function* () {
+  const created = yield* create(journal)
+  const active = yield* activateTasks(journal, created.state, value)
+  const { key: root, ...draft } = draftFor(active)
+  const partitioned = (yield* ownerInput(journal, {
+    line: 'Task', key: root, read: active.read, move: 'open',
+    input: {
+      ...draft, _tag: 'Partition',
+      partition: {
+        why: 'Place the work with the staff who do it.',
+        reviewFit: 'The result fits one review.',
+        parts: [chainPart(piece)],
+      },
+    },
+  })).state
+  const working = (yield* staffInput(journal, { line: 'Task', key: piece, read: partitioned.read, move: 'next', input: {} })).state
+  const reported = (yield* staffInput(journal, {
+    line: 'Task', key: piece, read: working.read, move: 'next',
+    input: {
+      attempt: 1, answer: 'Checked result',
+      files: [{ path: 'piece.txt', image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+    },
+  })).state
+  const ready = (yield* recordTaskCommands(journal, piece, reported.read, [])).state
+  const partChild = (yield* startChild(journal, ready, piece, session, 'Review')).state
+  const partDone = (yield* submitReview(journal, partChild, piece, promptFactsWith(partChild, piece, 'Holds', quoteFor('piece.txt')))).state
+  const rootChild = (yield* startChild(journal, partDone, root, session, 'Review')).state
+  const rootDone = (yield* submitReview(journal, rootChild, root, promptFactsWith(rootChild, root, 'Holds', quoteFor('piece.txt')))).state
+  return { root, state: rootDone }
+})
+
+test('accepting an identical direction leaves a Done task in Done with its pinned direction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const pinned = done.state.tasks.get(taskKey)!.direction
+    const other = yield* acceptDirection(journal, done.state, unrelatedPromptDirection, latestAcceptedDirection(done.state))
+    const identical = yield* acceptDirection(journal, other, promptDirection, latestAcceptedDirection(other))
+    expect(identical.tasks.get(taskKey)?.phase._tag).toBe('Done')
+    expect(identical.tasks.get(taskKey)!.direction).toEqual(pinned)
+  })))))
+
+test('accepting a direction with a revised rule records the diff on the Recheck basis', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, promptV2, latestAcceptedDirection(done.state))
+    const basis = recheckBasisOf(accepted)
+    expect(basis.direction.value).toEqual(promptV2)
+    expect(basis.changed).toHaveLength(1)
+    expect(basis.removed).toHaveLength(1)
+    expect(basis.doneIn).toBe(done.event.number)
+  })))))
+
+test('recheckUnaffected carries the unchanged Direction Holds outcome when a rule changes', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, promptV2, latestAcceptedDirection(done.state))
+    const unaffected = recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, recheckBasisOf(accepted))
+    expect(unaffected).toHaveLength(1)
+    expect(unaffected[0]).toMatchObject({ _tag: 'Holds', criterion: { _tag: 'Direction' } })
+  })))))
+
+test('completing a direction recheck preserves the earlier Done outcomes in completion history', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const before = doneOutcomesOf(done.state)
+    const accepted = yield* acceptDirection(journal, done.state, promptV2, latestAcceptedDirection(done.state))
+    const child = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
+    yield* submitReview(journal, child, taskKey, recheckChangedFacts(child, taskKey))
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
+    expect(history.completed.size).toBe(2)
+    expect(history.completed.get(done.event.number)?.result.outcomes).toEqual(before)
+  })))))
+
+test('accepting a direction that removes a rule opens a Recheck with only the removed rule', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, noRuleDirection, latestAcceptedDirection(done.state))
+    const basis = recheckBasisOf(accepted)
+    expect(basis.changed).toHaveLength(0)
+    expect(basis.removed).toHaveLength(1)
+    expect(recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, basis)).toHaveLength(1)
+  })))))
+
+test('completing a rule-removal recheck drops the removed rule outcome from Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, noRuleDirection, latestAcceptedDirection(done.state))
+    const child = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
+    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], findings: [] })).state
+    expect(final.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Done', outcomes: [{ criterion: { _tag: 'Direction' } }],
+    })
+  })))))
+
+test('accepting the same rule-free direction again leaves the completed task in Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, noRuleDirection, latestAcceptedDirection(done.state))
+    const child = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
+    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], findings: [] })).state
+    const repeated = yield* acceptDirection(journal, final, noRuleDirection, final.tasks.get(taskKey)!.direction)
+    expect(repeated.tasks.get(taskKey)?.phase._tag).toBe('Done')
+  })))))
+
+test('accepting a direction with an added rule lists only the new rule in changed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, extraRuleDirection, latestAcceptedDirection(done.state))
+    const basis = recheckBasisOf(accepted)
+    expect(basis.changed).toHaveLength(1)
+    expect(basis.changed[0]).toMatchObject({ name: 'Extra rule' })
+    expect(basis.removed).toHaveLength(0)
+  })))))
+
+test('recheckUnaffected carries both prior outcomes when a direction adds a rule', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, extraRuleDirection, latestAcceptedDirection(done.state))
+    expect(recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, recheckBasisOf(accepted))).toHaveLength(2)
+  })))))
+
+test('completing an added-rule recheck merges the new rule outcome into Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, extraRuleDirection, latestAcceptedDirection(done.state))
+    const child = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
+    const final = (yield* submitReview(journal, child, taskKey, recheckChangedFacts(child, taskKey))).state
+    expect(doneOutcomesOf(final)).toHaveLength(3)
+  })))))
+
+test('accepting a direction with a third equal rule marks one changed criterion', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal, duplicateRulesDirection(2))
+    const accepted = yield* acceptDirection(journal, done.state, duplicateRulesDirection(3), done.state.tasks.get(taskKey)!.direction)
+    const basis = recheckBasisOf(accepted)
+    expect(basis.changed).toHaveLength(1)
+    expect(basis.removed).toHaveLength(0)
+  })))))
+
+test('recheckUnaffected carries two prior rule outcomes when a third equal rule is added', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal, duplicateRulesDirection(2))
+    const accepted = yield* acceptDirection(journal, done.state, duplicateRulesDirection(3), done.state.tasks.get(taskKey)!.direction)
+    const unaffected = recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, recheckBasisOf(accepted))
+    expect(unaffected.filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(2)
+  })))))
+
+test('completing a duplicate-rule recheck records three rule outcomes in Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal, duplicateRulesDirection(2))
+    const accepted = yield* acceptDirection(journal, done.state, duplicateRulesDirection(3), done.state.tasks.get(taskKey)!.direction)
+    const fresh = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
+    const final = (yield* submitReview(journal, fresh, taskKey, recheckChangedFacts(fresh, taskKey))).state
+    expect(doneOutcomesOf(final).filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(3)
+  })))))
+
+test('completing a superseded direction recheck records both outcomes in completion history', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const assignedV2 = yield* assignedDirectionRecheck(journal)
+    const superseded = yield* acceptDirection(journal, assignedV2, promptV3, latestAcceptedDirection(assignedV2))
+    const ready = yield* recordTaskCommands(journal, taskKey, superseded.read, [])
+    const assignedV3 = (yield* startChild(journal, ready.state, taskKey, session, 'Review')).state
+    yield* submitReview(journal, assignedV3, taskKey, recheckChangedFacts(assignedV3, taskKey))
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
+    const latest = [...history.completed.values()].filter(({ task }) => task === taskKey).at(-1)
+    expect(latest?.result.outcomes).toHaveLength(2)
+  })))))
+
+test('accepting a direction-brief change leaves a Done child part in Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const piece = TaskKey.make('task:parent-tier-keep-piece')
+    const { state: rootDone } = yield* completePromptParent(journal, promptDirection, piece)
+    const whole = Schema.decodeUnknownSync(Direction)({ ...promptDirection, brief: 'State the whole purpose differently.' })
+    const accepted = yield* acceptDirection(journal, rootDone, whole, latestAcceptedDirection(rootDone))
+    expect(accepted.tasks.get(piece)?.phase._tag).toBe('Done')
+  })))))
+
+test('accepting a direction-brief change reopens a Done parent with a Direction-only Recheck basis', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const piece = TaskKey.make('task:parent-tier-basis-piece')
+    const { root, state: rootDone } = yield* completePromptParent(journal, promptDirection, piece)
+    const whole = Schema.decodeUnknownSync(Direction)({ ...promptDirection, brief: 'State the whole purpose differently.' })
+    const accepted = yield* acceptDirection(journal, rootDone, whole, latestAcceptedDirection(rootDone))
+    const basis = recheckBasisOf(accepted, root)
+    expect(accepted.tasks.get(root)?.phase._tag).toBe('Reviewing')
+    expect(basis.changed).toHaveLength(1)
+    expect(basis.changed[0]).toMatchObject({ _tag: 'Direction' })
+    expect(recheckUnaffected(accepted, accepted.tasks.get(root)!, basis)).toHaveLength(0)
+  })))))
+
+test('completing a parent-tier Recheck returns the parent to Done in completion history', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const piece = TaskKey.make('task:parent-tier-done-piece')
+    const { root, state: rootDone } = yield* completePromptParent(journal, promptDirection, piece)
+    const whole = Schema.decodeUnknownSync(Direction)({ ...promptDirection, brief: 'State the whole purpose differently.' })
+    const accepted = yield* acceptDirection(journal, rootDone, whole, latestAcceptedDirection(rootDone))
+    const parentReviewer = (yield* startChild(journal, accepted, root, session, 'Review')).state
+    const parentAgain = (yield* submitReview(journal, parentReviewer, root, recheckChangedFactsWith(parentReviewer, root, 'Holds', quoteFor('piece.txt')))).state
+    expect(parentAgain.tasks.get(root)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot())).completed.size).toBe(3)
+  })))))
+
+const scopedDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  labels: ['System'],
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard,
+    scope: { _tag: 'Where', role: { _tag: 'Anyone' }, labels: [{ name: 'System', value: 'Missing' }] },
+  })),
+})
+const broadDirection = Schema.decodeUnknownSync(Direction)({
+  ...scopedDirection,
+  standards: scopedDirection.standards.map((standard) => ({ ...standard, scope: { _tag: 'Everywhere' } })),
+})
+
+test('broadening a standard scope to match a Done part returns its Done parent to Split', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const piece = TaskKey.make('task:scoped-split-piece')
+    const { root, state: rootDone } = yield* completePromptParent(journal, scopedDirection, piece)
+    const accepted = yield* acceptDirection(journal, rootDone, broadDirection, latestAcceptedDirection(rootDone))
+    expect(accepted.tasks.get(root)?.phase._tag).toBe('Split')
+  })))))
+
+test('broadening a standard scope to match a Done part opens a Recheck with the newly matching criteria', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const piece = TaskKey.make('task:scoped-basis-piece')
+    const { state: rootDone } = yield* completePromptParent(journal, scopedDirection, piece)
+    const accepted = yield* acceptDirection(journal, rootDone, broadDirection, latestAcceptedDirection(rootDone))
+    const phase = accepted.tasks.get(piece)?.phase
+    expect(phase).toMatchObject({ _tag: 'Reviewing', basis: { _tag: 'Recheck' } })
+    const basis = (phase as Extract<Task['phase'], { _tag: 'Reviewing' }>).basis
+    if (basis._tag !== 'Recheck') throw new Error('Expected the scoped recheck')
+    expect(basis.changed).toHaveLength(2)
+    expect(basis.removed).toHaveLength(0)
+  })))))
+
+test('completing a newly-scoped part recheck returns its Split parent to Reviewing', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const piece = TaskKey.make('task:scoped-review-piece')
+    const { root, state: rootDone } = yield* completePromptParent(journal, scopedDirection, piece)
+    const accepted = yield* acceptDirection(journal, rootDone, broadDirection, latestAcceptedDirection(rootDone))
+    const partReviewer = (yield* startChild(journal, accepted, piece, session, 'Review')).state
+    const partAgain = (yield* submitReview(journal, partReviewer, piece, promptFactsWith(partReviewer, piece, 'Holds', quoteFor('piece.txt')))).state
+    expect(partAgain.tasks.get(piece)?.phase._tag).toBe('Done')
+    expect(partAgain.tasks.get(root)?.phase._tag).toBe('Reviewing')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(partAgain)
+  })))))
+
+test('accepting a newer direction while a reworked recheck is Reviewing resets retryCount to 0 under a None basis', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const assignedV2 = yield* assignedDirectionRecheck(journal)
+    const broken = (yield* submitReview(journal, assignedV2, taskKey, recheckChangedFactsWith(assignedV2, taskKey, 'Breaks'))).state
+    const reported = yield* staffInput(journal, resultInput(broken.read))
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.state.read, [])).state
+    const superseded = yield* acceptDirection(journal, ready, promptV3, latestAcceptedDirection(ready))
+    expect(superseded.tasks.get(taskKey)).toMatchObject({
+      retryCount: 0, direction: { value: promptV3 }, phase: { _tag: 'ReadyToReview', basis: { _tag: 'None' } },
+    })
+  })))))
+
+test('superseding an open recheck back to the original direction produces an empty Recheck diff', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, promptV2, latestAcceptedDirection(done.state))
+    const restored = yield* acceptDirection(journal, accepted, promptDirection, latestAcceptedDirection(accepted))
+    expect(restored.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', basis: { _tag: 'Recheck', changed: [], removed: [] },
+    })
+  })))))
+
+test('recheckUnaffected retains the original rule outcome when an open recheck is superseded back to the original direction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, promptV2, latestAcceptedDirection(done.state))
+    const restored = yield* acceptDirection(journal, accepted, promptDirection, latestAcceptedDirection(accepted))
+    const unaffected = recheckUnaffected(restored, restored.tasks.get(taskKey)!, recheckBasisOf(restored))
+    expect(unaffected.filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(1)
+  })))))
+
+test('completing a restored-direction recheck with empty review facts keeps the original rule outcome in Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const done = yield* completePromptTask(journal)
+    const accepted = yield* acceptDirection(journal, done.state, promptV2, latestAcceptedDirection(done.state))
+    const restored = yield* acceptDirection(journal, accepted, promptDirection, latestAcceptedDirection(accepted))
+    const ready = (yield* recordTaskCommands(journal, taskKey, restored.read, [])).state
+    const child = (yield* startChild(journal, ready, taskKey, session, 'Review')).state
+    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], findings: [] })).state
+    expect(final.tasks.get(taskKey)?.phase._tag).toBe('Done')
+    expect(doneOutcomesOf(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.brief === promptRule.brief)).toBe(true)
   })))))
