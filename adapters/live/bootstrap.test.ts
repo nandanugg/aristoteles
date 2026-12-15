@@ -7,7 +7,6 @@ import { Effect, Schema } from 'effect'
 import { Address, LaunchText, Staff, StaffSessionKey, staffedIn } from '../../core/schema/project.ts'
 import { guideText } from '../../guides/registry.ts'
 import { create, open, staff as fixtureStaff, subscription, staffInput, startSession, withJournal } from '../../src/store/project.probe.ts'
-import { startWork } from '../../src/store/project-activation.probe.ts'
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
 import { initialStaffing, maker } from '../../src/store/staff-session.probe.ts'
 import { activateTasks, begin, boundHost, commandOutcomes, promptDirection, resultInput, send, taskKey } from '../../src/store/task.probe.ts'
@@ -209,9 +208,8 @@ const childLaunchPrompt = (
     staff: new Map([[member.key, member]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, promptDirection)
-  const started = yield* startWork(journal, active)
-  const sent = yield* send(journal, started.state.read)
+  const started = yield* activateTasks(journal, staffed, promptDirection)
+  const sent = yield* send(journal, started.read)
   const working = yield* begin(journal, sent.state.read)
   const reported = yield* staffInput(journal, resultInput(working.state.read, 7, 1))
   const ready = yield* commandOutcomes(journal, reported.state.read)

@@ -11,7 +11,6 @@ import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
 import { create, open, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 
 const gitOwner = (dir) => {
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
@@ -24,7 +23,7 @@ test('the page draws and submits without crypto.randomUUID', () =>
     const dir = dirname(dirname(path))
     gitOwner(dir)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     const browser = yield* Effect.promise(() => chromium.launch())
     try {

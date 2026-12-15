@@ -5,7 +5,6 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { projectSubmission } from '../../../../adapters/web/project.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
@@ -45,11 +44,10 @@ const ready = (path: string) => Effect.gen(function* () {
     staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, staged)
-  const started = yield* startWork(journal, active)
-  const live = started.state.sessions.get(session.key)
+  const started = yield* activateTasks(journal, staffed, staged)
+  const live = started.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
-  return { journal, project: started.state, live }
+  return { journal, project: started, live }
 })
 
 const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession) =>

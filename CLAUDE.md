@@ -53,7 +53,7 @@ proposal's Reviewing `next` as `review`.
 
 | Line | States | Moves |
 | --- | --- | --- |
-| Project | Onboarding, Activating, RollingBack, Active, Started | `open`, `next`, `apply`, `back`, `start` |
+| Project | Onboarding, Activating, RollingBack, Started | `open`, `next`, `apply`, `back` |
 | Task | Sent, Working, ReadyToReview, Reviewing, Done, Split, Raised, Requested, Dropped | `open`, `next`, `split`, `drop`, `stop`, `raise`, `track`, `restart`, `recheck`, `assign`, `release`, `back`, `joinParts`, `redistribute`, `assess`, `tryAgain`, `applyFix`, `addBudget`, `takeAsIs`, `stopped`, `close` |
 | Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `check`, `report` |
 | Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
@@ -61,9 +61,10 @@ proposal's Reviewing `next` as `review`.
 
 The Proposal line's `accept` leaves `Drafting` directly only for a Settings change after
 activation; every other accept leaves `WaitingForOwner`. Onboarding runs once per folder:
-`open` goes to `Onboarding` for the first project and straight to `Active` for a later project
+`open` goes to `Onboarding` for the first project and straight to `Started` for a later project
 on the folder's latest guidance; `Onboarding.next` accepts every waiting onboarding draft and
-enters `Activating` in one transaction.
+enters `Activating` in one transaction. `Activating.next` confirms activation and enters
+`Started`, starting work with no further owner step.
 
 ### The flows to reuse
 
@@ -181,9 +182,9 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   checks and mutants; a check over its expected seconds fails the run.
 - `bun run spec:conformance`: the model witnesses replayed against the journal.
 - `work guidance list` and `work guidance show <kind>/<name>`: read the shared guidance store.
-  Onboarding runs once per folder; a later project opens Active on the latest versions. An
-  accepted change appends the next store version and a sync before a submission read follows
-  the latest.
+  Onboarding runs once per folder; a later project opens straight to `Started` on the latest
+  versions. An accepted change appends the next store version and a sync before a submission
+  read follows the latest.
 
 ## Keep this guide current
 

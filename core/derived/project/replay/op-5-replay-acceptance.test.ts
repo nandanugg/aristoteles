@@ -5,7 +5,6 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
@@ -57,7 +56,7 @@ const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const fixProposal = ProposalKey.make('proposal:fix')
 const fixWhy = Rationale.make('The pending fix does not change the result.')
@@ -74,7 +73,7 @@ const workingFix = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, promptDirection)
-  let state = (yield* startWork(journal, active)).state
+  let state = active
   state = (yield* send(journal, state.read)).state
   state = yield* acceptSettings(journal, state, settingsValue(0))
   return (yield* begin(journal, state.read)).state

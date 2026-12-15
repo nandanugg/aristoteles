@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  hostRole, Rationale, RoleKey, projectLine, approvedProposals, approvedArtifacts, boundHostSession, edge,
+  Rationale, RoleKey, projectLine, approvedProposals, approvedArtifacts, edge, hostRole,
   hostSession, refuse, roleOf, roleKeyFor, staffOf, acceptedDirections, staffingVersion, appliedInOfProject, guidanceOfProject, rememberProjectGuidance,
   type Of, type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
@@ -72,16 +72,10 @@ const applyProjectPhaseRaw = (
     // version applies through Project.apply as it comes, so there is no earlier approved set to
     // compare here. This confirmation only checks that every proposal is still terminal.
     if (!approvedProposals(project, history.guidance)) return stale()
-    return commit({ ...phase, _tag: 'Active', artifacts: approvedArtifacts(history.guidance) })
+    return commit({ ...phase, _tag: 'Started', startedIn: number, artifacts: approvedArtifacts(history.guidance) })
   }
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
-  if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
-  if (project.changedIn > read) return stale()
-  if (phase._tag !== 'Active') return wrong()
-  const host = staffOf(project, hostRole(project).key, history.guidance)
-  return boundHostSession(project, history.guidance) || [...project.sessions.values()].some((session) =>
-    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
-    ? commit({ ...phase, _tag: 'Started', startedIn: number }) : wrong()
+  return wrong()
 }
 
 export const applyProjectPhase = (

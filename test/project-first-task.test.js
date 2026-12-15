@@ -355,19 +355,11 @@ fi
     }
     started = Date.now()
     await button('Accept and activate').click()
+    // Activation starts work: the page moves to the board and the project is Started with
+    // its bound host, with no separate Start work owner control.
     await browser.page.locator('.board-page').waitFor({ timeout: 10000 })
-    // Start work stays with the owner: the gear's Settings panel carries the activation control.
-    await browser.page.locator('button[aria-label="Settings"]').click()
-    const settings = browser.page.getByRole('dialog', { name: 'Settings', exact: true })
-    await settings.getByRole('button', { name: 'Start work', exact: true }).waitFor()
+    await until(async () => (await state()).phase._tag === 'Started', 'project Started')
     measures.push(['activation to binding', Date.now() - started])
-    started = Date.now()
-    await settings.getByRole('button', { name: 'Start work', exact: true }).click()
-    // Work is on the board once the project is Started; the page follows the phase live.
-    await browser.page.locator('.board-page').waitFor()
-    await browser.page.keyboard.press('Escape')
-    await settings.waitFor({ state: 'hidden' })
-    measures.push(['start work', Date.now() - started])
     const hostToken = await until(() => existsSync(join(captures, 'host')) && readFileSync(join(captures, 'host'), 'utf8').trim(), 'host credential')
     expect(readFileSync(join(captures, 'host.intro'), 'utf8')).toContain('Accepted direction ' + drafted.name)
     expect(await ok(['wait'], { token: hostToken })).toContain('Session introduction for ' + local.name)
@@ -622,7 +614,12 @@ fi
     const committed = await events()
     expect(committed.map(({ number }) => number)).toEqual(committed.map((_, index) => index + 1))
     expect((await state()).read).toBe(beforeRestart)
-    const stale = await submit({ read: 1, line: 'Project', move: 'start', input: {} })
+    const removedStart = await submit({ read: 1, line: 'Project', move: 'start', input: {} })
+    expect(removedStart.status).toBe(400)
+    expect((await removedStart.json()).code).toBe('InvalidInput')
+    const stale = await submit({ read: 1, line: 'Project', move: 'next', input: { files: [
+      { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
+    ] } })
     expect(stale.status).toBe(409)
     expect(['Stale', 'WrongMove']).toContain((await stale.json()).code)
     for (const secret of [hostToken, live.token, child, fixReviewer.token]) {

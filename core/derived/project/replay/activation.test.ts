@@ -7,7 +7,7 @@ import { hostSessionCredentials } from '../../../../adapters/live/host-session.t
 import { nameOfDatabase, readProjectSessionFile } from '../../../services/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
-import { agree, approvedText, hostKey, newerText, readyActivation, startWork } from '../../../../src/store/project-activation.probe.ts'
+import { agree, approvedText, hostKey, newerText, readyActivation } from '../../../../src/store/project-activation.probe.ts'
 import { open, withJournal } from '../../../../src/store/project.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { boundHostSession, hostSession, hostReplacement, Rationale, type Of, type Refusal, type StaffSessionKey } from '../../../schema/project.ts'
@@ -24,7 +24,7 @@ const numberOf = (key?: Of<typeof StaffSessionKey>) => key === undefined ? 0 : N
 const sorted = (values: Iterable<number>) => [...values].sort((a, b) => a - b)
 const invalidCredential = HostCredential.make('host.' + '0'.repeat(64))
 const modelRecord = Schema.decodeUnknownSync(Schema.Struct({
-  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'Started', 'RollingBack']),
+  phase: Schema.Literals(['Onboarding', 'Activating', 'Started', 'RollingBack']),
   file: Schema.Literals(['Approved', 'Marked', 'Newer']),
   reserved: Schema.Number, alive: Schema.Array(Schema.Number), acked: Schema.Array(Schema.Number),
   binding: Schema.Number, pending: Schema.Number, top: Schema.Number,
@@ -84,13 +84,13 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
       const reserved = phase._tag === 'Activating' || phase._tag === 'RollingBack' ? numberOf(session && session.startedIn > phase.approvedIn ? session.key : undefined) : 0
       const binding = numberOf(boundHostSession(project)?.key)
       return {
-        phase: phase._tag === 'Started' ? 'Active' : phase._tag,
+        phase: phase._tag,
         file: contents === approvedText ? 'Approved' : contents === newerText ? 'Newer' : 'Marked',
         reserved,
         alive: sorted([...f.running].map(numberOf)),
         acked: phase._tag === 'Onboarding' ? [] : sorted([...answers.keys()].map(numberOf)),
         binding,
-        pending: (phase._tag === 'Active' || phase._tag === 'Started') && replacement._tag === 'Starting' ? numberOf(replacement.key) : 0,
+        pending: phase._tag === 'Started' && replacement._tag === 'Starting' ? numberOf(replacement.key) : 0,
         top: phase._tag === 'Started' ? binding : 0,
         delivered: sorted(delivered.keys()),
         // First use removes the collectible secret and keeps the verifier. Ending the session removes both.
@@ -101,10 +101,12 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
     }))
     const projection = (step: (typeof trace.states)[number]) => {
       const state = modelRecord(step.state.record)
+      const binding = state.pending && state.pending !== state.binding ? 0 : state.binding
       return {
-        ...state, reserved: state.phase === 'Active' ? 0 : state.reserved,
-        binding: state.pending && state.pending !== state.binding ? 0 : state.binding,
+        ...state, reserved: state.phase === 'Started' ? 0 : state.reserved,
+        binding,
         pending: state.pending === state.binding ? 0 : state.pending,
+        top: binding === 0 ? 0 : state.top,
       }
     }
 
@@ -175,7 +177,7 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
           yield* acknowledge(old)
           break
         case 'cancel':
-          if (prior.phase === 'Active') yield* refusal(operations.rollback(reason), 'WrongMove')
+          if (prior.phase === 'Started') yield* refusal(operations.rollback(reason), 'WrongMove')
           else yield* operations.rollback(reason)
           break
         case 'probeWork': yield* refusal(at(old, credentials.authenticate(old, invalidCredential)), 'RetiredSession'); break
@@ -195,7 +197,6 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
         case 'startReplacement': yield* operations.reserve(replacement); break
         case 'launchReplacement': yield* spawnAndAcknowledge(replacement); break
         case 'chooseBinding': yield* acknowledge(replacement); break
-        case 'openProject': yield* startWork(journal, yield* readOpenProject(journal)); break
         case 'collect': {
           const launch = integer(picked(step.picks.launch))
           const key = hostKey(launch)

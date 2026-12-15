@@ -21,7 +21,6 @@ import {
 import {
   create, host, open, ownerInput, session, staff, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { digest } from '../../../services/project.ts'
 import type { Journal } from '../../../services/project.ts'
 
@@ -35,7 +34,7 @@ const activeProject = (journal: Journal) => Effect.gen(function* () {
     ...stagesAndRelations(direction, [{ name: 'Write', role: host.key, reviewer: host.key }]),
   })
   const active = yield* activateTasks(journal, opened.state, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 
 // The attempt's session ends before the settle; the host relays from a fresh live session.

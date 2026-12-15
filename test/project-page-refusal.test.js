@@ -8,7 +8,6 @@ import { startProjectServer } from '../adapters/web/project-server.ts'
 import { Rationale } from '../core/schema/project.ts'
 import { create, open, session, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -27,7 +26,7 @@ const gitOwner = (dir) => {
 }
 const active = (journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+  return yield* activateTasks(journal, opened.state)
 })
 const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   const line = { line: 'Proposal', key }

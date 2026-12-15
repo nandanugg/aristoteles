@@ -368,7 +368,6 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'Back': return `Back task ${move.task} with a corrected summary and brief`
     case 'TakeAsIs': return `Take task ${move.task} as is`
     case 'TryAgain': return `Try task ${move.task} again`
-    case 'Start': return 'Start project work'
     case 'Drop': return `Drop task ${move.task}`
     case 'Accept': return `Accept proposal ${move.proposal}`
     case 'Settings': return `Change project settings to retry limit ${move.retryLimit} and host wait ${move.hostWait} minutes: ${move.why}`
@@ -537,7 +536,6 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
               return [`Applied direction ${value.name} (version ${number})`, value.brief].join('\n')
           }
         }
-        if (event.from === 'Activating' && event.move === 'next') return 'Project is active.'
         return 'Project work started.'
       }
       case 'Session': {

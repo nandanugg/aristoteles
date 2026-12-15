@@ -48,9 +48,9 @@ const ProjectProposalInput = Schema.Union([
 ])
 const ProposalValueInput = Schema.Union([...ProjectProposalInput.members, ContractValue])
 const configuration = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: Staff, subscription: Subscription,
-  phase: Schema.Literals(['Onboarding', 'Active']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
+  phase: Schema.Literals(['Onboarding', 'Started']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
 const configurationInput = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: StaffInput, subscription: Subscription,
-  phase: Schema.Literals(['Onboarding', 'Active']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
+  phase: Schema.Literals(['Onboarding', 'Started']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
 export const TaskDraft = Schema.Struct({
   name: Name, summary: Summary, brief: Brief, stage: Name,
   reviewer: RoleKey.pipe(Schema.annotate({ description: 'The role the sender chooses to review this task.' })),
@@ -171,23 +171,19 @@ export type ReturnReason = Of<typeof ReturnReason>
 const doneBack = ReturnReason
 
 export const projectLine = line({
-  null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding', 'Active'], input: configuration, submission: { move: 'open', input: configurationInput } } } },
+  null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding', 'Started'], input: configuration, submission: { move: 'open', input: configurationInput } } } },
   Onboarding: { from: Schema.Literal('Onboarding'), owes: 'Owner', moves: {
     next: { to: ['Activating'], input: activationFiles, submission: { move: 'next', input: activationFiles } },
     apply: { to: ['Onboarding'], input: acceptedProposal, owes: 'Engine' },
   } },
   Activating: { from: Schema.Literal('Activating'), owes: 'Engine', moves: {
-    next: { to: ['Active'], input: session },
+    next: { to: ['Started'], input: session },
     back: { to: ['RollingBack'], input: why },
     apply: { to: ['Activating'], input: acceptedProposal },
   } },
   RollingBack: { from: Schema.Literal('RollingBack'), owes: 'Engine', moves: {
     back: { to: ['Onboarding'], input: empty },
     apply: { to: ['RollingBack'], input: acceptedProposal },
-  } },
-  Active: { from: Schema.Literal('Active'), owes: 'None', moves: {
-    apply: { to: ['Active'], input: acceptedProposal, owes: 'Engine' },
-    start: { to: ['Started'], input: empty, owes: 'Owner', submission: { move: 'start', input: empty } },
   } },
   Started: { from: Schema.Literal('Started'), owes: 'None', moves: {
     apply: { to: ['Started'], input: acceptedProposal, owes: 'Engine' },
@@ -346,17 +342,14 @@ export const ProjectEvent = Schema.Union([
   projectProtocol.event('Activating', 'next'),
   projectProtocol.event('Activating', 'apply'),
   projectProtocol.event('RollingBack', 'apply'),
-  projectProtocol.event('Active', 'apply'),
   projectProtocol.event('Activating', 'back'),
   projectProtocol.event('RollingBack', 'back'),
-  projectProtocol.event('Active', 'start'),
   projectProtocol.event('Started', 'apply'),
 ])
 export type ProjectEvent = Of<typeof ProjectEvent>
 const projectRequests = [
   projectProtocol.request('null', projectLine.null.moves.open),
   projectProtocol.request('Onboarding', projectLine.Onboarding.moves.next),
-  projectProtocol.request('Active', projectLine.Active.moves.start),
 ]
 const taskProtocol = protocol({ line: Schema.Literal('Task'), key: TaskKey }, taskLine)
 export const TaskEvent = Schema.Union([

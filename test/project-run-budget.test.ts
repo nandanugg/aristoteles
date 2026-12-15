@@ -9,7 +9,6 @@ import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { create, host, open, ownerInput, pipeline, session, staffInput, startFixtureSession, withJournal, startTestServer } from '../src/store/project.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reportSessionUsage, reviewAs } from '../src/store/task.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
 import { Authority, submit } from '../core/actions/project.ts'
@@ -89,7 +88,7 @@ const budget = (tokens?: number, minutes?: number): Budget => ({
 
 const active = (journal: Parameters<typeof create>[0]) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, runDirection))).state
+  const started = yield* activateTasks(journal, opened.state, runDirection)
   return (yield* startFixtureSession(journal, started)).state
 })
 

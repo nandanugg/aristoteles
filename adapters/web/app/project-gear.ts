@@ -33,8 +33,7 @@ const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string; readonly m
   { id: 'agents', label: 'Agents', mark: icon(icons.bot, 15) },
 ]
 
-const phaseWords = (phase: Project['phase']): string =>
-  phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
+const phaseWords = (phase: Project['phase']): string => phase._tag
 
 const sessionWords = (session: StaffSession): string => {
   switch (session._tag) {
@@ -158,7 +157,7 @@ export const settingsProposal = (fields: FormData) => decodeProposal({
 })
 
 const activeSettings = (project: Project) =>
-  project.phase._tag === 'Active' || project.phase._tag === 'Started'
+  project.phase._tag === 'Started'
 
 const pendingSettings = (project: Project) =>
   [...project.proposals.values()].filter(({ subject, phase }) =>

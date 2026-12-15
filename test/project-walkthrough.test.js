@@ -757,22 +757,21 @@ exec sleep 900
       expect(await activate.locator('[aria-label="Approved artifacts"]').count()).toBe(0)
       expect(await activate.getByRole('button', { name: 'Review activation files', exact: true }).count()).toBe(0)
       await activate.getByRole('button', { name: 'Accept and activate', exact: true }).click()
-      // Active moves the page to the board; Start work remains the owner's control in the
-      // gear's Settings panel, not an onboarding tab.
+      // Activation starts work: the page moves to the board and the project is Started with
+      // its bound host, with no separate Start work owner control.
       await page.locator('.board-page').waitFor({ timeout: 10000 })
-      await page.locator('button[aria-label="Settings"]').click()
-      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-      await settings.getByRole('button', { name: 'Start work', exact: true }).waitFor({ timeout: 10000 })
-      await settings.getByRole('button', { name: 'Start work', exact: true }).click()
-      // The page follows the phase live to the board once work is open.
-      await page.locator('.board-page').waitFor()
-      await page.keyboard.press('Escape')
-      await settings.waitFor({ state: 'hidden' })
       await screen.board.getByText('No task yet.', { exact: true }).waitFor()
       const hostTokenFile = join(captures, 'host')
       const hostIntroFile = join(captures, 'host.intro')
       const newHostToken = await until(() => existsSync(hostTokenFile) && readFileSync(hostTokenFile, 'utf8').trim(), 'host credential')
       await until(() => existsSync(hostIntroFile), 'host introduction')
+      expect((await state()).phase._tag).toBe('Started')
+      await page.locator('button[aria-label="Settings"]').click()
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await settings.getByText('Step · Work is open.', { exact: true }).waitFor({ timeout: 10000 })
+      expect(await settings.getByRole('button', { name: 'Start work', exact: true }).count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await settings.waitFor({ state: 'hidden' })
       expect(readFileSync(hostIntroFile, 'utf8')).toContain('Accepted direction Local walkthrough direction')
       expect(await ok(['wait'], newHostToken)).toContain('Session introduction for Mira')
       secrets.push(newHostToken)

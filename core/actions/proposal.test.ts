@@ -250,7 +250,7 @@ test('only the owner changes a responsibility, which takes effect after review a
       (state, event) => Result.getOrThrow(applyEvent(state, event, history)), reviewed.state)
     expect(String(responsibilityOf(acceptedOnly, hostRole(acceptedOnly).key)?.value.summary.lead)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
-      { line: 'Project', from: 'Active', move: 'apply', input: { proposal: first.key } },
+      { line: 'Project', from: 'Started', move: 'apply', input: { proposal: first.key } },
     ])
     expect(acceptedOnly).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
@@ -419,12 +419,14 @@ test('the browser moves from the owner-ready direction to work under its bound h
     const timeToAccept = performance.now() - acceptStart
     expect(timeToAccept).toBeLessThan(1000)
     console.log(`Project browser: click-to-accepted ${timeToAccept.toFixed(1)} ms`)
-    yield* Effect.promise(() => page.locator('button[aria-label="Settings"]').click())
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-    yield* Effect.promise(() => settings.getByRole('button', { name: 'Start work', exact: true }).waitFor())
-    yield* Effect.promise(() => settings.getByRole('button', { name: 'Start work', exact: true }).click())
-    yield* Effect.promise(() => settings.getByText('Step · Work is open.', { exact: true }).waitFor())
-    const afterWork = yield* readOpenProject(journal)
+    // Accept and activate starts work: the project is Started with its bound host, with no
+    // separate Start work owner control.
+    let afterWork = yield* readOpenProject(journal)
+    const deadline = Date.now() + 5000
+    while (afterWork.phase._tag !== 'Started' && Date.now() < deadline) {
+      yield* Effect.promise(() => Bun.sleep(25))
+      afterWork = yield* readOpenProject(journal)
+    }
     expect(afterWork.phase).toMatchObject({ _tag: 'Started', startedIn: expect.any(Number) })
     expect(boundHostSession(afterWork)?.key).toBe(host)
   }))),

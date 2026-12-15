@@ -38,7 +38,6 @@ work onboard send-back proposal:direction --on=<read> --why="Clarify the stage."
 work activation resume
 work activation relaunch
 work activation rollback
-work project start --on=<read>
 work project delete <name> [--confirm=<name>]
 work session start --project=<name>
 work session launch staff:host
@@ -55,9 +54,9 @@ work skill install
 back is the owner's act too, and she may give it in the conversation for a draft waiting for
 her: the host relays her words as a `SendBack` Act, revises the same proposal, and resubmits it
 as the next version (work guide relay). Never open a second proposal to replace the one she
-asked to change. The owner's `project start` and `take-as-is` choices are direct relays: the
-host applies them at once. Her `drop` and proposal `accept` choices are asks: they wait for her
-yes (work guide relay). The host may run `onboard open`, `check`, `session launch`, and the
+asked to change. The owner's `take-as-is` choice is a direct relay: the host applies it at
+once. Her `drop` and proposal `accept` choices are asks: they wait for her yes (work guide
+relay). The host may run `onboard open`, `check`, `session launch`, and the
 setup commands from its own shell. The owner never runs a setup or session command; launched
 staff agents run their own `session ack` and `session collect` in their panes.
 
@@ -100,7 +99,7 @@ work question "$ARISTOTELES_TOKEN" owner --on=<read> --file=question.yaml
 work question "$ARISTOTELES_TOKEN" staff:host --on=<read> --file=question.yaml
 work answer "$ARISTOTELES_TOKEN" task:example/question:catalog --on=<read> --file=answer.yaml
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
-work act accept act:start --on=<read>
+work act accept act:accept --on=<read>
 work act decline act:drop --on=<read> --why="Not now."
 work act withdraw act:split --on=<read> --why="The words are moot."
 ```

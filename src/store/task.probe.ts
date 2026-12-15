@@ -8,7 +8,6 @@ import { hostRole, projectStaffing, staffedIn,
   type Of, type Project,
 } from '../../core/schema/project.ts'
 import { journalGuidance, sameGuidanceValue, type Journal } from '../../core/services/project.ts'
-import { startWork } from './project-activation.probe.ts'
 import { startSession, create, host, ownerInput, pipeline, session, staff, staffInput, subscription, startFixtureSession } from './project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, direction, evidence, stageNameFor, stagesAndRelations } from './proposal.probe.ts'
 
@@ -112,9 +111,8 @@ export const toWorking = (
   journal: Journal, value?: Direction, settings?: Parameters<typeof acceptSettings>[2],
 ) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  const active = yield* activateTasks(journal, opened.state, value)
-  const started = yield* startWork(journal, active)
-  const live = yield* startFixtureSession(journal, started.state)
+  const started = yield* activateTasks(journal, opened.state, value)
+  const live = yield* startFixtureSession(journal, started)
   // An accepted settings version before the first attempt is the value that attempt pins.
   const configured = settings ? yield* acceptSettings(journal, live.state, settings) : live.state
   const sent = yield* send(journal, configured.read)

@@ -6,7 +6,7 @@ module activationHostBindingCase {
   var state: { record: Record, rejectedPending: bool, interrupted: bool, deniedAfterUse: bool, servedAfterUse: bool }
   action init = state' = { record: started, rejectedPending: false, interrupted: false, deniedAfterUse: false, servedAfterUse: false }
   action loseHost = all {
-    state.record.top == 0, state.record.binding == 1, state.record.alive.contains(1),
+    state.record.binding == 1, state.record.alive.contains(1),
     state' = { ...state, record: die(state.record, 1) }
   }
   action startReplacement = {
@@ -32,10 +32,6 @@ module activationHostBindingCase {
     settleBinding(state.record) != state.record,
     state' = { ...state, record: settleBinding(state.record) }
   }
-  action openProject = all {
-    openTop(state.record) != state.record,
-    state' = { ...state, record: openTop(state.record) }
-  }
   action collect = {
     nondet launch = Set(1, 2).oneOf()
     val served = canDeliver(state.record, launch, onlyBound)
@@ -55,7 +51,7 @@ module activationHostBindingCase {
     state' = { ...state, record: work(state.record, state.record.binding) }
   }
   action step = any { loseHost, startReplacement, launchReplacement, chooseBinding, crashBeforeNote,
-    reconcile, openProject, collect, firstWork, state' = state }
+    reconcile, collect, firstWork, state' = state }
   val Safety = not(state.servedAfterUse) and (state.record.top != 0 implies state.record.top == state.record.binding) and
     (state.record.delivered.contains(2) implies state.record.binding == 2) and
     (state.record.binding == 2 implies state.record.alive.contains(2)) and

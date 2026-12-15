@@ -3,7 +3,6 @@ import { journalGuidance } from '../../../services/project.ts'
 import { dirname } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptStaffing, direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { create, host, open, pipeline, session, staff, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, send } from '../../../../src/store/task.probe.ts'
@@ -29,11 +28,10 @@ const ready = (path: string) => Effect.gen(function* () {
     ...direction,
     ...stagesAndRelations(direction, [{ name: 'Write', role: host.key, reviewer: maker.key }]),
   })
-  const active = yield* activateTasks(journal, staffed, selected)
-  const started = yield* startWork(journal, active)
-  const live = started.state.sessions.get(session.key)
+  const started = yield* activateTasks(journal, staffed, selected)
+  const live = started.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
-  return { journal, project: started.state, live }
+  return { journal, project: started, live }
 })
 
 const openRoot = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>

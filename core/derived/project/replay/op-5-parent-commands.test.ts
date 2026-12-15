@@ -16,7 +16,6 @@ import { fold } from '../../../state/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   create, open, ownerInput, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
@@ -107,7 +106,7 @@ const nested = (journal: Journal) => Effect.gen(function* () {
     staff: new Map([[shellStaff.key, shellStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, markerDirection()))).state
+  const active = yield* activateTasks(journal, staffed, markerDirection())
   const { key, ...draft } = draftFor(active)
   let state = (yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: split(part(standard)),

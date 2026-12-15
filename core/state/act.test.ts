@@ -122,14 +122,17 @@ test('a direct relay applies the owner’s move and links the act to it', () => 
   }))),
 ))
 
-test('a direct Start relay opens work from Active', () => withJournal((path) =>
+test('the removed Start relay is refused and activation already started work', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = yield* create(journal)
     const active = yield* activateTasks(journal, created.state)
-    const committed = yield* relay(journal, active, actKey('start'), { _tag: 'Start' })
-    expect(committed.state.phase).toMatchObject({ _tag: 'Started' })
-    expect(committed.following.map(({ line, move }) => [line, move])).toEqual([['Project', 'start']])
+    expect(active.phase._tag).toBe('Started')
+    expect(Schema.decodeUnknownResult(ActMove)({ _tag: 'Start' })).toMatchObject({ _tag: 'Failure' })
+    const removed = { _tag: 'Start' } as unknown as Of<typeof ActMove>
+    const refused = yield* Effect.result(relay(journal, active, actKey('start'), removed))
+    expect(code(refused)).toBe('InvalidInput')
+    expect(yield* journal.eventsAfter(active.read)).toEqual([])
   }))),
 ))
 
@@ -719,17 +722,31 @@ test('a failed move append leaves no act', () => withJournal((path) =>
   }))),
 ))
 
-test('the CLI relays a direct move and the owner accepts a risky one', () => withJournal((path) =>
+test('the CLI relays a direct move on a started project', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = yield* raiseAfterReview(journal, (yield* working(journal)).state)
+    const asHost = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(state) } as const) }))
+    const relayed = yield* projectActCommand(journal, 'relay', undefined, state.read,
+      Bun.YAML.stringify({ key: actKey('cli-take'), words: 'Take it as is.',
+        move: { _tag: 'TakeAsIs', task: taskKey, why: why('The report is enough.') } })).pipe(asHost)
+    expect(relayed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(relayed.state.acts.get(actKey('cli-take'))?.phase).toMatchObject({ _tag: 'Applied' })
+  }))),
+))
+
+test('the CLI refuses the removed Start act', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = yield* create(journal)
     const active = yield* activateTasks(journal, created.state)
     const asHost = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(active) } as const) }))
-    const relayed = yield* projectActCommand(journal, 'relay', undefined, active.read,
-      Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', move: { _tag: 'Start' } })).pipe(asHost)
-    expect(relayed.state.phase).toMatchObject({ _tag: 'Started' })
-    expect(relayed.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })
+    const refused = yield* Effect.result(projectActCommand(journal, 'relay', undefined, active.read,
+      Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', move: { _tag: 'Start' } })).pipe(asHost))
+    expect(code(refused)).toBe('InvalidInput')
+    expect(yield* journal.eventsAfter(active.read)).toEqual([])
   }))),
 ))
 

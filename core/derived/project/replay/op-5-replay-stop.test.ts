@@ -4,7 +4,6 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap, stopBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
@@ -74,7 +73,7 @@ const waitingReview = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, promptDirection)
-  let state = (yield* startWork(journal, active)).state
+  let state = active
   state = (yield* send(journal, state.read)).state
   state = (yield* begin(journal, state.read)).state
   state = (yield* staffInput(journal, resultInput(state.read, 7, 1))).state
@@ -112,7 +111,7 @@ const groupWaiting = (journal: Journal) => Effect.gen(function* () {
     ...stagesAndRelations(promptDirection, [{ name: 'Write', role: host.key, reviewer: maker.key }]),
   })
   const active = yield* activateTasks(journal, staffed, selected)
-  let state = (yield* startWork(journal, active)).state
+  let state = active
   const { key: ignored, ...draft } = draftFor(state, groupParent, host, maker)
   const parts = [groupHead, groupSecond, groupThird].map((key) => ({
     task: key, name: String(key), summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: maker.key,

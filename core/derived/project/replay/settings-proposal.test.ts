@@ -5,7 +5,6 @@ import { Effect, Result } from 'effect'
 import { commitProjectMove } from '../../../actions/project.ts'
 import { ProposalKey, settingsOf, settingsVersion, type Of, type Project } from '../../../schema/project.ts'
 import { create, open, withJournal } from '../../../../src/store/project.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, promptDirection } from '../../../../src/store/task.probe.ts'
 import { cliProposal, proposeSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readTrace } from './driver.ts'
@@ -25,8 +24,8 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
-    let state: Project = active
+    const started = yield* activateTasks(journal, opened.state, promptDirection)
+    let state: Project = started
     const trace = traceOf(kind)
     let acceptedKey: Of<typeof ProposalKey> | undefined
     let hiddenOpened = false
@@ -62,7 +61,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
           }
           // A proposal that is not accepted cannot be applied to the project directly.
           const applied = yield* Effect.result(commitProjectMove(journal, { _tag: 'Human' }, state.read, () =>
-            Result.succeed({ line: 'Project' as const, from: state.phase._tag === 'Started' ? 'Started' as const : 'Active' as const, move: 'apply' as const,
+            Result.succeed({ line: 'Project' as const, from: 'Started' as const, move: 'apply' as const,
               input: { _tag: 'Proposal' as const, proposal: hiddenKey } })))
           expect(Result.isFailure(applied) && applied.failure.code).toBe('Stale')
           break

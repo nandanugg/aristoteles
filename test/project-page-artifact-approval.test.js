@@ -12,7 +12,6 @@ import { Authority } from '../core/actions/project.ts'
 import { sendTask } from '../core/actions/task.ts'
 import { ApprovedFiles, ContextValue, Direction, Name, ProposalKey, TaskKey, staffedIn } from '../core/schema/project.ts'
 import { create, open, owner, session, staffInput, startSession, withJournal } from '../src/store/project.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
 import { activateTasks, artifactQuote, draftFor } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
@@ -79,8 +78,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = yield* activateTasks(journal, opened.state, declared, ['Source', 'Report'])
-    const started = (yield* startWork(journal, active)).state
+    const started = yield* activateTasks(journal, opened.state, declared, ['Source', 'Report'])
     // Open work using Report, which the next direction version removes.
     const reportTask = yield* writeTask(journal, 'Report', session)
     const v2 = revised([declared.artifacts[0], { name: 'Ledger', brief: 'The ledger write', access: 'Write', count: 'One' }])
@@ -117,7 +115,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       yield* Effect.promise(() => dialog.getByRole('button', { name: 'Accept', exact: true }).click())
       let accepted = yield* readOpenProject(journal)
       const deadline = Date.now() + 5000
-      while ((accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started' ||
+      while ((accepted.phase._tag !== 'Started' ||
           !accepted.phase.artifacts.includes(Name.make('Ledger'))) && Date.now() < deadline) {
         yield* Effect.promise(() => Bun.sleep(25))
         accepted = yield* readOpenProject(journal)
@@ -127,7 +125,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       server.stop()
     }
     const accepted = yield* readOpenProject(journal)
-    if (accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started') throw new Error('Phase changed')
+    if (accepted.phase._tag !== 'Started') throw new Error('Phase changed')
     // The added artifact joined the set; the earlier approved artifact was not replaced.
     expect(accepted.phase.artifacts).toContain(Name.make('Source'))
     expect(accepted.phase.artifacts).toContain(Name.make('Ledger'))

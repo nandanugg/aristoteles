@@ -1,6 +1,6 @@
 module activation {
   import lines.* from "./lines"
-  type ProjectPhase = Opening | Onboarding | Activating | Active | RollingBack
+  type ProjectPhase = Opening | Onboarding | Activating | RollingBack | Started
   type Mark = Approved | Marked | Newer
   type Record = {
     phase: ProjectPhase,
@@ -15,7 +15,7 @@ module activation {
     retired: Set[int]
   }
   // A project's opening follows the folder's guidance: the first project of a folder opens
-  // into Onboarding and a later project opens straight to Active.
+  // into Onboarding and a later project opens straight to Started, with work open.
   pure val initial: Record = {
     phase: Onboarding, file: Approved, reserved: 0, alive: Set(), acked: Set(),
     binding: 0, pending: 0, top: 0, delivered: Set(), retired: Set()
@@ -23,18 +23,18 @@ module activation {
   pure val unopened: Record = { ...initial, phase: Opening }
   type ProjectMove = Open | ActivationNext | ActivationBack
   pure val projectLine: Line[ProjectPhase, ProjectMove] = Map(
-    Opening -> { owes: Owner, moves: Set((Open, Onboarding), (Open, Active)) },
+    Opening -> { owes: Owner, moves: Set((Open, Onboarding), (Open, Started)) },
     Onboarding -> { owes: Owner, moves: Set((ActivationNext, Activating)) },
-    Activating -> { owes: Engine, moves: Set((ActivationNext, Active), (ActivationBack, RollingBack)) },
+    Activating -> { owes: Engine, moves: Set((ActivationNext, Started), (ActivationBack, RollingBack)) },
     RollingBack -> { owes: Engine, moves: Set((ActivationBack, Onboarding)) },
-    Active -> { owes: NoDuty, moves: Set() }
+    Started -> { owes: NoDuty, moves: Set() }
   )
   pure def move(record: Record, label: ProjectMove, nextPhase: ProjectPhase): Record =
     if (allows(projectLine, record.phase, label, nextPhase)) { ...record, phase: nextPhase }
     else record
   pure def open(record: Record, folderReady: bool): Record =
     if (record.phase == Opening)
-      (if (folderReady) move(record, Open, Active) else move(record, Open, Onboarding))
+      (if (folderReady) move(record, Open, Started) else move(record, Open, Onboarding))
     else record
   pure def authorize(record: Record, approved: bool): Record =
     if (approved and record.file == Approved) move(record, ActivationNext, Activating) else record
@@ -57,8 +57,8 @@ module activation {
     val launch = record.reserved
     if (record.phase == Activating and record.binding == 0 and record.file == Marked and
         record.alive.contains(launch) and (if (checkAck) record.acked.contains(launch) else record.acked != Set()))
-      // The host session and the Project move are committed in one append.
-      move({ ...record, binding: launch }, ActivationNext, Active)
+      // The host session, the Project move to Started and work opening are one append.
+      move({ ...record, binding: launch, top: launch }, ActivationNext, Started)
     else record
   }
   pure def rollback(record: Record): Record =
@@ -73,14 +73,14 @@ module activation {
       move(stopped, ActivationBack, Onboarding)
     } else record
   pure def rebind(record: Record, launch: int): Record =
-    if (record.phase == Active and record.top == 0 and record.pending == 0 and
+    if (record.phase == Started and record.pending == 0 and
         launch > record.binding and not(record.alive.contains(record.binding)))
       { ...record, pending: launch }
     else record
   pure def commitBinding(record: Record): Record =
-    if (record.pending > 0 and record.top == 0 and
+    if (record.phase == Started and record.pending > 0 and
         record.alive.contains(record.pending) and record.acked.contains(record.pending))
-      { ...record, binding: record.pending }
+      { ...record, binding: record.pending, top: record.pending }
     else record
   pure def settleBinding(record: Record): Record =
     if (record.pending == 0) record
@@ -88,11 +88,9 @@ module activation {
     else if (record.top > 0 or not(record.alive.contains(record.pending)))
       { ...record, pending: 0, alive: record.alive.exclude(Set(record.pending)) }
     else record
-  pure def openTop(record: Record): Record =
-    if (record.phase == Active and record.top == 0) { ...record, top: record.binding } else record
   pure def canDeliver(record: Record, launch: int, checkBinding: bool): bool = {
     val bound = if (record.top == 0) record.binding else record.top
-    record.phase == Active and not(record.retired.contains(launch)) and
+    record.phase == Started and not(record.retired.contains(launch)) and
       record.alive.contains(launch) and record.acked.contains(launch) and
       (launch == bound or (not(checkBinding) and launch == record.pending))
   }
@@ -101,7 +99,7 @@ module activation {
       { ...record, delivered: record.delivered.union(Set(launch)) }
     else record
   pure def work(record: Record, launch: int): Record =
-    if (record.phase == Active and record.top == launch and record.alive.contains(launch) and
+    if (record.phase == Started and record.top == launch and record.alive.contains(launch) and
         record.delivered.contains(launch)) { ...record, retired: record.retired.union(Set(launch)) }
     else record
 }

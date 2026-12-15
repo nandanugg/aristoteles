@@ -13,7 +13,6 @@ import {
   create, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
@@ -58,7 +57,7 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const active = yield* activateTasks(journal, opened.state)
-    const started = (yield* startWork(journal, active)).state
+    const started = active
     const host = hostRole(started)
     const previous = responsibilityOf(started, host.key)!
     const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key, icon: host.icon,
@@ -108,7 +107,7 @@ test('a dropped unsettled task owes its sender the finding, and the successor st
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const active = yield* activateTasks(journal, opened.state)
-    let project = (yield* startWork(journal, active)).state
+    let project = active
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')

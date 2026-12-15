@@ -1,6 +1,5 @@
 import { acceptDirection, promptDirection, reportReview } from '../../../../src/store/task.probe.ts'
 import { journalGuidance } from '../../../services/project.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { expect, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -54,7 +53,7 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const { state: active } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const active = yield* activateTasks(journal, opened.state)
     const live = yield* startFixtureSession(journal, active)
     const sent = yield* send(journal, readPosition(live.state))
     let current: Projection = sent.state
@@ -117,7 +116,7 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const linked = yield* sharedStaffing(journal)
-    const { state: activeWork } = yield* startWork(journal, yield* activateTasks(journal, linked))
+    const activeWork = yield* activateTasks(journal, linked)
     const roles = [hostRole(linked), linked.roles.pipeline, maker]
     const ids = [...initialStaffing().staff.keys()]
     // The model reuses a child tuple after release. A production begin addresses a fresh sent task.

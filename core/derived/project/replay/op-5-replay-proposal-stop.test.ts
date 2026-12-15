@@ -5,7 +5,6 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -42,7 +41,7 @@ const shellProject = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, promptDirection)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const working = (journal: Journal) => Effect.gen(function* () {
   const project = yield* shellProject(journal)

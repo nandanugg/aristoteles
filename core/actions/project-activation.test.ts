@@ -9,7 +9,7 @@ import { runProjectCli } from '../../adapters/cli/project.ts'
 import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/bootstrap.ts'
 import { liveProjectBootstrap, projectActivationFiles, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../../adapters/live/activation.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
-import { agree, approvedText, hostKey, newerText, readyActivation, readyProject, startWork } from '../../src/store/project-activation.probe.ts'
+import { agree, approvedText, hostKey, newerText, readyActivation, readyProject } from '../../src/store/project-activation.probe.ts'
 import { create, open, ownerInput, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
@@ -30,7 +30,7 @@ test('activation requires accepted proposals and pins a checked inventory of fil
     writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), approvedText)
     const files = yield* projectActivationFiles(dirname(dirname(path)))
     expect(yield* Effect.result(agree(journal, state, files))).toMatchObject(refused('WrongMove'))
-    expect(yield* Effect.result(startWork(journal, state))).toMatchObject(refused('WrongMove'))
+    expect(yield* Effect.result(ownerInput(journal, { read: state.read, line: 'Project', move: 'start', input: {} }))).toMatchObject(refused('InvalidInput'))
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
   }))),
 ))
@@ -182,7 +182,7 @@ test('a live onboarding host keeps the Activating confirm and launch candidate u
     expect(committed.following).toMatchObject([{
       line: 'Project', from: 'Activating', move: 'next', input: { session: key },
     }])
-    expect(committed.state.phase._tag).toBe('Active')
+    expect(committed.state.phase._tag).toBe('Started')
   }))),
 ))
 
@@ -242,8 +242,8 @@ test('activation opens a real marked tmux host and retires credential delivery o
     expect(ack.out[0]).toStartWith('Project host acknowledged.')
     expect(ack.out[0]).toContain('Session introduction for ' + staff.name)
     expect(ack.out[0]).toContain('Accepted direction ')
-    const active = yield* readOpenProject(f.journal)
-    expect(active.phase._tag).toBe('Active')
+    const started = yield* readOpenProject(f.journal)
+    expect(started.phase._tag).toBe('Started')
     const collected = yield* cli('collect')
     expect(collected.status).toBe(0)
     const credential = collected.out[0]!
@@ -251,8 +251,6 @@ test('activation opens a real marked tmux host and retires credential delivery o
     const savedPane = process.env.TMUX_PANE
     process.env.TMUX_PANE = pane.pane
     try {
-      expect(yield* Effect.result(credentials.authenticate(key, Schema.decodeUnknownSync(HostCredential)(credential)))).toMatchObject(refused('RetiredSession'))
-      const { state: started } = yield* startWork(f.journal, active)
       const authenticated = yield* credentials.authenticate(key, Schema.decodeUnknownSync(HostCredential)(credential))
       expect(authenticated).toMatchObject({ _tag: 'Host', session: { key } })
       expect(yield* readOpenProject(f.journal)).toEqual(started)
@@ -280,7 +278,7 @@ test('activation opens a real marked tmux host and retires credential delivery o
   }))),
 ))
 
-test('first work pins the old bound launch when it beats the replacement commit', () => withJournal((path) =>
+test('a replacement launch that ends before acknowledgement is cleaned up from Started', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyActivation(path)
     const old = hostKey(1)
@@ -297,13 +295,16 @@ test('first work pins the old bound launch when it beats the replacement commit'
       f.running.delete(old)
       yield* f.operations.reserve(replacement)
       yield* f.operations.spawn
-      const ready = yield* readOpenProject(f.journal)
-      const { state } = yield* startWork(f.journal, ready)
-      expect(yield* Effect.result(f.operations.acknowledge(replacement, f.nonces.get(replacement)!))).toMatchObject(refused('RetiredSession'))
+      const state = yield* readOpenProject(f.journal)
+      expect(state.phase._tag).toBe('Started')
+      // Reserving the replacement retired the old host credential.
       expect(yield* Effect.result(f.credentials.collect(replacement, f.nonces.get(replacement)!)))
         .toMatchObject(refused('RetiredSession'))
       expect(yield* Effect.result(f.credentials.authenticate(old, credential))).toMatchObject(refused('RetiredSession'))
-      expect(yield* f.journal.eventsAfter(state.read)).toEqual([])
+      // The replacement process ends before acknowledging; reconcile cancels its launch.
+      f.running.delete(replacement)
+      expect(yield* Effect.result(f.operations.acknowledge(replacement, f.nonces.get(replacement)!)))
+        .toMatchObject(refused('RetiredSession'))
       const cleaned = yield* f.operations.reconcile
       expect(cleaned?.state.phase).toMatchObject({ _tag: 'Started' })
       expect(cleaned?.state.sessions.get(replacement)?._tag).toBe('Ended')

@@ -36,9 +36,9 @@ const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; read
   { id: 'terminal', label: 'Terminals', mark: icon(icons.play, 15) },
 ]
 
-// The page opens by phase (B65): the setup steps before activation, the board once the
-// project is active or started. An unknown hash goes to that phase's screen; a known screen
-// stays reachable from the sidebar.
+// The page opens by phase (B65): the setup steps before activation, the board once work
+// starts. An unknown hash goes to that phase's screen; a known screen stays reachable from
+// the sidebar.
 const phaseScreen = (project: Project): Screen =>
   project.phase._tag === 'Onboarding' ? 'onboarding' : 'board'
 const screenOf = (project: Project): Screen => {
@@ -86,7 +86,7 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
   useEffect(() => {
     const changed = previousPhase.current !== project.phase._tag
     previousPhase.current = project.phase._tag
-    if (changed && (project.phase._tag === 'Active' || project.phase._tag === 'Started'))
+    if (changed && project.phase._tag === 'Started')
       setScreen((current) => current === 'onboarding' ? 'board' : current)
   }, [project.phase._tag])
   const go = (next: Screen) => {

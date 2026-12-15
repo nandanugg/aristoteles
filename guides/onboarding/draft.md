@@ -230,15 +230,16 @@ printed local page address with the owner.
 reserves that address as the host session and
 prints its token; there is no second host launch. The host uses that token for setup. The
 owner's one control on the activation panel is **Accept and activate**: it accepts every
-waiting onboarding draft and activates in one transaction. The instruction files the host marks
+waiting onboarding draft and activates in one transaction, starting work with no further owner
+step. The instruction files the host marks
 and every artifact the accepted directions declare are approved with it, never reviewed per
 step. The engine binds the host session already running in that pane. A task may write only a
 declared `Write` artifact. The owner never runs a setup or session command. Staff sessions are
 launched by the host; each launched agent runs its own `work session ack` and collects its own
 credential in its pane.
 
-The owner opens work with **Start work** once the host session is Live. `work activation
-resume`, `relaunch`, or `rollback` is a recovery path for the host when activation needs it.
+`work activation resume`, `relaunch`, or `rollback` is a recovery path for the host when
+activation needs it.
 
 ## Propose the structure
 
@@ -430,6 +431,6 @@ work guidance show Direction/<name>
 ```
 
 Every project in the folder uses all of the folder's guidance at its latest version.
-Onboarding runs once per folder; a later project in the same folder opens straight to Active
+Onboarding runs once per folder; a later project in the same folder opens straight to Started
 on the store's latest versions. An accepted change appends the next version for every
 project in the folder.

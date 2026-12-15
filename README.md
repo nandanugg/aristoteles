@@ -5,7 +5,7 @@ deliverable produced against declared artifacts: a document region, a data set, 
 ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
 journal. The owner accepts reviewed directions, roles and staffing with one **Accept and
 activate**, which approves the instruction files and artifacts implicitly; onboarding runs once
-per folder, and a later project opens Active on the folder’s latest guidance. The owner opens
+per folder, and a later project opens Started on the folder’s latest guidance. Activation starts
 work. A bound host sends a leaf task; the role of the task's stage works it,
 and the sender chooses the reviewer role stored on the task (any role, including its own for
 self-review), both from the same accepted versions.
@@ -227,11 +227,11 @@ each have their own journal, page unit, port and folders.
    the read basis. A fresh review records facts before the owner can accept a proposal.
 2. Choose **Accept and activate** on the page: one acceptance accepts every waiting onboarding
    draft and activates, approving the instruction files and artifacts implicitly. Onboarding
-   runs once per folder; a later project opens Active on the folder’s latest guidance without
-   onboarding. The pasted AI runs `work` in its own pane or T3 Code thread; that runner is the
-   bound host session and activation binds it. There is no second host launch. The owner never
-   runs a setup or session command. The owner chooses **Start work** once the host session is
-   Live.
+   runs once per folder; a later project opens straight to `Started` on the folder’s latest
+   guidance without onboarding. The pasted AI runs `work` in its own pane or T3 Code thread;
+   that runner is the bound host session and activation binds it. There is no second host
+   launch. The owner never runs a setup or session command. Activation starts work with no
+   further owner step.
 3. Send a leaf task naming one `stage` of a pinned accepted direction; the stage's role works
    it, and the sender chooses its `reviewer` role (any role, including self-review). A task
    carries its `labels`, its explicit `artifact`, and its `run` (`None` or
@@ -281,8 +281,8 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 ```
 
 `work act relay` applies a direct move at once as the owner’s act: an answer to
-an owner question, a fix send back, a raised brief correction, take as is, try
-again, or start work. It asks the owner first for `Drop` and an `Accept`:
+an owner question, a fix send back, a raised brief correction, take as is, or
+try again. It asks the owner first for `Drop` and an `Accept`:
 a task fix, staffing, a project-wide direction, a responsibility edit, or a new
 role. Every ask is recorded as asked; the owner accepts or declines on the page
 or with `work act accept`, `work act decline`, or `work act withdraw`. A relayed

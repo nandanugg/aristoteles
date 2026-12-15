@@ -67,9 +67,9 @@ export const projectWithGuidance = (
 }
 
 // The opening configuration records whether this folder already holds a workflow, so a
-// later project opens straight Active on the store's latest versions.
+// later project opens straight Started on the store's latest versions.
 export const openingConfiguration = <const Input extends object>(
-  input: Input, phase: 'Onboarding' | 'Active',
+  input: Input, phase: 'Onboarding' | 'Started',
 ) => ({ ...input, phase })
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current phase.')))
@@ -98,8 +98,8 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
     if (nonWork.length > 0 && (subagents._tag !== 'Present' ||
         nonWork.some((key) => !subagents.roles.includes(key))))
       return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
-    const phase = input.phase === 'Active'
-      ? { _tag: 'Active' as const, approvedIn: number, files: [], artifacts: [] }
+    const phase = input.phase === 'Started'
+      ? { _tag: 'Started' as const, approvedIn: number, startedIn: number, files: [], artifacts: [] }
       : { _tag: 'Onboarding' as const }
     const recordRole = (
       role: { readonly key: Role['key']; readonly name: Role['name']; readonly icon: Role['icon'] },
@@ -527,7 +527,7 @@ const dispatchCohort = (
 export const historyBeforeEvent = (history: History, event: StoredEvent): History => {
   if (event.line !== 'Project') return history
   if (event.from === null && event.move === 'open') {
-    if (event.input.phase === 'Active') return history
+    if (event.input.phase === 'Started') return history
     let next = history
     for (const role of [event.input.roles.host, event.input.roles.pipeline, ...event.input.roles.work.values()]) {
       const name = Name.make(String(role.key))
@@ -544,7 +544,7 @@ export const historyBeforeEvent = (history: History, event: StoredEvent): Histor
 
 export const historyAfterEvent = (history: History, event: StoredEvent, project: Project): History => {
   if (event.line === 'Project' && event.from === null && event.move === 'open') {
-    if (event.input.phase === 'Active') return history
+    if (event.input.phase === 'Started') return history
     let next = history
     for (const role of [event.input.roles.host, event.input.roles.pipeline, ...event.input.roles.work.values()])
       next = withAppliedVersion(next, { kind: 'Role', name: Name.make(String(role.key)), number: VersionNumber.make(1) }, undefined, event.number)

@@ -3,7 +3,6 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, open, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -41,7 +40,7 @@ const shellProject = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, promptDirection)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const working = (journal: Journal) => Effect.gen(function* () {
   const project = yield* shellProject(journal)

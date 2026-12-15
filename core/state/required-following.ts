@@ -60,8 +60,6 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
       return { line: 'Task', key: move.task, from: 'Raised', move: 'takeAsIs', input: { why: move.why } }
     case 'TryAgain':
       return { line: 'Task', key: move.task, from: 'Raised', move: 'tryAgain', input: {} }
-    case 'Start':
-      return { line: 'Project', from: 'Active', move: 'start', input: {} }
     case 'Drop': {
       const phase = project.tasks.get(move.task)?.phase
       if (phase?._tag === 'Working')
@@ -263,7 +261,7 @@ export const directionApplyMove = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
 ): MoveInput | undefined => {
   const { phase } = project
-  if (phase._tag !== 'Active' && phase._tag !== 'Started') return undefined
+  if (phase._tag !== 'Started') return undefined
   return newApprovedArtifacts(project, guidance, proposal).length > 0
     ? { line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: proposal.key }, from: phase._tag }
     : undefined

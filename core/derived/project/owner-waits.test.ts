@@ -13,7 +13,6 @@ import {
   create, open, ownerInput, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
 import { cliQuestion, staffAuthorityOf } from '../../../src/store/question.probe.ts'
-import { startWork } from '../../../src/store/project-activation.probe.ts'
 import { acceptStaffing, settingsValue } from '../../../src/store/proposal.probe.ts'
 import {
   acceptDirection, activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, send, taskKey,
@@ -24,7 +23,7 @@ test('owner waits list uses the engine due steps, including an asked relay', () 
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const active = yield* activateTasks(journal, opened.state, promptDirection)
     const host = boundHostSession(active)
     expect(host?.key).toBe(session.key)
     const sent = (yield* send(journal, active.read)).state
@@ -50,7 +49,7 @@ test('every open owner question waits, and the next step is the oldest', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const active = yield* activateTasks(journal, opened.state, promptDirection)
     const ask = (read: typeof active.read, key: string, text: string) => staffInput(journal, {
       read, line: 'Question', owner: { _tag: 'Project' },
       key: QuestionKey.make(key), move: 'open',

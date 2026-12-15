@@ -54,12 +54,12 @@ export const proposalActions = (project: Project, proposal: Proposal): readonly 
   const actions = actionsFrom(proposalLine[proposal.phase._tag])
   if (proposal.phase._tag !== 'Drafting') return actions
   const settings = proposal.subject.value._tag === 'Settings'
-  const active = project.phase._tag === 'Active' || project.phase._tag === 'Started'
+  const started = project.phase._tag === 'Started'
   // A Settings draft accepts only after activation and submits only during onboarding; every
   // other draft submits for review. Offer only what the fold admits, so no view shows a refused
   // control.
   return actions.filter(({ move }) =>
-    move === 'accept' ? settings && active
+    move === 'accept' ? settings && started
       : move === 'submit' ? !settings || project.phase._tag === 'Onboarding'
         : true)
 }

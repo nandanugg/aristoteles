@@ -824,10 +824,6 @@ const projectCommand = (
     }
     return yield* Effect.fail(invalid())
   }
-  if (command === 'project' && act === 'start' && !subject && known(['on'])) {
-    yield* requireOwnerTerminal()
-    return [words((yield* write({ read: basis, line: 'Project', _tag: act, move: act, input: {} })).event)]
-  }
   if (command === 'onboard' && act === 'submit' && !subject && known(['on', 'file'])) {
     const result = yield* projectOnboard(journal, basis, yield* file(), runs.review).pipe(asActor)
     return commitWords(result)
@@ -1021,7 +1017,7 @@ export const plainWorkCommand = async (
     return started
   }
   const { project } = loaded.success
-  if (project.phase._tag === 'Active' || project.phase._tag === 'Started') {
+  if (project.phase._tag === 'Started') {
     io.out(guideText('pointer/ActiveWait'))
     if (await pageServerDown()) io.out(pageServerDownWords())
     guide(['wait'])

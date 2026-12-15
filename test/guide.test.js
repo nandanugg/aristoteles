@@ -312,18 +312,22 @@ test('an interposed --on value leaves the command and its guide intact', async (
     const added = yield* create(journal)
     return (yield* activateTasks(journal, added.state)).read
   })))
+  const question = (key) => Bun.YAML.stringify({ key, owner: { _tag: 'Project' },
+    text: 'What now?', expects: { _tag: 'ShortAnswer' } })
   try {
     const guided = join(dir, '.work', 'guided')
     const read = await ready(guided)
-    const started = run(['project', '--on', String(read), 'start', '--project=guided'], dir, { tty: true, env: { } })
-    expect(started.code).toBe(0)
-    expect(started.out).toContain('Committed event')
-    expect(started.out).toContain('[guide live-work]')
+    writeFileSync(join(dir, 'question.yaml'), question('question:interposed'))
+    const asked = run(['question', '--on', String(read), 'owner', '--file=question.yaml'], dir, { tty: true, env: { } })
+    expect(asked.code).toBe(0)
+    expect(asked.out).toContain('Committed event')
+    expect(asked.out).toContain('[guide live-work]')
     // A separate repository folder: this test is about the guide, not shared guidance.
     other = project()
     const silentDb = join(other, '.work', 'silent')
     const silentRead = await ready(silentDb)
-    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide', '--project=silent'], other,
+    writeFileSync(join(other, 'question.yaml'), question('question:silent'))
+    const silent = run(['question', '--on', String(silentRead), '--noguide', 'owner', '--file=question.yaml'], other,
       { tty: true, env: { } })
     expect(silent.code).toBe(0)
     expect(silent.out).toContain('Committed event')

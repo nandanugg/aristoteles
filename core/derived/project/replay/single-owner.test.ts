@@ -1,6 +1,6 @@
 // The singleOwner witness: one accountable owner makes every coordination decision, and
 // staffing is AI staff only. Each trace action is driven against the real engine: a
-// coordination act is a real owner move (proposal accept, settings change, start, wide relay,
+// coordination act is a real owner move (proposal accept, settings change, wide relay,
 // budget decision), a person trying to serve a workflow role is refused by the staffing
 // schema, and an AI staff's coordination act is refused. The mutant lets a person into
 // staffing; the schema's refusal is the disagreement it proves.
@@ -31,7 +31,7 @@ import { expectConsistent } from './derivation.probe.ts'
 
 const check = 'singleOwner'
 const kinds = ['success', 'fault', 'mutant'] as const
-const actOrder = ['Accept', 'Settings', 'Start', 'Relay', 'Budget'] as const
+const actOrder = ['Accept', 'Settings', 'Relay', 'Budget'] as const
 
 const maker = role('maker')
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key, pipeline.key, maker.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key, pipeline.key, maker.key] } })
@@ -49,6 +49,7 @@ const tagOf = (value: Plain | null): string => {
 type ModelState = {
   readonly staffed: string
   readonly done: number
+  readonly actors: readonly string[]
   readonly refused: readonly number[]
 }
 const model = (step: { readonly state: unknown }): ModelState => step.state as ModelState
@@ -137,15 +138,6 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
           actors.add(actor)
           return true
         }
-        case 'Start': {
-          const took = yield* Effect.result(submit(journal,
-            { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(authority)))
-          if (Result.isFailure(took)) { refusal(took.failure.code); return false }
-          project = took.success.state
-          done += 1
-          actors.add(actor)
-          return true
-        }
         case 'Relay': {
           let key = pendingAct.get(act)
           if (key === undefined) {
@@ -211,16 +203,16 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
       const expected = model(step)
       expect(staffed).toBe(expected.staffed)
       expect(done).toBe(expected.done)
-      expect([...actors].sort()).toEqual(['Owner'])
+      expect([...actors].sort()).toEqual([...expected.actors].sort())
       expect([...refused].sort((a, b) => a - b)).toEqual([...expected.refused].sort((a, b) => a - b))
     }
     if (kind === 'success') {
-      expect(done).toBe(5)
+      expect(done).toBe(4)
       expect(refused.size).toBe(0)
     }
     if (kind === 'fault') {
       expect([...refused].sort()).toEqual([2, 3])
-      expect(done).toBe(5)
+      expect(done).toBe(4)
     }
     if (kind === 'mutant') expect(mutantRefused).toBe(true)
   })))))

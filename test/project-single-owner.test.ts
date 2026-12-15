@@ -7,7 +7,7 @@ import { Authority, submit, type AuthenticatedActor } from '../core/actions/proj
 import { assignProposalReview } from '../core/actions/proposal.ts'
 import { recordTaskCommands, taskBrief } from '../core/actions/task.ts'
 import { observeSession, startChild } from '../core/actions/staff-session.ts'
-import { readyProject, startWork } from '../src/store/project-activation.probe.ts'
+import { readyProject } from '../src/store/project-activation.probe.ts'
 import { activateTasks, artifactQuote, promptDirection, reviewAs, send } from '../src/store/task.probe.ts'
 import { acceptStaffing, cliProposal, direction, evidence, proposeSettings, settingsValue } from '../src/store/proposal.probe.ts'
 import {
@@ -117,22 +117,19 @@ test('activation next belongs to the owner', () => withJournal((path) =>
     expect(approved.state.phase._tag).toBe('Activating')
   })))))
 
-test('start belongs to the owner', () => withJournal((path) =>
+test('activation starts work with no project start move', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* ownerProject(journal)
-    for (const actor of [staffAuthorityOf(session), hostIn(project)])
-      expect(code(yield* Effect.result(submit(journal,
-        { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(actor))))).toBe('WrongActor')
-    const started = (yield* startWork(journal, project)).state
-    expect(started.phase._tag).toBe('Started')
+    expect(project.phase._tag).toBe('Started')
+    expect(code(yield* Effect.result(submit(journal,
+      { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(ownerAuthority))))).toBe('InvalidInput')
   })))))
 
 test('a wide relay decision belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
-    project = (yield* startWork(journal, project)).state
     const task = TaskKey.make('task:owner-relay')
     project = (yield* send(journal, project.read, task)).state
     const relay = (key: Of<typeof RelayedActKey>) => submit(journal, { read: project.read, line: 'Act', key,
@@ -159,7 +156,6 @@ test('a task coordination move belongs to the owner', () => withJournal((path) =
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
-    project = (yield* startWork(journal, project)).state
     const key = TaskKey.make('task:owner-choice')
     project = (yield* send(journal, project.read, key, host, pipeline)).state
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'next', input: {} })
@@ -198,7 +194,6 @@ test('a question to the owner is answered by the owner, and the brief is the own
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
-    project = (yield* startWork(journal, project)).state
     const key = TaskKey.make('task:brief')
     project = (yield* send(journal, project.read, key, host, pipeline)).state
     yield* taskBrief(journal, key).pipe(as(ownerAuthority))

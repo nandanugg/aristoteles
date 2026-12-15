@@ -1,31 +1,28 @@
 // The activation card: the phase and step the engine is in, the single onboarding acceptance
-// ("Accept and activate"), implicit instruction-file approval, and the Start work control.
+// ("Accept and activate"), and implicit instruction-file approval.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
-  projectLine, projectStaffing, rolesOf, staffOf,
+  ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, hostSession,
+  projectLine, projectStaffing, rolesOf,
   type Of, type Project, type ProjectPhase, type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { summaryView } from './summary.ts'
 
 const NEXT = projectLine.Onboarding.moves.next.submission
-const START = projectLine.Active.moves.start.submission
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
     case 'Onboarding': return 'Accept and activate the onboarding drafts.'
     case 'Activating': return 'The host marks the approved files and acknowledges activation.'
     case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
-    case 'Active': return 'Setup is active; work has not started.'
     case 'Started': return 'Work is open.'
   }
 }
 
-const phaseWords = (phase: ProjectPhase): string =>
-  phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
+const phaseWords = (phase: ProjectPhase): string => phase._tag
 
 const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
@@ -55,20 +52,9 @@ export const approvedVersions = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, phase: ProjectPhase,
 ): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] | null =>
   phase._tag === 'Onboarding' ? approvedProposals(project, guidance)
-    : phase._tag === 'Active' || phase._tag === 'Started' || phase._tag === 'Activating'
+    : phase._tag === 'Started' || phase._tag === 'Activating'
       ? approvedProposals(project, guidance, phase.approvedIn)
       : null
-
-const hostReadyForStart = (
-  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
-): boolean => {
-  const phase = project.phase
-  if (phase._tag !== 'Active') return false
-  if (boundHostSession(project, guidance)) return true
-  const host = staffOf(project, hostRole(project).key, guidance)
-  return [...project.sessions.values()].some((session) =>
-    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
-}
 
 const hostWords = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
@@ -117,14 +103,6 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const { phase: activation, read } = project
-  const send = async (submission: Extract<Submission, { line: 'Project' }>) => {
-    setBusy(true)
-    setFailure(null)
-    try {
-      const response = await submit(submission)
-      setFailure(Result.isFailure(response) ? response.failure.why : null)
-    } finally { setBusy(false) }
-  }
   const acceptAndActivate = async () => {
     setBusy(true)
     setFailure(null)
@@ -163,13 +141,6 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
       <p>Activation was refused. The server is restoring the approved files and returns the project to
         onboarding.</p>
       <p role="alert">${activation.why}</p>
-    </div>` : null}
-    ${activation._tag === 'Active' ? html`<div class="activation-actions">
-      <p>${hostWords(project, guidance)}</p>
-      ${hostReadyForStart(project, guidance)
-        ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', _tag: 'start', move: START.move, input: {} })}>Start work</button>`
-        : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
     </div>` : null}
     ${activation._tag === 'Started' ? html`<div class="activation-actions">
       <p>${hostWords(project, guidance)}</p>

@@ -59,15 +59,15 @@ relations and its standards carry what differs.
    send back, and the host relays it and revises the same proposal. There is no per-step
    acceptance: **Accept and activate** accepts every waiting onboarding draft and activates in
    one transaction, approving the instruction files and every artifact the accepted directions
-   declare implicitly. A later project in the same folder opens straight to Active on the
+   declare implicitly. A later project in the same folder opens straight to Started on the
    folder's latest shared guidance. After activation, a submitted proposal gets a fresh review
    that records one outcome per built-in criterion and any finding, and the owner accepts or
    sends back that reviewed version. A Settings change is the owner's own act: from the gear or
    a relayed `Settings` act, it applies at once.
 4. **Activate.** The pasted AI runs `work session start` in its own runner (a tmux pane or a T3 Code thread); that address becomes the host session.
    The page activates the project with the owner's one acceptance and the engine binds that same
-   session. The owner never runs a setup or session command. When the bound host is Live, the
-   owner starts work.
+   session, starting work with no further owner step. The owner never runs a setup or session
+   command.
 5. **Send work.** The host or sender sends a task with an owner summary and a staff brief: one
    `stage` of one accepted direction version (the stage's role works it), the `reviewer` role
    the sender chooses (any role, including self), the `labels` that place it, the `artifact` it

@@ -19,7 +19,6 @@ import { create, open, ownerInput, session, staffInput, startSession, withJourna
 import {
   acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { runTaskCommands } from '../../../effects/project-commands.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
 import { readTrace, registeredChecks } from './driver.ts'
@@ -127,7 +126,7 @@ const chainPlan = (key: Of<typeof TaskKey>) => ({
 })
 const openChain = (journal: Journal, value: Direction, partKey: Of<typeof TaskKey>) => Effect.gen(function* () {
   const created = yield* create(journal)
-  const active = (yield* startWork(journal, yield* activateTasks(journal, created.state, value))).state
+  const active = yield* activateTasks(journal, created.state, value)
   const { key, ...draft } = draftFor(active)
   const state = (yield* ownerInput(journal, { line: 'Task', key, read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: chainPlan(partKey),

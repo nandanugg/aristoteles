@@ -11,7 +11,6 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, promptDirection, reportReview, send,
 } from '../../../../src/store/task.probe.ts'
@@ -89,7 +88,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const started = yield* activateTasks(journal, opened.state, promptDirection)
     const active = yield* acceptSettings(journal, started, settingsValue(0))
     let fixture: Fixture = yield* fresh(journal, active, 0)
     let current = fixture.state

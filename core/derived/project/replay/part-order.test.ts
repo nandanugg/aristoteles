@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, resultInput, reviewAs } from '../../../../src/store/task.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -20,7 +19,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
     ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
+  return yield* activateTasks(journal, opened.state, selected)
 })
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',

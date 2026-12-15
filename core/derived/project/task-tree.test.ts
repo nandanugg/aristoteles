@@ -6,7 +6,6 @@ import type { Journal } from '../../services/project.ts'
 import { cliProposal, direction, evidence, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import { create, open, ownerInput, session, withJournal } from '../../../src/store/project.probe.ts'
 import { activateTasks, draftFor } from '../../../src/store/task.probe.ts'
-import { startWork } from '../../../src/store/project-activation.probe.ts'
 import { acceptEffectLines } from '../../../adapters/web/app/project-act.ts'
 import { contractBasisWords, projectTaskWords, taskCriterionWords } from '../../../adapters/words/project.ts'
 import { acceptedTaskContracts, rootTasks, taskChildren } from './task-tree.ts'
@@ -21,8 +20,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
     ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
-  const active = yield* activateTasks(journal, opened.state, selected)
-  return (yield* startWork(journal, active)).state
+  return yield* activateTasks(journal, opened.state, selected)
 })
 
 const firstPart = {

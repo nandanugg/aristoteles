@@ -43,8 +43,7 @@ export const sessionUpdates = (
             : value._tag === 'Direction' ? true
             : value._tag === 'Staffing' && (value.staff.has(staff.key) || addressed(actorFor(project, proposal.proposer)))
         }
-        if (event.from === 'Activating' && event.move === 'next') return event.input.session === session.key
-        return event.from === 'Active' && event.move === 'start' && boundHost
+        return event.from === 'Activating' && event.move === 'next' && event.input.session === session.key
       }
       case 'Session':
         return event.key === session.key && (event.from === 'Starting' && event.move === 'next' || event.from === 'Paused' || event.from === 'Live')

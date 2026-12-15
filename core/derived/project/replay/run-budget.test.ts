@@ -10,7 +10,6 @@ import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Clock, Effect, Result, Schema } from 'effect'
 import { create, open, ownerInput, staffInput, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../../../../src/store/task.probe.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -100,7 +99,7 @@ const itemT = TaskKey.make('task:second-t')
 
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, runDirection))).state
+  const started = yield* activateTasks(journal, opened.state, runDirection)
   return (yield* startFixtureSession(journal, started)).state
 })
 

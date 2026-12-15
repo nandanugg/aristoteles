@@ -20,7 +20,6 @@ import {
 import { maker } from '../../src/store/staff-session.probe.ts'
 import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { startWork } from '../../src/store/project-activation.probe.ts'
 import {
   activateTasks, commandOutcomes, promptDirection, resultInput, send, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
@@ -86,11 +85,10 @@ const ready = (path: string) => Effect.gen(function* () {
     staff: new Map([[hostStaff.key, hostStaff], [pipelineStaff.key, pipelineStaff], [queueStaff.key, queueStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, staged)
-  const started = yield* startWork(journal, active)
-  const live = started.state.sessions.get(session.key)
+  const started = yield* activateTasks(journal, staffed, staged)
+  const live = started.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
-  return { journal, project: started.state, live }
+  return { journal, project: started, live }
 })
 
 // A factory returns the component's own node; a test that reads the rendered page calls the

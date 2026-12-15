@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { projectOnboard } from '../../adapters/cli/commands/project.ts'
-import { startWork } from '../../src/store/project-activation.probe.ts'
 import { acceptSettings, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { initialStaffing, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
@@ -379,7 +378,7 @@ test('a Fix staffing submit trials changed non-host staff and stores the passed 
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const staffed = yield* sharedStaffing(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, promptDirection))).state
+    const active = yield* activateTasks(journal, staffed, promptDirection)
     const live = yield* startFixtureSession(journal, active)
     const configured = yield* acceptSettings(journal, live.state, settingsValue(0))
     const sent = yield* send(journal, configured.read)

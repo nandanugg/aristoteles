@@ -3,7 +3,6 @@ import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { create, open, ownerInput, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { Direction, QuestionKey, TaskKey } from '../../../schema/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
@@ -18,7 +17,7 @@ const projectFor = (journal: Parameters<typeof create>[0]) => Effect.gen(functio
     ...direction, standards: [], ...stagesAndRelations(direction, stageNames.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
+  return yield* activateTasks(journal, opened.state, selected)
 })
 
 const part = (key: string) => ({
