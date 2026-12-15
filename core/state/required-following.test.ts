@@ -1,15 +1,19 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result } from 'effect'
 import { Authority, submit } from '../actions/project.ts'
+import { assignProposalReview } from '../actions/proposal.ts'
 import { startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { questionsFor } from '../derived/project/next-step.ts'
 import {
-  QuestionKey, ReadPosition, TaskKey, taskReviewCriteria, type Project,
+  Brief, Direction, ProposalKey, QuestionKey, Rationale, ReadPosition, RelayedActKey, TaskKey, boundHostSession, taskReviewCriteria, type Project,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { activateTasks, draftFor, promptDirection, reviewAs } from '../../src/store/task.probe.ts'
+import { acceptSettings, cliProposal, settingsValue } from '../../src/store/proposal.probe.ts'
+import {
+  activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine,
+} from '../../src/store/task.probe.ts'
 import { fold } from './project.ts'
 
 const firstKey = TaskKey.make('task:first')
@@ -89,4 +93,63 @@ test("Dropping a waiting parent task drops a Done child's open question via an e
     expect(questionsFor(dropped.state, dropped.state.owner)).toEqual([])
     expect(questionsFor(dropped.state, session)).toEqual([])
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(dropped.state)
+  })))))
+
+test('A host-relayed Drop on a raised task with a pending fix proposal appends Act.relay, Task.drop, and Proposal.remove in one transaction, leaving the act Applied, task Dropped, and proposal Removed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* projectFor(journal)
+    const sent = yield* send(journal, project.read)
+    const configured = yield* acceptSettings(journal, sent.state, settingsValue(0))
+    const working = (yield* begin(journal, configured.read)).state
+    const task = working.tasks.get(taskKey)
+    if (task?.phase._tag !== 'Working') throw new Error('Expected an active attempt')
+    const reported = yield* staffInput(journal, resultInput(working.read, 7, task.phase.attempt.number))
+    const { state: queued } = yield* commandOutcomes(journal, reported.state.read)
+    const { state: assigned } = yield* startChild(journal, queued, taskKey, session, 'Review')
+    const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
+    const why = Rationale.make('The pending fix does not change the result.')
+    const assessed = (yield* staffInput(journal, {
+      ...taskLine, move: 'assess', read: raised.read, input: { missed: 'Guidance', why },
+    })).state
+    const proposalKey = ProposalKey.make('proposal:fix')
+    const fixValue = Direction.make({
+      ...promptDirection,
+      standards: promptDirection.standards.map((standard) => ({
+        ...standard,
+        rules: standard.rules.map((rule) => ({ ...rule, brief: Brief.make('Use a clear result. Revision 1') })),
+      })),
+    })
+    const submitted = (yield* cliProposal(journal, assessed, {
+      line: 'Proposal', key: proposalKey, move: 'submit',
+      input: { subject: { _tag: 'Fix', task: taskKey }, value: fixValue },
+    }, { _tag: 'Staff', session })).state
+    const proposal = submitted.proposals.get(proposalKey)
+    const live = submitted.sessions.get(session.key)
+    if (proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Waiting' || live?._tag !== 'Live')
+      throw new Error('Expected the fix proposal to wait for a review')
+    const reviewed = (yield* assignProposalReview(journal, proposal, live, submitted.read)).state
+    const host = boundHostSession(reviewed)
+    if (!host) throw new Error('Expected the bound host')
+    const act = RelayedActKey.make('act:owner-drop')
+    const relayed = yield* submit(journal, {
+      read: Number(reviewed.read), line: 'Act', key: act, move: 'relay',
+      input: {
+        words: 'Drop it.',
+        move: { _tag: 'Drop', task: taskKey, why, found: { _tag: 'Partly', evidence: [artifactQuote] } },
+      },
+    }).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: host }) }),
+    )
+    expect(Number(relayed.state.read)).toBe(Number(reviewed.read) + 3)
+    expect((yield* journal.eventsAfter(reviewed.read)).map(({ line, move }) => [line, move])).toEqual([
+      ['Act', 'relay'], ['Task', 'drop'], ['Proposal', 'remove'],
+    ])
+    expect(relayed.following.map(({ line, move }) => [line, move])).toEqual([
+      ['Task', 'drop'], ['Proposal', 'remove'],
+    ])
+    expect(relayed.state.acts.get(act)).toMatchObject({ phase: { _tag: 'Applied' } })
+    expect(relayed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped', why })
+    expect(relayed.state.proposals.get(proposalKey)?.phase).toEqual({ _tag: 'Removed' })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(relayed.state)
   })))))

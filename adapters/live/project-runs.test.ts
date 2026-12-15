@@ -19,7 +19,7 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import {
-  Brief, ContractText, Direction, ProposalKey, Rationale, ReadPosition, Staff, TaskKey, staffedIn, type Of, type Project,
+  Brief, ContractText, Direction, ProposalKey, Rationale, ReadPosition, RelayedActKey, Staff, TaskKey, boundHostSession, staffedIn, type Of, type Project,
 } from '../../core/schema/project.ts'
 import { digest, type Journal } from '../../core/services/project.ts'
 import {
@@ -584,4 +584,71 @@ test('accepting a superseding contract through projectRuns.commitSubmission stop
         [...promises(String(v3))],
       )
     } finally { mux('kill-server') }
+  })))), 60_000)
+
+test('during a host-relayed Drop submission through projectRuns.commitSubmission, the durable stop intent is written and the pending fix proposal review child is stopped before the journal append runs, then both intent and run record are cleaned up after commit', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const state = yield* pendingFixReview(journal)
+    const assigned = state.proposals.get(fixProposal)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned fix review')
+    const hostSession = boundHostSession(state)
+    if (!hostSession) throw new Error('Expected the bound host')
+    const child = '9'.repeat(32)
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    writeFileSync(join(area, child + '.json'), JSON.stringify(reviewRecord(
+      child, assigned.assignment.queuedIn, { _tag: 'Proposal', key: fixProposal },
+    )))
+    const staffPane = session.key.slice('session:'.length)
+    const mux = bootPane(directory, child)
+    const shim = join(directory, 'shim')
+    const seen = join(directory, 'before-stop')
+    const saved = process.env.PATH
+    try {
+      const startedStaff = mux('new-session', '-d', '-s', 'boot-' + staffPane, 'sleep 90')
+      if (startedStaff.exitCode !== 0) throw new Error('Could not start the fake staff pane')
+      mkdirSync(shim)
+      const real = Bun.which('tmux')
+      if (!real) throw new Error('Missing tmux')
+      writeFileSync(join(shim, 'tmux'), [
+        '#!/bin/sh',
+        'if [ "$5" = kill-session ] && [ "$7" = "=boot-' + child + '" ]; then',
+        '  python3 - "$REVIEW_DB" "$REVIEW_STOP" > "$REVIEW_SEEN" <<\'PYSQL\'',
+        'import os, sqlite3, sys',
+        'intent = os.path.isdir(sys.argv[2]) and len(os.listdir(sys.argv[2])) > 0',
+        'print("read", sqlite3.connect(sys.argv[1]).execute("select max(number) from project_event").fetchone()[0],',
+        '      "intent", "yes" if intent else "no")',
+        'PYSQL',
+        'fi',
+        'exec "$REVIEW_TMUX" "$@"',
+        '',
+      ].join('\n'), { mode: 0o700 })
+      process.env.PATH = shim + ':' + (saved ?? '')
+      process.env.REVIEW_DB = join(path, 'journal.db')
+      process.env.REVIEW_TMUX = real
+      process.env.REVIEW_SEEN = seen
+      process.env.REVIEW_STOP = stopArea(directory)
+      const runs = projectRuns(directory, journal, {}, undefined, withStaffBrief)
+      yield* submit(journal, {
+        read: Number(state.read), line: 'Act', key: RelayedActKey.make('act:owner-drop'), move: 'relay',
+        input: { words: 'Drop it.', move: { _tag: 'Drop', task: taskKey, why: fixWhy, found: { _tag: 'Partly', evidence: [artifactQuote] } } },
+      }).pipe(
+        Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: hostSession }) }),
+        Effect.provideService(CommitSubmission, runs.commitSubmission),
+      )
+      expect(existsSync(seen)).toBe(true)
+      expect(readFileSync(seen, 'utf8').trim()).toBe('read ' + String(state.read) + ' intent yes')
+      expect(existsSync(stopArea(directory)) ? readdirSync(stopArea(directory)) : []).toEqual([])
+      expect(observeBootstrap(directory, child)).toBe('ended')
+      expect(existsSync(join(area, child + '.json'))).toBe(false)
+    } finally {
+      if (saved === undefined) delete process.env.PATH
+      else process.env.PATH = saved
+      delete process.env.REVIEW_DB; delete process.env.REVIEW_TMUX; delete process.env.REVIEW_SEEN; delete process.env.REVIEW_STOP
+      chmodSync(area, 0o700)
+      mux('kill-server')
+    }
   })))), 60_000)
