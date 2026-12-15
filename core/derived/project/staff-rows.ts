@@ -1,5 +1,5 @@
 import {
-  capacity, latestSession, projectStaff, rolesOf, staffOf, subscriptionOf,
+  capacity, latestSession, projectStaff, projectStaffing, rolesOf, staffOf, subscriptionOf,
   type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
 import { usageOf } from './usage.ts'
@@ -47,7 +47,7 @@ export const staffingRows = (project: Project, events: readonly StoredEvent[] = 
 // The plan's own subscriptions, for a page that shows the arrangement before any role is
 // served. A subscription no staff references still appears here.
 export const subscriptionsOf = (project: Project): readonly Subscription[] =>
-  [...project.staffing.subscriptions.values()]
+  [...(projectStaffing(project)?.subscriptions.values() ?? [])]
 
 // The subscriptions a staff member actually uses. The gear marks these "In use"; the staffing
 // list above stays the plan's whole arrangement.

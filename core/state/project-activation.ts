@@ -1,20 +1,20 @@
 import { Result } from 'effect'
 import {
   hostRole, Rationale, RoleKey, projectLine, approvedProposals, approvedArtifacts, boundHostSession, edge,
-  hostSession, refuse, roleOf, roleKeyFor, staffOf, acceptedDirections, staffingVersion,
+  hostSession, refuse, roleOf, roleKeyFor, staffOf, acceptedDirections, staffingVersion, appliedInOfProject, guidanceOfProject, rememberProjectGuidance,
   type Of, type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
 import type { History } from './history.ts'
 import { applyProposalValue, applySharedVersion } from './proposal.ts'
 
-const sameApprovedProposals = (left: readonly unknown[], right: readonly unknown[]) =>
-  JSON.stringify(left) === JSON.stringify(right)
-
 const wrong = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the activation phase.')))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('The approved activation basis has changed.')))
 const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('Use the project owner’s activation authority.')))
 
-export const applyProjectPhase = (
+const sameApprovedProposals = (left: readonly unknown[], right: readonly unknown[]) =>
+  JSON.stringify(left) === JSON.stringify(right)
+
+const applyProjectPhaseRaw = (
   project: Project, event: Exclude<ProjectEvent, { from: null }>, history: History,
 ): Result.Result<Project, Refusal> => {
   const { actor, from, move, read, number } = event
@@ -44,7 +44,7 @@ export const applyProjectPhase = (
   }
   if (phase._tag === 'Onboarding' && from === 'Onboarding') {
     const proposals = approvedProposals(project, history.guidance)
-    const staff = staffOf(project, hostRole(project).key)
+    const staff = staffOf(project, hostRole(project).key, history.guidance)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
     const named = new Set<Of<typeof RoleKey>>()
@@ -68,7 +68,7 @@ export const applyProjectPhase = (
   }
   if (phase._tag === 'Activating' && from === 'Activating') {
     if (move === 'back') return commit({ ...phase, _tag: 'RollingBack', why: event.input.why })
-    const host = hostSession(project)
+    const host = hostSession(project, history.guidance)
     if (host?._tag !== 'Live' || host.key !== event.input.session) return wrong()
     if (read !== project.read) return stale()
     const approved = approvedProposals(project, history.guidance)
@@ -80,8 +80,16 @@ export const applyProjectPhase = (
   if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
   if (project.changedIn > read) return stale()
   if (phase._tag !== 'Active') return wrong()
-  const host = staffOf(project, hostRole(project).key)
-  return boundHostSession(project) || [...project.sessions.values()].some((session) =>
+  const host = staffOf(project, hostRole(project).key, history.guidance)
+  return boundHostSession(project, history.guidance) || [...project.sessions.values()].some((session) =>
     session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
     ? commit({ ...phase, _tag: 'Started', startedIn: number }) : wrong()
 }
+
+export const applyProjectPhase = (
+  project: Project, event: Exclude<ProjectEvent, { from: null }>, history: History,
+): Result.Result<Project, Refusal> =>
+  Result.map(applyProjectPhaseRaw(project, event, history), (next) =>
+    rememberProjectGuidance(next,
+      history.guidance.size > 0 ? history.guidance : guidanceOfProject(project),
+      history.appliedIn.size > 0 ? history.appliedIn : appliedInOfProject(project)))

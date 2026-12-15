@@ -4,7 +4,7 @@ import { ContractPin, ContractSubject, ContractValue } from './contract.ts'
 import { Direction } from './direction.ts'
 import { Risk } from './lines.ts'
 import { ReviewFacts, reviewing } from './review.ts'
-import { Responsibility, StaffingPlan } from './staff.ts'
+import { Responsibility, StaffingPlan, adoptedInOfProject } from './staff.ts'
 import { Version, latestGuidance, latestGuidanceItems } from './version.ts'
 import {
   Address, EventNumber, FileContents, HostWait, Name, ProposalKey, RetryLimit, RoleKey, QuestionKey, Rationale, recordsByKey,
@@ -75,8 +75,13 @@ export const settingsVersion = (
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Settings
 }> | undefined => {
   const latest = latestGuidance(guidance, 'Settings', Name.make('settings'))
-  return latest?.value._tag === 'Settings'
-    ? { number: latest.number, acceptedIn: project.changedIn, value: latest.value } : undefined
+  if (latest?.value._tag !== 'Settings') return undefined
+  const accepted = [...project.proposals.values()].find((proposal) =>
+    proposal.phase._tag === 'Accepted' && proposal.phase.number === latest.number &&
+    proposal.subject.value._tag === 'Settings')
+  const adopted = adoptedInOfProject(project, 'Settings', Name.make('settings'))
+  const acceptedIn = adopted ?? (accepted?.phase._tag === 'Accepted' ? accepted.phase.acceptedIn : project.openedIn)
+  return { number: latest.number, acceptedIn, value: latest.value }
 }
 export const settingsOf = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
@@ -165,5 +170,7 @@ export const acceptedDirections = (
     proposal.phase._tag === 'Accepted' && proposal.subject._tag === 'Onboarding' &&
     proposal.subject.value._tag === 'Direction' && proposal.subject.value.name === name &&
     proposal.phase.number === number)
-  return [{ number, acceptedIn: accepted?.phase._tag === 'Accepted' ? accepted.phase.acceptedIn : project.changedIn, value }]
+  const adopted = adoptedInOfProject(project, 'Direction', name)
+  const acceptedIn = adopted ?? (accepted?.phase._tag === 'Accepted' ? accepted.phase.acceptedIn : project.openedIn)
+  return [{ number, acceptedIn, value }]
 })

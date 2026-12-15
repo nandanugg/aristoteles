@@ -12,7 +12,7 @@ import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, r
 import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
-import { Direction, Brief, ModelName, ProposalEvent, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
+import { Direction, Brief, ModelName, ProposalEvent, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, copyProjectGuidance, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { applyProposalMove } from '../../../state/proposal.ts'
@@ -395,8 +395,8 @@ test('a Direct fix whose task left Assessed waits for the owner with the reason'
       throw new Error('Expected the assigned fix review')
     const task = assigned.state.tasks.get(taskKey)
     if (task?.phase._tag !== 'Raised') throw new Error('Expected the raised task')
-    const obsoleteState = { ...assigned.state, tasks: new Map(assigned.state.tasks).set(taskKey,
-      { ...task, phase: { ...task.phase, fix: { _tag: 'Unassessed' as const } } } as typeof task) }
+    const obsoleteState = copyProjectGuidance(assigned.state, { ...assigned.state, tasks: new Map(assigned.state.tasks).set(taskKey,
+      { ...task, phase: { ...task.phase, fix: { _tag: 'Unassessed' as const } } } as typeof task) })
     const event = (move: 'next' | 'remove', input: unknown, read = obsoleteState.read) =>
       Schema.decodeUnknownSync(ProposalEvent)({
         line: 'Proposal', key: proposalLine.key, from: move === 'next' ? 'Reviewing' : 'WaitingForOwner',

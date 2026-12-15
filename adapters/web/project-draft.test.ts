@@ -5,7 +5,7 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 
 import { proposalActions } from '../../core/derived/project/review.ts'
 import {
-  ProposalKey, ReviewFacts, StaffingPlan, type Project,
+  ProposalKey, ReviewFacts, StaffingPlan, projectStaffing, type Project,
 } from '../../core/schema/project.ts'
 import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, evidence } from '../../src/store/proposal.probe.ts'
@@ -20,7 +20,9 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
   const opened = yield* create(journal)
   yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
   const project = yield* readOpenProject(journal)
-  const value = { ...Schema.encodeSync(StaffingPlan)(project.staffing), _tag: 'Staffing' as const }
+  const plan = projectStaffing(project)
+  if (!plan) throw new Error('Expected accepted staffing')
+  const value = { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' as const }
   const key = ProposalKey.make('proposal:draft-staffing')
   const line = { line: 'Proposal' as const, key }
   const drafted = yield* cliProposal(journal, project, {

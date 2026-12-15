@@ -5,7 +5,7 @@ import { Result, Schema } from 'effect'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
-  Answer, Name, ProposalKey, ProposalValue, Rationale, StaffingPlan, acceptedDirections, responsibilityOf, roleOf, rolesOf,
+  Answer, Name, ProposalKey, ProposalValue, Rationale, StaffingPlan, acceptedDirections, projectStaffing, responsibilityOf, roleOf, rolesOf,
   staffOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
   type StaffingPlan as ProjectStaffing,
 } from '../../../core/schema/project.ts'
@@ -145,7 +145,8 @@ function RoleStep({ project, guidance, onRole, onNewRole, onNext }: {
       <p>Check who does the work and who reviews it.</p></div></header>
     <div class="review-grid">
       ${roles.map((role) => {
-        const responsibility = (responsibilityOf(project, role.key) ?? role.responsibility).value
+        const responsibility = responsibilityOf(project, role.key, guidance)?.value
+        if (!responsibility) return null
         const related = heldBy(project, role)
         const open = related.some((proposal) => [...proposal.questions.values()].some((question) => question.state._tag === 'Open'))
         const awaiting = related.some(({ phase }) => phase._tag === 'WaitingForOwner')
@@ -201,7 +202,8 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
 }) {
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const responsibility = (responsibilityOf(project, role.key) ?? role.responsibility).value
+  const responsibility = responsibilityOf(project, role.key, guidance)?.value
+  if (!responsibility) return null
   const related = heldBy(project, role)
   const waitingRelated = related.find(({ phase }) => phase._tag === 'WaitingForOwner')
   const questions = related.flatMap((proposal) =>
@@ -215,8 +217,9 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
         standard.scope.role._tag === 'Role' && standard.scope.role.key === role.key)
     if (!names) return []
     const proposal = [...project.proposals.values()].find((candidate) =>
-      candidate.phase._tag === 'Accepted' && candidate.phase.acceptedIn === version.acceptedIn &&
-      candidate.subject.value._tag === 'Direction')
+      candidate.phase._tag === 'Accepted' &&
+      candidate.subject.value._tag === 'Direction' && candidate.subject.value.name === value.name &&
+      Number(candidate.phase.number) === Number(version.number))
     return proposal ? [{ proposal, name: value.name }] : []
   })
   return modal({
@@ -310,17 +313,23 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
 // The staffing step: the old Host's proposed arrangement when a staffing proposal waits, drawn
 // as the role-to-staff graph and its cost; then Accept all and the confirmation. The editor is
 // secondary, behind New staff. With no proposal and no accepted plan it is the drafting state.
-function StaffingStep({ project, submit }: {
+function StaffingStep({ project, guidance, submit }: {
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
 }) {
   const proposals = onboardingProposals(project, 'Staffing')
   const waitingProposal = waiting(proposals)[0]
   const draft = proposals.find(({ phase }) => phase._tag === 'Drafting')
   const reviewing = proposals.some(({ phase }) => phase._tag === 'Reviewing')
-  const version = staffingVersion(project)
+  const version = staffingVersion(project, guidance)
   const plan = waitingProposal?.subject.value._tag === 'Staffing'
-    ? waitingProposal.subject.value : project.staffing
+    ? waitingProposal.subject.value
+    : version?.value._tag === 'Staffing' ? version.value : projectStaffing(project, guidance)
+  if (!plan) return html`<section class="review-stage staffing-stage" aria-label="Staffing">
+    <header class="review-heading"><div><h2>Staffing</h2></div></header>
+    <p class="muted" role="status">The shared guidance has no staffing plan yet.</p>
+  </section>`
   const proposed = waitingProposal !== undefined || version === undefined
   // B68: the host proposes the staffing; the opening plan is not the owner's to send.
   const opening = waitingProposal === undefined && version === undefined
@@ -343,7 +352,7 @@ function StaffingStep({ project, submit }: {
   const send = async (value: ProjectStaffing): Promise<string | null> => {
     if ([...value.staff.values()].some((member) => member.roles.length === 0))
       return 'Assign every staff at least one role.'
-    const checked = validateStaffing(project, value, 'submit')
+    const checked = validateStaffing(project, value, 'submit', guidance)
     if (Result.isFailure(checked)) return checked.failure.why
     const decoded = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })({
       ...Schema.encodeSync(StaffingPlan)(value), _tag: 'Staffing',
@@ -428,7 +437,7 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
         : chosen === 'Role' ? roleStep({ project, guidance: history.guidance,
           onRole: setRole, onNewRole: (proposal: Proposal) => setProposalKey(proposal.key),
           onNext: () => go('Staffing') })
-          : chosen === 'Staffing' ? staffingStep({ project, submit })
+          : chosen === 'Staffing' ? staffingStep({ project, guidance: history.guidance, submit })
             : html`<div class="review-stage">
               ${activationPanel({ project, guidance: history.guidance, submit, markerFiles })}
               ${projectActs.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}

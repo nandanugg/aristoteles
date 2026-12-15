@@ -2,8 +2,8 @@ import { Result, Schema } from 'effect'
 import {
   DirectionVersion, Label, Named, Part, partOf, Rationale, actorFor, childLabels, itemLabels, labelArtifactProblem,
   liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffOf, staffingVersion,
-  senderOf, taskBasisRun, taskDepth, taskMembership, latestGuidance, type Of, type PartDraft, type PartitionDraft, type Project,
-  type ProposalValue, type Name, type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent } from '../schema/project.ts'
+  senderOf, taskBasisRun, taskDepth, taskMembership, latestGuidance, EventNumber, type Of, type PartDraft, type PartitionDraft, type Project,
+  type ProposalValue, type Name, type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent, type RoleKey } from '../schema/project.ts'
 export { childDraft } from '../schema/project.ts'
 
 const equalLabels = Schema.toEquivalence(Schema.Array(Label))
@@ -21,10 +21,11 @@ export const acceptedDirection = (
 }
 
 export const checkSender = (
-  project: Project, task: Task, actor: StoredActor, read: Of<typeof ReadPosition>, owner = false,
+  project: Project, task: Task, actor: StoredActor, read: Of<typeof ReadPosition>,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, owner = false,
 ): Result.Result<void, Refusal> => {
   const acting = actorFor(project, actor)
-  const sender = senderOf(project, task)
+  const sender = senderOf(project, task, guidance)
   if (owner ? actor._tag !== 'Human' : (!acting || !sender || !sameActor(sender, acting)))
     return Result.fail(refuse('WrongActor', Rationale.make('Use the current sender for this task.')))
   const parent = parentOf(project, task.key)
@@ -32,7 +33,7 @@ export const checkSender = (
   if (actor._tag === 'Session' && !session)
     return Result.fail(refuse('RetiredSession', Rationale.make('Use the current live sender session.')))
   // The staffing plan takes effect on Project.apply immediately after its acceptance.
-  const unread = staffingVersion(project)
+  const unread = staffingVersion(project, guidance)
   const staffingUnread = unread !== undefined && unread.acceptedIn >= read
   if ((session && session.changedIn > read) || (parent && (parent.changedIn > read || staffingUnread)))
     return Result.fail(refuse('Stale', Rationale.make('Read the current task partition, staffing, and session before acting.')))
@@ -63,6 +64,8 @@ export const changedPartition = (checked: CheckedPartition): CheckedPartition['p
 export const validatePartition = (
   project: Project, task: Task, partition: PartitionDraft, read: Of<typeof ReadPosition>,
   move: Extract<TaskEvent, { move: 'open' | 'split' | 'redistribute' | 'joinParts' }>['move'],
+  guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  adoptedIn?: (key: Of<typeof RoleKey>) => Of<typeof EventNumber> | undefined,
 ): Result.Result<CheckedPartition, Refusal> => {
   const depth = taskDepth(project, task)
   if (depth === 4 || depth === 'Invalid') return invalid('A task tree has at most four levels.')
@@ -114,14 +117,14 @@ export const validatePartition = (
     const problem = labelArtifactProblem(task.direction.value, part)
     if (problem) return invalid(problem)
     const role = roleOf(project.roles, stage.role)
-    const responsibility = role && responsibilityOf(project, role.key)
-    if (!role || !responsibility || responsibility.acceptedIn > read) return stale()
-    if (!staffOf(project, stage.role))
+    const responsibility = role && responsibilityOf(project, role.key, guidance)
+    if (!role || !responsibility || (adoptedIn?.(role.key) ?? 0) > read) return stale()
+    if (!staffOf(project, stage.role, guidance))
       return invalid('A staffing plan must cover the task’s roles before work is sent.')
     const reviewer = roleOf(project.roles, part.reviewer)
-    const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
-    if (!reviewer || !reviewerResponsibility || reviewerResponsibility.acceptedIn > read) return stale()
-    if (!staffOf(project, part.reviewer))
+    const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key, guidance)
+    if (!reviewer || !reviewerResponsibility || (adoptedIn?.(reviewer.key) ?? 0) > read) return stale()
+    if (!staffOf(project, part.reviewer, guidance))
       return invalid('A staffing plan must cover the task’s roles before work is sent.')
     // An unchanged item keeps the basis run's own item key. No task is opened for it; the key
     // is recorded in `previous` so the parent review resolves its Done result from the basis.

@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { chromium } from 'playwright'
-import { Role } from '../../core/schema/project.ts'
+import { OpeningRole } from '../../core/schema/project.ts'
 import { create, open, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 
-const role = (key: string, name: string, icon: string) => Schema.decodeUnknownSync(Role)({
+const role = (key: string, name: string, icon: string) => Schema.decodeUnknownSync(OpeningRole)({
   key, name, icon,
   responsibility: {
     number: 1, acceptedIn: 1, value: {

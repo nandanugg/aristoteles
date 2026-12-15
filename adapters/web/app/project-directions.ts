@@ -330,14 +330,18 @@ export const directionModal = (props: Parameters<typeof DirectionModal>[0], key?
 // not cards: they are versions, and their place is the version history below the grid, with the
 // Pipeline's judgement and the reason the fix was made (D7).
 function DirectionsView({ project, history, openDirection }: Pick<ScreenProps, 'project' | 'history' | 'openDirection'>) {
-  const accepted = new Set(acceptedDirections(project, history.guidance).map((version) => version.acceptedIn))
+  const accepted = acceptedDirections(project, history.guidance)
   const proposals = [...project.proposals.values()].filter((proposal) => {
-    if (directionOf(proposal) === undefined) return false
+    const direction = directionOf(proposal)
+    if (direction === undefined) return false
+    const phase = proposal.phase
     // A Direct fix is small: it appears only in the history, never as its own direction card.
-    if (proposal.phase._tag === 'Accepted' && proposal.subject._tag === 'Fix' && proposal.subject.risk._tag === 'Direct')
+    if (phase._tag === 'Accepted' && proposal.subject._tag === 'Fix' && proposal.subject.risk._tag === 'Direct')
       return false
-    return proposal.phase._tag === 'WaitingForOwner' ||
-      proposal.phase._tag === 'Accepted' && accepted.has(proposal.phase.acceptedIn)
+    return phase._tag === 'WaitingForOwner' ||
+      phase._tag === 'Accepted' && accepted.some((version) =>
+        version.value._tag === 'Direction' && version.value.name === direction.name &&
+        Number(version.number) === Number(phase.number))
   }).sort((left, right) =>
     Number(right.phase._tag === 'WaitingForOwner') - Number(left.phase._tag === 'WaitingForOwner') ||
     left.changedIn - right.changedIn)

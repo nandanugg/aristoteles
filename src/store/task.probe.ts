@@ -3,8 +3,8 @@ import { Authority, recordObserved, submit } from '../../core/actions/project.ts
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
-import { hostRole, staffedIn,
-  ApprovedFiles, Direction, Name, ReadPosition, Rationale, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
+import { hostRole, projectStaffing, staffedIn,
+  ApprovedFiles, Direction, Name, ReadPosition, Rationale, Role, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
   type Of, type Project,
 } from '../../core/schema/project.ts'
 import { journalGuidance, sameGuidanceValue, type Journal } from '../../core/services/project.ts'
@@ -50,7 +50,8 @@ export const activateTasks = (
   journal: Journal, project: Project, value?: Direction, artifacts: readonly Of<typeof Name>[] = [],
 ) => Effect.gen(function* () {
   const storedStaffing = journalGuidance(journal).latest('Staffing', Name.make('staffing'))
-  const staffed = storedStaffing && sameGuidanceValue(storedStaffing.value, project.staffing)
+  const current = projectStaffing(project)
+  const staffed = storedStaffing && current && sameGuidanceValue(storedStaffing.value, current)
     ? project : yield* acceptStaffing(journal, project,
       { staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) })
   const selected = value ?? Schema.decodeUnknownSync(Direction)({
@@ -69,7 +70,9 @@ export const activateTasks = (
   })).state
 })
 
-export const draftFor = (project: Project, key = taskKey, role = host, reviewer = pipeline) => {
+export const draftFor = (
+  project: Project, key = taskKey, role: Pick<Role, 'key'> = host, reviewer: Pick<Role, 'key'> = pipeline,
+) => {
   const accepted = [...project.proposals.values()].findLast(({ phase, subject }) =>
     phase._tag === 'Accepted' && subject.value._tag === 'Direction')
   if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
@@ -84,7 +87,10 @@ export const draftFor = (project: Project, key = taskKey, role = host, reviewer 
   })
 }
 
-export const send = (journal: Journal, read: Of<typeof ReadPosition>, key = taskKey, role = host, reviewer = pipeline) => Effect.gen(function* () {
+export const send = (
+  journal: Journal, read: Of<typeof ReadPosition>, key = taskKey,
+  role: Pick<Role, 'key'> = host, reviewer: Pick<Role, 'key'> = pipeline,
+) => Effect.gen(function* () {
   const project = yield* readOpenProject(journal)
   const { key: task, ...draft } = draftFor(project, key, role, reviewer)
   return yield* sendTask(journal, task, read, draft).pipe(Effect.provideService(Authority, {

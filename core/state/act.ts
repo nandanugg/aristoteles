@@ -1,8 +1,8 @@
 import { Result } from 'effect'
 import {
-  staffOf, boundHostSession, hostRole, latestSession, openAskFor, relayedRisk, moveChangedIn,
+  staffOf, boundHostSession, appliedInOfProject, guidanceOfProject, rememberProjectGuidance, hostRole, latestSession, openAskFor, relayedRisk, moveChangedIn,
   moveProblem, EventNumber, Rationale, ReadPosition, refuse,
-  type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
+  type Of, type Project, type ActEvent, type Refusal, type RelayedAct, type Name, type ProposalValue,
 } from '../schema/project.ts'
 import { relayedMoves } from './required-following.ts'
 
@@ -16,18 +16,21 @@ const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.ma
 
 // The session a relay must come from. During onboarding the host staff's latest session may
 // relay while it is Live; every other phase keeps the bound host session that active work uses.
-export const relayingHostSession = (project: Project) => {
-  if (project.phase._tag !== 'Onboarding') return boundHostSession(project)
-  const staff = staffOf(project, hostRole(project).key)
+export const relayingHostSession = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  if (project.phase._tag !== 'Onboarding') return boundHostSession(project, guidance)
+  const staff = staffOf(project, hostRole(project).key, guidance)
   const session = staff && latestSession(project, staff)
   return session?._tag === 'Live' ? session : undefined
 }
 
 const relaying = (
   project: Project, event: Extract<ActEvent, { from: null }>,
+  guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Result.Result<RelayedAct, Refusal> => {
   const { key, actor, number, read, input } = event
-  if (actor._tag !== 'Session' || relayingHostSession(project)?.key !== actor.key)
+  if (actor._tag !== 'Session' || relayingHostSession(project, guidance)?.key !== actor.key)
     return wrongActor('The relay must come from the project’s live host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
   const { words, move } = input
@@ -54,9 +57,11 @@ const relaying = (
 }
 
 // A stored act changes only through its own line and an exact addressed basis.
-export const applyActMove = (project: Project, event: ActEvent): Result.Result<Project, Refusal> => {
+const applyActMoveRaw = (
+  project: Project, event: ActEvent, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Result.Result<Project, Refusal> => {
   if (event.from === null)
-    return Result.map(relaying(project, event), (act) => ({
+    return Result.map(relaying(project, event, guidance), (act) => ({
       ...project, acts: new Map(project.acts).set(act.key, act),
     }))
   const act = project.acts.get(event.key)
@@ -86,3 +91,10 @@ const setPhase = (
 ): Project => ({
   ...project, acts: new Map(project.acts).set(act.key, { ...act, phase, changedIn: number }),
 })
+
+export const applyActMove = (
+  project: Project, event: ActEvent, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Result.Result<Project, Refusal> =>
+  Result.map(applyActMoveRaw(project, event, guidance), (next) =>
+    rememberProjectGuidance(next, guidance && guidance.size > 0 ? guidance : guidanceOfProject(project),
+      appliedInOfProject(project)))

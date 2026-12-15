@@ -34,6 +34,8 @@ export type History = Readonly<{
   // The latest version this project has applied for each guidance item, keyed kind/name,
   // and the full shared snapshot those versions resolve against.
   versions: ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>>
+  // The journal event that locally adopted each item's latest version.
+  appliedIn: ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>>
   snapshot: ReadonlyMap<Of<typeof Name>, ProposalValue>
 }>
 
@@ -46,6 +48,7 @@ export const noHistory: History = {
   meter: emptyMeter,
   guidance: noGuidance,
   versions: new Map(),
+  appliedIn: new Map(),
   snapshot: noGuidance,
 }
 
@@ -78,13 +81,20 @@ const later = (versions: ReadonlyMap<Of<typeof Name>, Of<typeof VersionNumber>>,
   return new Map(versions).set(item, number)
 }
 
-export const withAppliedVersion = (history: History, version: Version, value?: ProposalValue): History => {
+export const withAppliedVersion = (
+  history: History, version: Version, value?: ProposalValue, inNumber?: Of<typeof EventNumber>,
+): History => {
   const snapshot = value === undefined ? history.snapshot
     : new Map(history.snapshot).set(Name.make(version.kind + '/' + version.name + '@' + version.number), value)
-  const versions = later(history.versions, Name.make(version.kind + '/' + version.name), version.number)
-  const next = { ...history, versions, snapshot, guidance: visibleGuidance(snapshot, versions) }
-  return next
+  const item = Name.make(version.kind + '/' + version.name)
+  const versions = later(history.versions, item, version.number)
+  const appliedIn = inNumber === undefined ? history.appliedIn : new Map(history.appliedIn).set(item, inNumber)
+  return { ...history, versions, appliedIn, snapshot, guidance: visibleGuidance(snapshot, versions) }
 }
+
+export const adoptedIn = (
+  history: History, kind: Version['kind'], name: Of<typeof Name>,
+): Of<typeof EventNumber> | undefined => history.appliedIn.get(Name.make(kind + '/' + name))
 
 export const initialVersions = (
   project: Project | null,
@@ -107,8 +117,7 @@ export const initialVersions = (
   }
   for (const role of [project.roles.host, project.roles.pipeline, ...project.roles.work.values()]) {
     const key = Name.make('Role/' + String(role.key))
-    const current = versions.get(key)
-    if (current === undefined || role.responsibility.number > current) versions.set(key, role.responsibility.number)
+    if (!versions.has(key)) versions.set(key, VersionNumber.make(1))
   }
   const staffingKey = Name.make('Staffing/staffing')
   versions.set(staffingKey, versions.get(staffingKey) ?? VersionNumber.make(1))

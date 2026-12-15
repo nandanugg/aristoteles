@@ -215,7 +215,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const proposedRole = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
     const added = roleOf(proposedRole.state.roles, roleKey)
     expect(added).toMatchObject({ name: 'Writer', key: roleKey })
-    expect(String(added?.responsibility.value.summary.lead)).toBe('Write results')
+    expect(String(responsibilityOf(proposedRole.state, roleKey)?.value.summary.lead)).toBe('Write results')
     const prior = [...proposedRole.state.proposals.values()].findLast(({ phase, subject }) =>
       phase._tag === 'Accepted' && subject.value._tag === 'Direction')
     const previous = prior?.phase._tag === 'Accepted' && prior.subject.value._tag === 'Direction'

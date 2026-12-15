@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import type { ProposalValue } from './proposal.ts'
 import { latestGuidanceItems } from './version.ts'
 import type { Project } from './records.ts'
-import { latestSession, staffOf } from './staff.ts'
+import { adoptedInOfProject, latestSession, staffOf } from './staff.ts'
 import { EventNumber, FilePath, Name, Rationale, VersionNumber, type Of } from './values.ts'
 
 const FileHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand('FileHash'))
@@ -39,7 +39,18 @@ const approvedAt = (
     ...latestGuidanceItems(guidance, 'Direction'),
     ...latestGuidanceItems(guidance, 'Staffing'),
   ].filter(({ value }) => value._tag === 'Direction' || value._tag === 'Staffing')
-    .map(({ number, value }) => ({ number, acceptedIn: project.changedIn, value }))
+    .map(({ name, number, value }): ApprovedVersion => {
+      const accepted = [...project.proposals.values()].find((proposal) => {
+        if (proposal.phase._tag !== 'Accepted' || proposal.phase.number !== number) return false
+        return value._tag === 'Direction'
+          ? proposal.subject.value._tag === 'Direction' && proposal.subject.value.name === name
+          : value._tag === 'Staffing' && proposal.subject.value._tag === 'Staffing'
+      })
+      const adopted = adoptedInOfProject(project, value._tag === 'Direction' ? 'Direction' : 'Staffing',
+        value._tag === 'Direction' ? name : Name.make('staffing'))
+      const acceptedIn = adopted ?? (accepted?.phase._tag === 'Accepted' ? accepted.phase.acceptedIn : project.openedIn)
+      return { number, acceptedIn, value }
+    })
   if (!versions.some(({ value }) => value._tag === 'Direction') ||
       !versions.some(({ value }) => value._tag === 'Staffing')) return null
   const [first, ...rest] = versions
@@ -66,19 +77,25 @@ export const approvedProposals = (
 
 // The host session is the host staff's latest session after activation. Onboarding keeps this
 // read undefined; the relay of the owner's words before activation is judged by the act gate.
-export const hostSession = (project: Project) => {
+export const hostSession = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
   if (project.phase._tag === 'Onboarding') return undefined
-  const staff = staffOf(project, hostRole(project).key)
+  const staff = staffOf(project, hostRole(project).key, guidance)
   return staff && latestSession(project, staff)
 }
 
-export const boundHostSession = (project: Project) => {
-  const session = hostSession(project)
+export const boundHostSession = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  const session = hostSession(project, guidance)
   return (project.phase._tag === 'Active' || project.phase._tag === 'Started') && session?._tag === 'Live'
     ? session : undefined
 }
 
-export const hostReplacement = (project: Project) => {
-  const session = hostSession(project)
+export const hostReplacement = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  const session = hostSession(project, guidance)
   return session?._tag === 'Starting' ? session : { _tag: 'None' } as const
 }

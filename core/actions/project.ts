@@ -911,7 +911,7 @@ export const submitChecked = (
       if (loaded.state && source === undefined) return yield* Effect.fail(
         refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
       const opening = isOpen && !folderReadyForOpen && writeSource !== undefined && openedAt !== undefined
-        ? yield* appendOpeningGuidance(journal, request.input as Extract<typeof request.input, { readonly roles: unknown }>, writeSource, openedAt)
+        ? yield* appendOpeningGuidance(journal, request.input as Of<typeof projectLine.null.moves.open.input>, writeSource, openedAt)
         : { versions: [], reserved: [] }
       const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
         Result.flatMap(moveFor(_project, request, authenticated, history), (move) => {

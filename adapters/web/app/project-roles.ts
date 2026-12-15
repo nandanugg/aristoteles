@@ -67,7 +67,9 @@ function RoleCard({ project, submit }: {
     </header>
     <div class="role-directory-grid">
     ${rolesOf(project).map((role) => {
-      const value = (responsibilityOf(project, role.key) ?? role.responsibility).value
+      const responsibility = responsibilityOf(project, role.key)
+      if (!responsibility) return null
+      const value = responsibility.value
       const row = rows.find((candidate) => candidate.role.key === role.key)
       const tasks = [...project.tasks.values()].filter((task) =>
         taskRole(task) === role.key && taskMembership(project, task) === 'Current')

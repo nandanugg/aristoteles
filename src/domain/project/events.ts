@@ -12,15 +12,24 @@ import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason,
 import { PartResult, Evidence } from './evidence.ts'
 import { Budget, Label, Named, Run } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
-import { Version } from './version.ts'
+import { Version, versionOf } from './version.ts'
 import { actLine } from './act.ts'
-import { Owner, Roles, Runner, Staff, Subscription, Usage } from './staff.ts'
+import { Owner, Responsibility, Runner, Staff, Subscription, Usage } from './staff.ts'
 import {
-  AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary,
+  Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, recordsByKey,
   RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
-const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, subscription: Subscription,
+export const OpeningRole = Schema.Struct({
+  key: RoleKey, name: Name, icon: Address.Web, responsibility: versionOf(Responsibility),
+})
+export const OpeningRoles = Schema.Struct({
+  host: OpeningRole,
+  pipeline: OpeningRole,
+  work: recordsByKey(OpeningRole, RoleKey),
+}).check(Schema.makeFilter(({ host, pipeline, work }) =>
+  host.key !== pipeline.key && !work.has(host.key) && !work.has(pipeline.key)))
+const configuration = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: Staff, subscription: Subscription,
   phase: Schema.Literals(['Onboarding', 'Active']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
 export const TaskDraft = Schema.Struct({
   name: Name, summary: Summary, brief: Brief, stage: Name,

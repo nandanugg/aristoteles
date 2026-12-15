@@ -63,7 +63,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `source` |
-| Field | `staff`, `staffedIn`, `staffing`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
+| Field | `staff`, `staffedIn`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
@@ -81,7 +81,7 @@ table above only.
 | --- | --- |
 | Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version |
 | Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, and relations impose no completion count (the sender chooses a task's reviewer) |
-| Roles | `Roles` = `{ host, pipeline, work }`: one Host role, one Pipeline role, and a map of Work roles; a `Role` = `{ key, name, icon, responsibility }` has no `_tag` |
+| Roles | `Roles` = `{ host, pipeline, work }`: one Host role, one Pipeline role, and a map of Work roles; a `Role` = `{ key, name, icon }` has no `_tag`, and its responsibility is read from the Role guidance item |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |

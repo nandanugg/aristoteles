@@ -61,8 +61,9 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     expect('_tag' in project.roles.host).toBe(false)
     expect('_tag' in project.roles.pipeline).toBe(false)
     expect([project.roles.host, project.roles.pipeline].every((role) => /^https?:\/\//u.test(role.icon))).toBe(true)
-    expect(project.staffing.staff).toHaveLength(1)
-    expect(project.staffing.staff[0]).toMatchObject({
+    const plan = snapshot.guidance.find(({ key }) => key.startsWith('Staffing/staffing@')).value
+    expect(plan.staff).toHaveLength(1)
+    expect(plan.staff[0]).toMatchObject({
       _tag: 'Staff', key: 'staff:host', name: 'Host staff',
       roles: ['role:host', 'role:pipeline'],
       subagents: { _tag: 'Present', count: 2, model: 'host', roles: ['role:host', 'role:pipeline'] },

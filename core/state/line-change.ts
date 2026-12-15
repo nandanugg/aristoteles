@@ -52,7 +52,6 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
     return 'Blocked'
 
   if (event.line !== 'Project' && (before.phase !== after.phase || before.changedIn !== after.changedIn ||
-      before.staffing !== after.staffing ||
       !rolesUnchanged(before.roles, after.roles) ||
       before.owner !== after.owner || before.openedIn !== after.openedIn)) return 'Blocked'
 

@@ -67,7 +67,7 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
     const accepted = yield* acceptResponsibility(journal, started, value, ProposalKey.make('proposal:responsibility-host'))
     const current = responsibilityOf(accepted, host.key)!
     expect(Number(current.number)).toBe(2)
-    expect(Number(current.acceptedIn)).toBeGreaterThan(Number(previous.acceptedIn))
+    expect(Number(current.number)).toBeGreaterThan(Number(previous.number))
     // A read from before the acceptance cannot pin the old version.
     expect(yield* Effect.result(send(journal, started.read))).toMatchObject({
       _tag: 'Failure', failure: { code: 'Stale' },

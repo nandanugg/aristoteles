@@ -1,3 +1,4 @@
+import { copyProjectGuidance } from '../schema/project.ts'
 import { Result } from 'effect'
 import {
   ActMove, DirectionVersion, EventNumber, Name, ProposalKey, ProposalValue, Rationale, ReadPosition, acceptedVersion, budgetSpent, guidanceKey, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
@@ -487,7 +488,7 @@ const afterPlanned = (
     }
     if (entry.line !== 'Task' || entry.from === null) continue
     const applied = applyTaskMove(state, task, entry, history)
-    if (Result.isSuccess(applied)) state = { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) }
+    if (Result.isSuccess(applied)) state = copyProjectGuidance(state, { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) })
   }
   return state
 }

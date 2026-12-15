@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from 'effect'
 import { dirname } from 'node:path'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
-import { Role, Staff, validateStaffing } from '../core/schema/project.ts'
+import { OpeningRole, Staff, validateStaffing } from '../core/schema/project.ts'
 import {
   create, open, owner, staff, startFixtureSession, subscription, withJournal,
 } from '../src/store/project.probe.ts'
@@ -13,7 +13,7 @@ import { acceptStaffing } from '../src/store/proposal.probe.ts'
 import { acceptDirection, promptDirection } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
-const work = (key, name) => Schema.decodeUnknownSync(Role)({
+const work = (key, name) => Schema.decodeUnknownSync(OpeningRole)({
   key, name, icon: 'https://example.test/icons/' + name.toLowerCase() + '.svg',
   responsibility: { number: 1, acceptedIn: 1, value: {
     summary: { lead: `Does the ${name} work`, points: [`Does the ${name} work`] }, introduction: 'Read the brief.',

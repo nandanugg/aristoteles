@@ -13,7 +13,7 @@ import { assignProposalReview } from '../../../actions/proposal.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, staffOfSession, staffedIn, subagentCapacity, taskReviewCriteria,
+  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, copyProjectGuidance, staffOfSession, staffedIn, subagentCapacity, taskReviewCriteria,
   type LiveSession, type Project, type Task, type Of,
   Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -523,7 +523,7 @@ const view = (cast: Cast, review: ReadonlyMap<number, string>): Project => {
   const tasks = new Map(cast.project.tasks)
   for (const [id, key] of cast.keys)
     tasks.set(key, { ...cast.base.get(id)!, phase: reviewPhase(cast.base.get(id)!, String(review.get(id) ?? 'Waiting')) } as Task)
-  return { ...cast.project, tasks } as Project
+  return copyProjectGuidance(cast.project, { ...cast.project, tasks } as Project)
 }
 
 const castOf = (project: Project, keys: ReadonlyMap<number, Of<typeof TaskKey>>): Cast => ({
@@ -571,7 +571,7 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
     grouped = yield* queued(journal, grouped, part2, live)
     expectConsistent(grouped)
     const groupingTasks = new Map([...grouped.tasks].filter(([key]) => [parent, part1, part2, other].includes(key)))
-    const groupingCast = { ...castOf(grouped, new Map([[1, part1], [2, other], [3, part2]])), project: { ...grouped, tasks: groupingTasks } }
+    const groupingCast = { ...castOf(grouped, new Map([[1, part1], [2, other], [3, part2]])), project: copyProjectGuidance(grouped, { ...grouped, tasks: groupingTasks }) }
     const casts = { hostFifoOrder: orderCast, hostFifoGrouping: groupingCast, hostFifoQueueOrder: groupingCast,
       hostFifoSlotRelease: releaseCast }
     for (const check of checks) {

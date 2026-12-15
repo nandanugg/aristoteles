@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
 import { acknowledgeSession, reserveSession } from '../../core/actions/staff-session.ts'
 import { Authority, submit } from '../../core/actions/project.ts'
 import { boundHostSession, staffedIn,
-  LiveSession, Owner, ReadPosition, Role, Subscription, Rationale, refuse,
+  LiveSession, Owner, OpeningRole, ReadPosition, Subscription, Rationale, refuse,
   type EventNumber, type Runner, type Refusal, type Project, type StaffKey, type StaffSessionKey,
   staffByKey, type Of, type Projection, type StoredActor,
   Staff, ProjectName } from '../../core/schema/project.ts'
@@ -14,7 +14,7 @@ import type { Committed, Journal } from '../services/project.ts'
 import { openProjectJournal } from './project.ts'
 import { startProjectServer } from '../../adapters/web/project-server.ts'
 
-export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknownSync(Role)({
+export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknownSync(OpeningRole)({
   key: 'role:' + name,
   name,
   icon: `https://example.test/roles/${name}.svg`,
@@ -50,7 +50,7 @@ export const staffInput = (journal: Journal, input: unknown, live = session) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Staff', session: live } as const),
   }))
-export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: { host, pipeline, work: roles }, staff: Schema.encodeSync(Staff)(initialStaff), subscription } })
+export const create = (journal: Journal, roles: readonly Of<typeof OpeningRole>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: { host, pipeline, work: roles }, staff: Schema.encodeSync(Staff)(initialStaff), subscription } })
 export const startFixtureSession = (journal: Journal, state: Projection, live = session) => {
   if (!state) throw new Error('Open the test project first')
   const bound = boundHostSession(state)

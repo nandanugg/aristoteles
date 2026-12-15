@@ -1,13 +1,13 @@
 import { Result, Schema } from 'effect'
 import { changedPartition, checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
-import { addedBudget, completionBefore, runOpenedAt, runSpentTokens, type History } from './history.ts'
+import { addedBudget, adoptedIn, completionBefore, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
 import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.ts'
 import { completedResultOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, artifactAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, staffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedMove, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewer, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
+  Attempt, AttemptNumber, ContractPin, EventNumber, Name, FoundField, Operation, Rationale, artifactAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, staffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedMove, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewer, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
   type LeafTask, type Of, type ParentTask, type PreviousResult, type Project, type Refusal, type ReviewFeedback, type Staff, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
 } from '../schema/project.ts'
 
@@ -204,7 +204,7 @@ export const applyTaskMove = (
     const attempt = unsettledAttempt(task)
     if (before._tag !== 'Dropped' || attempt === undefined) return wrongMove()
     // Who may drop comes before what the drop must state: a wrong actor learns nothing.
-    const sender = checkSender(project, task, actor, read)
+    const sender = checkSender(project, task, actor, read, history.guidance)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     // The settle reports the finding under the drop's recorded reason; it never rewrites it.
     if (event.input.why !== before.why)
@@ -240,7 +240,7 @@ export const applyTaskMove = (
         },
       })
     }
-    const sender = checkSender(project, task, actor, read, relayedMove(project, event.number, 'Drop') !== undefined)
+    const sender = checkSender(project, task, actor, read, history.guidance, relayedMove(project, event.number, 'Drop') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag !== 'Working') return wrongMove()
     // The staff is still working: the sender asks it to stop. The finding arrives with
@@ -254,7 +254,7 @@ export const applyTaskMove = (
     })
   }
   if (event.move === 'drop' && event.from !== 'Raised') {
-    const sender = checkSender(project, task, actor, read, relayedMove(project, event.number, 'Drop') !== undefined)
+    const sender = checkSender(project, task, actor, read, history.guidance, relayedMove(project, event.number, 'Drop') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag === 'Reviewing' && task.work._tag === 'Parent' && before.assignment._tag === 'Assigned') {
       // The parent's review child still holds the assignment: ask it to stop first, but
@@ -344,7 +344,7 @@ export const applyTaskMove = (
     })
   }
   if (event.move === 'split' || event.from === 'Split') {
-    const sender = checkSender(project, task, actor, read, relayedMove(project, event.number, 'Split') !== undefined)
+    const sender = checkSender(project, task, actor, read, history.guidance, relayedMove(project, event.number, 'Split') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     // A parent run that spent its budget leaves Split for the owner, keeping the attempt it
     // carried so addBudget can resume it (Raised.addBudget -> Split or Sent).
@@ -359,7 +359,8 @@ export const applyTaskMove = (
     }
     if (before._tag === 'Raised' && raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask') return wrongMove()
     const partition = event.input
-    return Result.flatMap(validatePartition(project, task, partition, read, event.move), (checked) => {
+    return Result.flatMap(validatePartition(project, task, partition, read, event.move, history.guidance,
+      (key) => adoptedIn(history, 'Role', Name.make(String(key)))), (checked) => {
       const carried = checked.carried
       // A re-split replaces the run's item set: drop the carried keys of the old partition
       // before recording the new ones, so an item that is now changed work is not collected
@@ -482,13 +483,13 @@ export const applyTaskMove = (
     case 'Raised': {
       if (event.move === 'drop') {
         // Who may drop comes before what the drop must state: a wrong actor learns nothing.
-        const sender = checkSender(project, task, actor, read, relayedMove(project, event.number, 'Drop') !== undefined)
+        const sender = checkSender(project, task, actor, read, history.guidance, relayedMove(project, event.number, 'Drop') !== undefined)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         const toDrop = attemptToDrop(project, task)
         if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
       }
       if (event.move === 'back') {
-        const sender = checkSender(project, task, actor, read, relayedMove(project, event.number, 'Back') !== undefined)
+        const sender = checkSender(project, task, actor, read, history.guidance, relayedMove(project, event.number, 'Back') !== undefined)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         if (before._tag !== 'Raised' || (raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask')) return wrongMove()
         return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' },
@@ -509,7 +510,7 @@ export const applyTaskMove = (
             fix: { _tag: 'Unassessed' },
           })
         }
-        const staff = staffOf(project, taskRole(task))
+        const staff = staffOf(project, taskRole(task), history.guidance)
         if (!session || actor._tag !== 'Session') return retired()
         if (read < session.startedIn) return stale()
         if (!staff || staff.key !== session.staff) return wrongActor()
@@ -523,12 +524,12 @@ export const applyTaskMove = (
           found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
         })
       }
-      const staff = staffOf(project, taskRole(task))
+      const staff = staffOf(project, taskRole(task), history.guidance)
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
       if (!staff || staff.key !== session.staff) return wrongActor()
       const { where, staffedIn: basis } = event.input
-      if (basis !== staffedIn(project) || read < basis) return stale()
+      if (basis !== staffedIn(project, history.guidance) || read < basis) return stale()
       const start = taskStart(project, task, read)
       if (start.admission !== 'Ready') return Result.fail(refuse('WrongMove', Rationale.make(
         start.admission === 'Contract' ? 'Wait for the parent’s accepted contract.'
@@ -731,12 +732,12 @@ export const applyTaskMove = (
       }
       if (event.move === 'assign') {
         const { staffedIn: basis } = event.input
-        if (basis !== staffedIn(project) || read < basis) return stale()
+        if (basis !== staffedIn(project, history.guidance) || read < basis) return stale()
         if (before.assignment._tag !== 'Waiting') return wrongMove()
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
-        const reviewer = taskReviewStaff(project, task)
+        const reviewer = taskReviewStaff(project, task, history.guidance)
         if (!reviewer || reviewer.key !== session.staff) return wrongActor()
-        const hostedReview = staffOf(project, taskReviewer(task))?.subagents._tag === 'None'
+        const hostedReview = staffOf(project, taskReviewer(task), history.guidance)?.subagents._tag === 'None'
         // The group's token comes from the dispatch batch, not from the projection a
         // single assign leaves behind. A member that is not part of such a batch is only
         // a lone hosted group of one.
@@ -768,7 +769,7 @@ export const applyTaskMove = (
           const { attempt } = phase
           const working = project.sessions.get(attempt.actor.key)
           const staff = working && (working._tag === 'Live' || working._tag === 'Paused')
-            ? staffOfSession(project, working) : undefined
+            ? staffOfSession(project, working, history.guidance) : undefined
           if (!staff) return retired()
           if (attempt.where === 'Subagent' && session && staff.key !== session.staff &&
               subagentFull(project, staff)) return noChild()

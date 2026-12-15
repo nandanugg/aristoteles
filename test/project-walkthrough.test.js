@@ -143,7 +143,15 @@ exec sleep 900
     const webRecord = join(dir, '.work', 'test', 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
     trackPageServer(db, dir)
-    const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
+    const snapshot = async () => await (await fetch(new URL('api/project/snapshot', url))).json()
+    const state = async () => (await snapshot()).project
+    const staffing = async () => {
+      const rows = (await snapshot()).guidance.filter(({ key }) => String(key).startsWith('Staffing/staffing@'))
+      const latest = rows.sort((left, right) =>
+        Number(String(right.key).slice(String(right.key).lastIndexOf('@') + 1)) -
+        Number(String(left.key).slice(String(left.key).lastIndexOf('@') + 1)))[0]
+      return latest?.value
+    }
     const basis = async () => '--on=' + (await state()).read
     const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
     const fresh = async (before) => {
@@ -306,14 +314,15 @@ exec sleep 900
       await screen.onboarding.getByRole('heading', { name: 'Review the directions', exact: true }).waitFor()
       expect(await screen.onboarding.getByRole('article', { name: /^Local|^Writer|^Stage/u }).count()).toBe(0)
       const project = await state()
-      openingStaff = project.staffing.staff[0]
+      const openingPlan = await staffing()
+      openingStaff = openingPlan.staff[0]
       expect(openingStaff.name).toBe('Mira')
       const roles = project.roles
       writer = roles.work.find((role) => role.name === 'Writer')
       pipeline = roles.pipeline
       expect(roles.host._tag).toBeUndefined()
       expect(openingStaff.roles).toEqual(expect.arrayContaining([writer.key, pipeline.key]))
-      expect(project.staffing.subscriptions.length).toBe(1)
+      expect(openingPlan.subscriptions.length).toBe(1)
     })
 
     await browser.step('W04 terminals-empty', async () => {
@@ -545,8 +554,7 @@ exec sleep 900
     }, { timeout: 15000 })
 
     const staffingPlan = async () => {
-      const project = await state()
-      const current = project.staffing
+      const current = await staffing()
       const first = current.staff.find((staff) => staff.key === openingStaff.key)
       const subscription = current.subscriptions[0]
       const secondKey = 'staff:checker'

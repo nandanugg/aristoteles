@@ -1,10 +1,10 @@
 import { Effect, Result } from 'effect'
 import {
-  Version, guidanceKey, proposalItem, roleOf, staffing,
-  Name, Rationale, Timestamp, type Of, type Project, type Proposal, type ProposalKey, type Refusal, type Roles, type Staff, type StoredEvent, type Subscription,
+  Version, guidanceKey, proposalItem, projectLine, roleOf, staffing,
+  Name, Rationale, Timestamp, type Of, type Project, type Proposal, type ProposalKey, type Refusal, type StoredEvent,
 } from '../schema/project.ts'
 import { journalGuidance, sameGuidanceValue, type Committed, type GuidanceRow, type GuidanceStore, type Journal } from '../services/project.ts'
-import { applyEvent, withCompletion } from '../state/project.ts'
+import { applyEvent, historyAfterEvent, historyBeforeEvent, withCompletion } from '../state/project.ts'
 import type { History } from '../state/history.ts'
 
 // The shared store records which project life accepted a version: its name plus the instant
@@ -57,7 +57,6 @@ export const appendAcceptedGuidance = (
   let state = project
   let next = history
   const guidance = new Map(history.guidance)
-  const seeded = (): History => ({ ...next, guidance })
   const reserveAt = (
     input: Parameters<GuidanceStore['reserveAt']>[0], version: Parameters<GuidanceStore['reserveAt']>[1],
   ): Effect.Effect<GuidanceRow, Refusal> =>
@@ -65,12 +64,14 @@ export const appendAcceptedGuidance = (
   // The batch is applied in its own order so a later acceptance's numbering is checked; the
   // seeded history already carries the rows reserved earlier in this same batch.
   for (const event of events) {
-    const applied = applyEvent(state, event, seeded())
+    const before = historyBeforeEvent(next, event)
+    const applied = applyEvent(state, event, { ...before, guidance })
     if (Result.isFailure(applied)) {
       yield* discardAll(store, reserved)
       return yield* Effect.fail(applied.failure)
     }
     state = applied.success
+    next = historyAfterEvent(before, event, state)
     next = withCompletion(next, state, event)
     if (event.line !== 'Proposal') continue
     const proposal = state.proposals.get(event.key)
@@ -90,7 +91,7 @@ export const appendAcceptedGuidance = (
 // Opening roles and staffing are guidance in force: opening the first project of a folder
 // records them as the item's first shared version in the same journal transaction.
 export const appendOpeningGuidance = (
-  journal: Journal, input: { readonly roles: Roles; readonly staff: Staff; readonly subscription: Subscription },
+  journal: Journal, input: Of<typeof projectLine.null.moves.open.input>,
   source: Of<typeof Name>, at: Of<typeof Timestamp>,
 ): Effect.Effect<Readonly<{ versions: readonly Of<typeof Version>[]; reserved: readonly ReservedGuidance[] }>, Refusal> =>
   Effect.gen(function* () {

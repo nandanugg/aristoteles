@@ -6,6 +6,7 @@
 // submitted through the real `applyProposalMove` instead.
 import { Result, Schema } from 'effect'
 import {
+  copyProjectGuidance,
   EventNumber, ProposalEvent, ProposalKey, ReadPosition, TaskEvent, TaskKey,
   Rationale, liveSession, parentOf, pendingFix, pipelineStaff, refuse, senderOf, staffOf, staffedIn,
   takeAsIsEligibility, taskReviewStaff, taskRole, raisedReason,
@@ -234,5 +235,5 @@ const driveContract = (
 
 // Fold a changed task back into the project and keep the project's read at the move.
 export const foldTask = (project: Project, task: Task): Project =>
-  ({ ...project, tasks: new Map(project.tasks).set(task.key, task),
+  copyProjectGuidance(project, { ...project, tasks: new Map(project.tasks).set(task.key, task),
     read: ReadPosition.make(Number(project.read) + 1) })

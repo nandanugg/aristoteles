@@ -1,16 +1,16 @@
 import { companionKind, questionRetirement, requiredFollowing, relayedMoves, type MoveInput } from './required-following.ts'
-import { historyWithSnapshot, initialVersions, meterEvent, noGuidance, noHistory, withAppliedVersion, type Completed, type History } from './history.ts'
+import { adoptedIn, historyWithSnapshot, initialVersions, meterEvent, noGuidance, noHistory, withAppliedVersion, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { acceptedGuidanceValue, applyProposalMove } from './proposal.ts'
-import { approvedArtifacts, guidanceValue, latestGuidance, latestGuidanceItems, proposalItem } from '../schema/project.ts'
+import { approvedArtifacts, guidanceValue, latestGuidanceItems, proposalItem } from '../schema/project.ts'
 import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
-import { hostRole, RoleKey,
+import { appliedInOfProject, guidanceOfProject, hostRole, rememberProjectGuidance, RoleKey,
   EventNumber, Name, ReadPosition, Rationale, RetryCount, VersionNumber, Part, partOf, partitionOf, labelArtifactProblem, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type Role, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
@@ -36,50 +36,34 @@ export const continuingBatch = (
   return Result.succeed(fresh)
 }
 
-// The project's roles and staffing are read through the shared guidance snapshot: they are
-// never independent copies. Passing the snapshot through the fold keeps every projection in
-// step with the store.
+// The project's roles are projected from the shared guidance snapshot (the Role value carries
+// name and icon); the guidance snapshot itself is the only home of role responsibilities and
+// staffing. The fold keeps every projection in step with the store.
 export const projectWithGuidance = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  appliedIn?: ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>>,
 ): Project => {
   const roles = new Map<string, Role>()
   for (const item of latestGuidanceItems(guidance, 'Role')) {
     if (item.value._tag !== 'Role') continue
     const value = item.value
     const key = RoleKey.make(String(item.name))
-    roles.set(String(key), {
-      key, name: value.name, icon: value.icon,
-      responsibility: {
-        number: item.number, acceptedIn: project.changedIn,
-        value: { summary: value.summary, introduction: value.introduction, duties: value.duties },
-      },
-    })
+    roles.set(String(key), { key, name: value.name, icon: value.icon })
   }
-  const update = (role: Role): Role => {
-    const fromGuidance = roles.get(String(role.key))
-    if (fromGuidance) return fromGuidance
-    return { ...role, responsibility: { ...role.responsibility, acceptedIn: project.changedIn } }
-  }
-  const host = update(project.roles.host)
-  const pipeline = update(project.roles.pipeline)
+  const host = roles.get(String(project.roles.host.key)) ?? project.roles.host
+  const pipeline = roles.get(String(project.roles.pipeline.key)) ?? project.roles.pipeline
   const work = new Map<Of<typeof RoleKey>, Role>(
-    [...project.roles.work.values()].map((role) => [role.key, update(role)]))
+    [...project.roles.work.values()].map((role) => [role.key, roles.get(String(role.key)) ?? role]))
   for (const role of roles.values())
     if (role.key !== host.key && role.key !== pipeline.key && !work.has(role.key))
       work.set(role.key, role)
-  let staffing = project.staffing
-  const plan = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
-  if (plan?.value._tag === 'Staffing') staffing = plan.value
   const artifacts = approvedArtifacts(guidance)
   const phase = project.phase._tag === 'Onboarding' || project.phase._tag === 'RollingBack'
     ? project.phase
     : { ...project.phase, artifacts }
-  return {
-    ...project,
-    roles: { host, pipeline, work },
-    staffing,
-    phase,
-  }
+  return rememberProjectGuidance(
+    { ...project, roles: { host, pipeline, work }, phase }, guidance, appliedIn,
+  )
 }
 
 // The opening configuration records whether this folder already holds a workflow, so a
@@ -117,10 +101,16 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
     const phase = input.phase === 'Active'
       ? { _tag: 'Active' as const, approvedIn: number, files: [], artifacts: [] }
       : { _tag: 'Onboarding' as const }
+    const recordRole = (
+      role: { readonly key: Role['key']; readonly name: Role['name']; readonly icon: Role['icon'] },
+    ): Role => ({ key: role.key, name: role.name, icon: role.icon })
     return Result.succeed({
-      owner, roles,
+      owner,
+      roles: {
+        host: recordRole(roles.host), pipeline: recordRole(roles.pipeline),
+        work: new Map([...roles.work.values()].map((role) => [role.key, recordRole(role)])),
+      },
       openedIn: number,
-      staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
       phase, changedIn: number,
       read: ReadPosition.make(number),
@@ -149,18 +139,18 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     const roleKey = stage.role
     const role = roleOf(project.roles, roleKey)
     if (!role) return wrongActor()
-    const responsibility = responsibilityOf(project, role.key)
+    const responsibility = responsibilityOf(project, role.key, history.guidance)
     if (!responsibility) return wrongActor()
-    if (!staffOf(project, roleKey))
+    if (!staffOf(project, roleKey, history.guidance))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
-    if (responsibility.acceptedIn > read) return stale()
+    if ((adoptedIn(history, 'Role', Name.make(String(role.key))) ?? 0) > read) return stale()
     const reviewerKey = draft.reviewer
     const reviewer = roleOf(project.roles, reviewerKey)
-    const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
+    const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key, history.guidance)
     if (!reviewer || !reviewerResponsibility) return wrongActor()
-    if (!staffOf(project, reviewerKey))
+    if (!staffOf(project, reviewerKey, history.guidance))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
-    if (reviewerResponsibility.acceptedIn > read) return stale()
+    if ((adoptedIn(history, 'Role', Name.make(String(reviewer.key))) ?? 0) > read) return stale()
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
       ...draft, work, phase, key, responsibility, reviewerResponsibility,
@@ -172,7 +162,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (basis._tag === 'Unavailable')
       return Result.fail(refuse('InvalidInput', Rationale.make(
         basis.why + ' Send this run against a current Done basis run.')))
-    const checked = partition ? validatePartition(project, task, partition, read, 'open') : Result.succeed(undefined)
+    const checked = partition ? validatePartition(project, task, partition, read, 'open', history.guidance,
+      (key) => adoptedIn(history, 'Role', Name.make(String(key)))) : Result.succeed(undefined)
     return Result.map(checked, (result) => {
       const stored = (partition && work._tag === 'Parent'
         ? { ...task, work: {
@@ -212,19 +203,19 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
       { _tag: 'Parent', partition, previous: [], acceptedIn: number },
       { _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }, partition))
   }
-  if (actor._tag !== 'Session' || actor.key !== boundHostSession(project)?.key) return retired()
+  if (actor._tag !== 'Session' || actor.key !== boundHostSession(project, history.guidance)?.key) return retired()
   const { _tag, ...draft } = event.input
   return Result.flatMap(resolve(draft), (checked) => save(checked, sent, sentPhase))
 }
 
-const applySessionMove = (project: Project, event: SessionEvent): Result.Result<Project, Refusal> => {
+const applySessionMove = (project: Project, event: SessionEvent, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>): Result.Result<Project, Refusal> => {
   const { key, number, read, actor } = event
   if (actor._tag !== 'Human') return wrongActor()
   const sessions = new Map(project.sessions)
   if (event.from === null) {
     const { staff, staffedIn } = event.input
     if (read < staffedIn || sessions.has(key)) return stale()
-    return Result.map(sessionMayStart(project, staff, staffedIn), () => {
+    return Result.map(sessionMayStart(project, staff, staffedIn, guidance), () => {
       sessions.set(key, { _tag: 'Starting', key, staff, staffedIn, startedIn: number, changedIn: number })
       return { ...project, sessions }
     })
@@ -241,7 +232,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
       return Result.succeed({ ...project, sessions })
     }
     const activation = project.phase
-    const host = staffOf(project, hostRole(project).key)
+    const host = staffOf(project, hostRole(project).key, guidance)
     if (activation._tag === 'RollingBack' && host?.key === staff) return wrongMove()
     const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, address: event.input.address }
     sessions.set(key, live)
@@ -269,7 +260,9 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
   return Result.succeed({ ...project, sessions })
 }
 
-const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Result<Project, Refusal> => {
+const applyQuestionMove = (
+  project: Project, event: QuestionEvent, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Result.Result<Project, Refusal> => {
   const { owner, key, number, read } = event
   const actor = actorFor(project, event.actor)
   if (!actor) return retired()
@@ -279,7 +272,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     if (event.from === null) {
       if (existing) return stale()
       const { to: recipient, text, expects } = event.input
-      if (recipient._tag === 'Staff' && !staffByKey(project, recipient.key)) return wrongActor()
+      if (recipient._tag === 'Staff' && !staffByKey(project, recipient.key, guidance)) return wrongActor()
       const question = { key, from: actor, to: recipient, text, state: { _tag: 'Open' }, changedIn: number } as const
       switch (expects._tag) {
         case 'ShortAnswer': return store({ ...question, expects })
@@ -344,7 +337,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
       const proposal = project.proposals.get(owner.key)
       if (!proposal || proposal.subject.value._tag !== 'Staffing') return wrongMove()
       if (event.from === null) {
-        if (actor._tag !== 'Staff' || actor.key !== staffOf(project, hostRole(project).key)?.key || event.input.to._tag !== 'Human')
+        if (actor._tag !== 'Staff' || actor.key !== staffOf(project, hostRole(project).key, guidance)?.key || event.input.to._tag !== 'Human')
           return wrongActor()
         if (proposal.phase._tag !== 'Drafting' || proposal.changedIn > read ||
             [...proposal.questions.values()].some((question) => currentQuestion(proposal, question))) return stale()
@@ -374,12 +367,15 @@ const precheckActMove = (
   // act opens its draft and accepts it as two events.
   let current: Project = { ...project, read: ReadPosition.make(event.number) }
   let read = event.read
+  let stepHistory = history
   for (const move of relayedMoves(current, act.move)) {
     const number = EventNumber.make(Number(readPosition(current)) + 1)
-    const applied = applyStoredEvent(current,
-      { ...move, number, actor: { _tag: 'Human' }, read, at: event.at }, history)
+    const entry: StoredEvent = { ...move, number, actor: { _tag: 'Human' }, read, at: event.at }
+    stepHistory = historyBeforeEvent(stepHistory, entry)
+    const applied = applyStoredEvent(current, entry, stepHistory)
     if (Result.isFailure(applied)) return Result.fail(applied.failure)
     current = applied.success
+    stepHistory = historyAfterEvent(stepHistory, entry, current)
     read = current.read
   }
   return Result.succeed(project)
@@ -397,12 +393,15 @@ const applyStoredEvent = (
     if (session.changedIn > event.read)
       return Result.fail(refuse('Stale', Rationale.make('The session changed. Run work wait before trying again.')))
   }
+  if (state) rememberProjectGuidance(state,
+    history.guidance.size > 0 ? history.guidance : guidanceOfProject(state),
+    history.appliedIn.size > 0 ? history.appliedIn : appliedInOfProject(state))
   const updated = event.line === 'Project' ? applyProjectMove(state, event, history) : ((): Result.Result<Project, Refusal> => {
     if (!state) return wrongMove()
-    if (event.line === 'Session') return applySessionMove(state, event)
-    if (event.line === 'Act') return applyActMove(state, event)
+    if (event.line === 'Session') return applySessionMove(state, event, history.guidance)
+    if (event.line === 'Act') return applyActMove(state, event, history.guidance)
     if (event.line === 'Proposal') return applyProposalMove(state, event, history)
-    if (event.line === 'Question') return applyQuestionMove(state, event)
+    if (event.line === 'Question') return applyQuestionMove(state, event, history.guidance)
     if (event.from === null) return openTask(state, event, history)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
@@ -417,8 +416,13 @@ const applyStoredEvent = (
     if (Result.isFailure(prechecked)) return prechecked
     if (lineChange(state, project, event) !== 'Allowed')
       return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
-    const viewed = event.line === 'Project' ? projectWithGuidance(project, history.guidance) : project
-    return Result.succeed({ ...viewed, read: ReadPosition.make(event.number) })
+    const next = { ...project, read: ReadPosition.make(event.number) }
+    const prior = state ?? project
+    const guidance = history.guidance.size > 0 ? history.guidance : guidanceOfProject(prior)
+    const appliedIn = history.appliedIn.size > 0 ? history.appliedIn : appliedInOfProject(prior)
+    return Result.succeed(event.line === 'Project'
+      ? projectWithGuidance(next, guidance, appliedIn)
+      : rememberProjectGuidance(next, guidance, appliedIn))
   })
 }
 
@@ -463,6 +467,7 @@ export const withCompletion = (history: History, project: Project, event: Stored
     meter: meter ?? history.meter,
     guidance: history.guidance,
     versions: history.versions,
+    appliedIn: history.appliedIn,
     snapshot: history.snapshot,
   }
 }
@@ -498,11 +503,11 @@ const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, 
 // guidance group in the same append, under one group token. The cohort comes from the
 // state before the head's own assign, never from the state the assign leaves behind.
 const dispatchCohort = (
-  before: Projection, event: StoredEvent,
+  before: Projection, event: StoredEvent, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Readonly<{ token: Of<typeof EventNumber>; members: readonly Of<typeof TaskKey>[] }> | undefined => {
   if (!before || event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return undefined
   const task = before.tasks.get(event.key)
-  if (!task || staffOf(before, taskReviewer(task))?.subagents._tag !== 'None') return undefined
+  if (!task || staffOf(before, taskReviewer(task), guidance)?.subagents._tag !== 'None') return undefined
   const [group] = hostTaskGroups(before)
   if (!group || group.head.key !== event.key || group.members.length < 2 ||
       nextHostReview(before)?.key !== event.key) return undefined
@@ -532,13 +537,25 @@ export const historyBeforeEvent = (history: History, event: StoredEvent): Histor
 }
 
 export const historyAfterEvent = (history: History, event: StoredEvent, project: Project): History => {
+  if (event.line === 'Project' && event.from === null && event.move === 'open') {
+    if (event.input.phase === 'Active') return history
+    let next = history
+    for (const role of [event.input.roles.host, event.input.roles.pipeline, ...event.input.roles.work.values()])
+      next = withAppliedVersion(next, { kind: 'Role', name: Name.make(String(role.key)), number: VersionNumber.make(1) }, undefined, event.number)
+    return withAppliedVersion(next, { kind: 'Staffing', name: Name.make('staffing'), number: VersionNumber.make(1) }, undefined, event.number)
+  }
+  if (event.line === 'Project' && event.move === 'apply' && event.input._tag === 'Version') {
+    const version = event.input.version
+    if (!('kind' in version)) return history
+    return withAppliedVersion(history, version, undefined, event.number)
+  }
   if (event.line !== 'Proposal') return history
   const proposal = project.proposals.get(event.key)
   if (proposal?.phase._tag !== 'Accepted' || proposal.phase.acceptedIn !== event.number) return history
   const item = proposalItem(proposal)
   const value = acceptedGuidanceValue(project, proposal)
   if (!item || !value) return history
-  return withAppliedVersion(history, { ...item, number: proposal.phase.number }, value)
+  return withAppliedVersion(history, { ...item, number: proposal.phase.number }, value, event.number)
 }
 
 const foldJournal = (
@@ -605,7 +622,7 @@ const foldJournal = (
     if (companionKind(event) === 'Required') return wrongMove()
     // A group's head is applied with its cohort token; the remaining members must follow
     // immediately, so a journal cut inside the dispatch is refused here.
-    const cohort = dispatchCohort(state, event)
+    const cohort = dispatchCohort(state, event, history.guidance)
     const eventKey = taskKeyOf(event)
     let report: readonly Task[] = []
     if (state && isReport(event) && event.line === 'Task') report = reviewCohort(state, event.key)
@@ -684,7 +701,7 @@ const foldJournal = (
     index += 1
   }
   if (reportQueue.length) return wrongMove()
-  return Result.succeed(sealed(state ? projectWithGuidance(state, history.guidance) : null, history, heads))
+  return Result.succeed(sealed(state ? projectWithGuidance(state, history.guidance, history.appliedIn) : null, history, heads))
 }
 
 // One pass over the journal keeps its Done results as history.
@@ -692,8 +709,10 @@ export const foldWithHistory = (
   events: readonly StoredEvent[], before: Projection = null,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
 ): Result.Result<Folded, Refusal> => {
-  const base: History = { ...noHistory, versions: initialVersions(before), snapshot: guidance }
-  return foldJournal(events, before, historyWithSnapshot(base, guidance), new Map())
+  const snapshot = guidance.size === 0 && before ? guidanceOfProject(before) : guidance
+  const appliedIn = before ? appliedInOfProject(before) : noHistory.appliedIn
+  const base: History = { ...noHistory, versions: initialVersions(before), appliedIn, snapshot }
+  return foldJournal(events, before, historyWithSnapshot(base, snapshot), new Map())
 }
 
 // Extend a fold with later journal events. Only a fold's own result carries the Done

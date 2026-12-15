@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
   ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
-  projectLine, rolesOf, staffOf,
+  projectLine, projectStaffing, rolesOf, staffOf,
   type Of, type Project, type ProjectPhase, type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
@@ -59,17 +59,21 @@ export const approvedVersions = (
       ? approvedProposals(project, guidance, phase.approvedIn)
       : null
 
-const hostReadyForStart = (project: Project): boolean => {
+const hostReadyForStart = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): boolean => {
   const phase = project.phase
   if (phase._tag !== 'Active') return false
-  if (boundHostSession(project)) return true
-  const host = staffOf(project, hostRole(project).key)
+  if (boundHostSession(project, guidance)) return true
+  const host = staffOf(project, hostRole(project).key, guidance)
   return [...project.sessions.values()].some((session) =>
     session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
 }
 
-const hostWords = (project: Project): string => {
-  const host = hostSession(project)
+const hostWords = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string => {
+  const host = hostSession(project, guidance)
   switch (host?._tag) {
     case 'Live': return 'The host is live.'
     case 'Paused': return 'The host is paused.'
@@ -89,7 +93,9 @@ const readyForAcceptance = (project: Project): boolean => {
   return live.some(({ subject }) => subject.value._tag === 'Direction')
 }
 
-const counts = (project: Project): readonly { readonly label: string; readonly value: number }[] => {
+const counts = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): readonly { readonly label: string; readonly value: number }[] => {
   const directions = [...project.proposals.values()].filter(({ subject, phase }) =>
     subject._tag === 'Onboarding' && phase._tag !== 'Removed' && subject.value._tag === 'Direction')
   const relations = directions.reduce((total, proposal) =>
@@ -97,12 +103,12 @@ const counts = (project: Project): readonly { readonly label: string; readonly v
   return [
     { label: 'Directions', value: directions.length },
     { label: 'Roles', value: rolesOf(project).length },
-    { label: 'Staff', value: project.staffing.staff.size },
+    { label: 'Staff', value: projectStaffing(project, guidance)?.staff.size ?? 0 },
     { label: 'Relations', value: relations },
   ]
 }
 
-function ActivationPanel({ project, guidance: _guidance, submit, markerFiles }: {
+function ActivationPanel({ project, guidance, submit, markerFiles }: {
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
@@ -141,7 +147,7 @@ function ActivationPanel({ project, guidance: _guidance, submit, markerFiles }: 
       <span>Step · ${activationStep(activation)}</span></p>
     ${activation._tag === 'Onboarding' ? html`
       <div class="activation-counts" aria-label="Onboarding counts">
-        <ul>${counts(project).map(({ label, value }) => html`<li key=${label}>
+        <ul>${counts(project, guidance).map(({ label, value }) => html`<li key=${label}>
           <strong>${value}</strong> <span class="muted">${label}</span></li>`)}</ul>
         <p class="muted">Accepting creates the folder's shared workflow and marks the instruction
           files the host needs; every later project in this folder uses the same workflow.</p>
@@ -159,14 +165,14 @@ function ActivationPanel({ project, guidance: _guidance, submit, markerFiles }: 
       <p role="alert">${activation.why}</p>
     </div>` : null}
     ${activation._tag === 'Active' ? html`<div class="activation-actions">
-      <p>${hostWords(project)}</p>
-      ${hostReadyForStart(project)
+      <p>${hostWords(project, guidance)}</p>
+      ${hostReadyForStart(project, guidance)
         ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
           void send({ read, line: 'Project', _tag: 'start', move: START.move, input: {} })}>Start work</button>`
         : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
     </div>` : null}
     ${activation._tag === 'Started' ? html`<div class="activation-actions">
-      <p>${hostWords(project)}</p>
+      <p>${hostWords(project, guidance)}</p>
     </div>` : null}
     ${failure ? html`<p role="alert">${failure}</p>` : null}
   </section>`
