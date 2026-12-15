@@ -26,8 +26,11 @@
 // In both cases exactly one matching relation gives the line; zero or several matches give no
 // line, so the task stacks on its role card. The line identity carries the pinned direction
 // name and both stage roles so a canvas drawing several accepted directions matches the
-// relation in the task's own direction. The pinned direction is authoritative even after a
-// later accepted version; the latest guidance never rewrites a task's line.
+// relation in the task's own direction. A line queues only when an accepted direction draws
+// that exact line (direction, relation, kind, stages and stage roles) and both role cards are
+// seated; a task pinned to a line no accepted direction draws stacks on its role card (P10,
+// W2). The pinned direction is authoritative even after a later accepted version; the latest
+// guidance never rewrites a task's line, it only decides whether the line is drawn.
 //
 // Waiting order is oldest waiting first (P25): a Reviewing Waiting task uses its review
 // assignment's queuedIn, and every other waiting task uses changedIn; equal times break by
@@ -35,13 +38,16 @@
 // holds the tail (newest) of the order. A role-card stack uses the same oldest-first order.
 // Active tasks are ordered deterministically oldest changedIn first, then task key.
 //
-// Every project role appears once, in rolesOf order, even when idle. The canvas finds a task's
-// ticket root and name through runRoot(project, task); raisedPhase and recheckChange expose the
-// two card facts the drawing marks, without storing either.
+// Every active project role appears once, in rolesOf order, even when idle (P30 adds a removed
+// role that still has current work after the active roles, flagged Removed with its finishing
+// tasks; a removed role with no finishing work is omitted). The canvas finds a task's ticket
+// root and name through runRoot(project, task); raisedPhase and recheckChange expose the two
+// card facts the drawing marks, without storing either.
 import {
-  Name, RoleKey, directionArtifactDiff, type EventNumber, type Of, type Project,
-  type RaisedPhase, type Relation, type Role, type Task,
-  parentOf, rolesOf, taskMembership, taskReviewer, taskRole,
+  Name, RoleKey, directionArtifactDiff, acceptedDirections, finishingTasks, removedRolesOf, rolesOf,
+  runRoot, taskMembership, taskReviewer, taskRole, parentOf,
+  type Direction, type EventNumber, type Of, type Project, type ProposalValue,
+  type RaisedPhase, type Relation, type Role, type Task, type TaskKey,
 } from '../../schema/project.ts'
 import { recheckPhaseOf } from '../../state/guidance-changes.ts'
 
@@ -57,11 +63,20 @@ export type WorkLine = Readonly<{
   readonly toRole: Of<typeof RoleKey>
 }>
 
-export type RolePlacement = Readonly<{
-  readonly role: Role
-  readonly active: readonly Task[]
-  readonly stacked: readonly Task[]
-}>
+export type RolePlacement =
+  | Readonly<{
+    readonly _tag: 'Active'
+    readonly role: Role
+    readonly active: readonly Task[]
+    readonly stacked: readonly Task[]
+  }>
+  | Readonly<{
+    readonly _tag: 'Removed'
+    readonly role: Role
+    readonly active: readonly Task[]
+    readonly stacked: readonly Task[]
+    readonly finishing: readonly Task[]
+  }>
 
 export type LineQueue = Readonly<{
   readonly line: WorkLine
@@ -99,11 +114,20 @@ export const recheckChange = (task: Task) => {
   }
 }
 
-type RoleBucket = {
-  readonly role: Role
-  readonly active: Task[]
-  readonly stacked: Task[]
-}
+type RoleBucket =
+  | {
+    readonly _tag: 'Active'
+    readonly role: Role
+    readonly active: Task[]
+    readonly stacked: Task[]
+  }
+  | {
+    readonly _tag: 'Removed'
+    readonly role: Role
+    readonly active: Task[]
+    readonly stacked: Task[]
+    readonly finishing: readonly Task[]
+  }
 
 type LineBucket = {
   readonly line: WorkLine
@@ -198,14 +222,72 @@ const lineOfWaiting = (project: Project, task: Task): WorkLine | undefined => {
   }
 }
 
-export const workPlacement = (project: Project): WorkPlacement => {
+// A line queues only when an accepted direction draws it exactly and both role cards are
+// seated; the one match keeps each LineQueue mapped to one drawn relation on the canvas.
+const lineDrawn = (
+  line: WorkLine,
+  directions: ReadonlyMap<string, Direction>,
+  seats: ReadonlySet<string>,
+): boolean => {
+  if (!seats.has(String(line.fromRole)) || !seats.has(String(line.toRole))) return false
+  const direction = directions.get(String(line.direction))
+  if (direction === undefined) return false
+  const fromRole = direction.stages.find(({ name }) => name === line.from)?.role
+  const toRole = direction.stages.find(({ name }) => name === line.to)?.role
+  if (fromRole !== line.fromRole || toRole !== line.toRole) return false
+  return direction.relations.filter((relation) =>
+    relation.name === line.relation &&
+    relation.kind === line.kind &&
+    relation.from === line.from &&
+    relation.to === line.to).length === 1
+}
+
+export const filterPlacement = (
+  project: Project,
+  placement: WorkPlacement,
+  ticketFilter: Of<typeof TaskKey> | null,
+): WorkPlacement => {
+  if (ticketFilter === null) return placement
+  const matches = (task: Task): boolean => runRoot(project, task).key === ticketFilter
+  return {
+    roles: placement.roles.map((role): RolePlacement => role._tag === 'Active'
+      ? {
+        _tag: 'Active', role: role.role,
+        active: role.active.filter(matches), stacked: role.stacked.filter(matches),
+      }
+      : {
+        _tag: 'Removed', role: role.role,
+        active: role.active.filter(matches), stacked: role.stacked.filter(matches),
+        finishing: role.finishing,
+      }),
+    lineQueues: placement.lineQueues
+      .map((queue): LineQueue => ({ line: queue.line, tasks: queue.tasks.filter(matches) }))
+      .filter((queue) => queue.tasks.length > 0),
+  }
+}
+
+export const workPlacement = (
+  project: Project,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): WorkPlacement => {
   const roleBuckets = new Map<string, RoleBucket>()
   const roleOrder: RoleBucket[] = []
   for (const role of rolesOf(project)) {
-    const bucket: RoleBucket = { role, active: [], stacked: [] }
+    const bucket: RoleBucket = { _tag: 'Active', role, active: [], stacked: [] }
     roleBuckets.set(String(role.key), bucket)
     roleOrder.push(bucket)
   }
+  for (const role of removedRolesOf(project)) {
+    const finishing = finishingTasks(project, role.key)
+    if (finishing.length === 0) continue
+    const bucket: RoleBucket = { _tag: 'Removed', role, active: [], stacked: [], finishing }
+    roleBuckets.set(String(role.key), bucket)
+    roleOrder.push(bucket)
+  }
+  const seats = new Set(roleOrder.map(({ role }) => String(role.key)))
+  const drawnDirections = new Map<string, Direction>()
+  for (const { value } of acceptedDirections(project, guidance))
+    if (value._tag === 'Direction') drawnDirections.set(String(value.name), value)
   const lineBuckets = new Map<string, LineBucket>()
   for (const task of project.tasks.values()) {
     if (!isPlaced(project, task)) continue
@@ -219,7 +301,7 @@ export const workPlacement = (project: Project): WorkPlacement => {
       continue
     }
     const line = lineOfWaiting(project, task)
-    if (line === undefined) {
+    if (line === undefined || !lineDrawn(line, drawnDirections, seats)) {
       bucket.stacked.push(task)
       continue
     }
@@ -232,11 +314,13 @@ export const workPlacement = (project: Project): WorkPlacement => {
     .map(({ line, tasks }): LineQueue => ({ line, tasks: [...tasks].sort(compareWaiting) }))
     .sort((left, right) => compareText(workLineKey(left.line), workLineKey(right.line)))
   return {
-    roles: roleOrder.map(({ role, active, stacked }): RolePlacement => ({
-      role,
-      active: [...active].sort(compareActive),
-      stacked: [...stacked].sort(compareWaiting),
-    })),
+    roles: roleOrder.map((bucket): RolePlacement => {
+      const active = [...bucket.active].sort(compareActive)
+      const stacked = [...bucket.stacked].sort(compareWaiting)
+      return bucket._tag === 'Active'
+        ? { _tag: 'Active', role: bucket.role, active, stacked }
+        : { _tag: 'Removed', role: bucket.role, active, stacked, finishing: bucket.finishing }
+    }),
     lineQueues,
   }
 }

@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
-  Direction, Project, Role, Task, TaskKey,
-  type Of, type RoleKey,
+  Direction, Name, Project, Role, Task, TaskKey,
+  type Of, type ProposalValue, type RoleKey,
 } from '../../schema/project.ts'
 import { role as openingRole } from '../../../src/store/project.probe.ts'
 import {
-  raisedPhase, recheckChange, workPlacement,
+  filterPlacement, raisedPhase, recheckChange, workPlacement,
   type WorkLine, type WorkPlacement,
 } from './work-layout.ts'
 
@@ -55,6 +55,11 @@ const flow = (
   })),
   standards: [],
 })
+
+const guidanceOf = (directions: readonly Direction[]): ReadonlyMap<Of<typeof Name>, ProposalValue> =>
+  new Map(directions.map((direction) => [
+    Name.make(`Direction/${String(direction.name)}@1`), direction,
+  ] as const))
 
 const attempt = {
   number: 1,
@@ -199,10 +204,16 @@ const parent = (
   },
 })
 
-const projectOf = (tasks: readonly unknown[]): Project =>
+const projectOf = (
+  tasks: readonly unknown[],
+  roles: Readonly<{ readonly work?: readonly Role[]; readonly removed?: readonly Role[] }> = {},
+): Project =>
   Schema.decodeUnknownSync(Project)({
     owner: { _tag: 'Human' },
-    roles: { host: hostRole, pipeline: pipelineRole, work: [makerRole], removed: [] },
+    roles: {
+      host: hostRole, pipeline: pipelineRole,
+      work: roles.work ?? [makerRole], removed: roles.removed ?? [],
+    },
     openedIn: 1,
     proposals: [],
     sessions: [],
@@ -275,13 +286,13 @@ const recheckBasis = (
 })
 
 test('every project role appears once', () => {
-  const placement = workPlacement(projectOf([]))
+  const placement = workPlacement(projectOf([]), guidanceOf([]))
   expect(placement.roles.map(({ role }) => role.key))
     .toEqual([hostRole.key, pipelineRole.key, makerRole.key])
 })
 
 test('an idle role places no task', () => {
-  const placement = workPlacement(projectOf([]))
+  const placement = workPlacement(projectOf([]), guidanceOf([]))
   expect(placedKeys(placement)).toEqual([])
 })
 
@@ -289,7 +300,7 @@ test('a Done task is not placed', () => {
   const direction = flow('Flow', [{ name: 'Do', role: makerRole.key }])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:done', stage: 'Do', reviewer: pipelineRole.key, direction, phase: donePhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedKeys(placement)).toEqual([])
 })
 
@@ -297,7 +308,7 @@ test('a Dropped task is not placed', () => {
   const direction = flow('Flow', [{ name: 'Do', role: makerRole.key }])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:dropped', stage: 'Do', reviewer: pipelineRole.key, direction, phase: droppedPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedKeys(placement)).toEqual([])
 })
 
@@ -311,7 +322,7 @@ test('a replaced task is not placed', () => {
       ['task:new'], ['task:old']),
     leaf({ key: 'task:old', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase }),
     leaf({ key: 'task:new', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedKeys(placement)).toEqual(['task:new'])
 })
 
@@ -325,7 +336,7 @@ test('a split parent is hidden while its parts show', () => {
       ['task:working', 'task:sent']),
     leaf({ key: 'task:working', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase }),
     leaf({ key: 'task:sent', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:parent')).toBeUndefined()
 })
 
@@ -350,7 +361,7 @@ test('a raised split parent stays active on its role card', () => {
     parent({ key: 'task:parent', stage: 'Lead', reviewer: pipelineRole.key, direction, phase: raisedTaskPhase() },
       ['task:part']),
     leaf({ key: 'task:part', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:parent')).toEqual({ role: hostRole.key, where: 'active' })
 })
 
@@ -370,7 +381,7 @@ test('a rechecked split parent stays hidden', () => {
     leaf({ key: 'task:part', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: readyPhase(recheckBasis(direction)) }),
   ])
-  expect(placedAt(workPlacement(project), 'task:parent')).toBeUndefined()
+  expect(placedAt(workPlacement(project, guidanceOf([direction])), 'task:parent')).toBeUndefined()
 })
 
 test('a rechecked part waits on its review line', () => {
@@ -381,7 +392,7 @@ test('a rechecked part waits on its review line', () => {
     leaf({ key: 'task:part', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: readyPhase(recheckBasis(direction)) }),
   ])
-  expect(placedAt(workPlacement(project), 'task:part')).toMatchObject({ role: pipelineRole.key, where: 'line' })
+  expect(placedAt(workPlacement(project, guidanceOf([direction])), 'task:part')).toMatchObject({ role: pipelineRole.key, where: 'line' })
 })
 
 test('recheckChange exposes the criteria a recheck must judge or lost', () => {
@@ -429,7 +440,7 @@ test('a parent waiting to join queues at its reviewer', () => {
     parent({ key: 'task:parent', stage: 'Lead', reviewer: pipelineRole.key, direction,
       phase: parentReadyPhase([{ task: 'task:part', doneIn: 1 }]) }, ['task:part']),
     leaf({ key: 'task:part', stage: 'Do', reviewer: pipelineRole.key, direction, phase: donePhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:parent')).toMatchObject({ role: pipelineRole.key, where: 'line' })
 })
 
@@ -443,7 +454,7 @@ test('a parent under review stays active on its reviewer role card', () => {
     parent({ key: 'task:parent', stage: 'Lead', reviewer: pipelineRole.key, direction,
       phase: parentReviewingAssigned([{ task: 'task:part', doneIn: 1 }]) }, ['task:part']),
     leaf({ key: 'task:part', stage: 'Do', reviewer: pipelineRole.key, direction, phase: donePhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:parent')).toEqual({ role: pipelineRole.key, where: 'active' })
 })
 
@@ -452,7 +463,7 @@ test('Working sits on the worker role card', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:work', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: workingPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:work')).toEqual({ role: makerRole.key, where: 'active' })
 })
 
@@ -464,7 +475,7 @@ test('an assigned review sits on the reviewer role card', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:review', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: reviewingAssigned(1) }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:review')).toEqual({ role: pipelineRole.key, where: 'active' })
 })
 
@@ -473,7 +484,7 @@ test('a raised task stays on its worker role card', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:raised', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: raisedTaskPhase() }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:raised')).toEqual({ role: makerRole.key, where: 'active' })
 })
 
@@ -482,7 +493,7 @@ test('a Requested attempt stays active on its worker role', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:stop', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: requestedAttempt }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:stop')).toEqual({ role: makerRole.key, where: 'active' })
 })
 
@@ -494,7 +505,7 @@ test('a Requested review stays active on its reviewer role', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:stop', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: requestedReview }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:stop')).toEqual({ role: pipelineRole.key, where: 'active' })
 })
 
@@ -505,7 +516,7 @@ test('a sent root task stacks on its worker role card', () => {
   ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:root', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:root')).toEqual({ role: makerRole.key, where: 'stacked' })
 })
 
@@ -515,7 +526,7 @@ test('a part being sent queues on the unique relation from its sender stage', ()
     { name: 'Do', role: makerRole.key },
     { name: 'Check', role: pipelineRole.key },
   ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
-  const placement = workPlacement(sentPartProject(direction))
+  const placement = workPlacement(sentPartProject(direction), guidanceOf([direction]))
   expect(placedAt(placement, 'task:part')).toMatchObject({ role: makerRole.key, where: 'line' })
 })
 
@@ -525,7 +536,7 @@ test('a sent part line names the task direction with both stage roles', () => {
     { name: 'Do', role: makerRole.key },
     { name: 'Check', role: pipelineRole.key },
   ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
-  const placement = workPlacement(sentPartProject(direction))
+  const placement = workPlacement(sentPartProject(direction), guidanceOf([direction]))
   expect(plainLine(placement.lineQueues[0]!.line)).toEqual({
     direction: String(direction.name),
     relation: 'send work',
@@ -543,7 +554,7 @@ test('a sent part queue holds the waiting part', () => {
     { name: 'Do', role: makerRole.key },
     { name: 'Check', role: pipelineRole.key },
   ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
-  const placement = workPlacement(sentPartProject(direction))
+  const placement = workPlacement(sentPartProject(direction), guidanceOf([direction]))
   expect(placement.lineQueues[0]!.tasks.map((task) => task.key)).toEqual([taskKey('task:part')])
 })
 
@@ -553,7 +564,7 @@ test('a part being sent with no matching relation stacks on its worker role card
     { name: 'Do', role: makerRole.key },
     { name: 'Check', role: pipelineRole.key },
   ], [{ name: 'other', from: 'Lead', to: 'Check', kind: 'Completion' }])
-  const placement = workPlacement(sentPartProject(direction))
+  const placement = workPlacement(sentPartProject(direction), guidanceOf([direction]))
   expect(placedAt(placement, 'task:part')).toEqual({ role: makerRole.key, where: 'stacked' })
 })
 
@@ -565,7 +576,7 @@ test('a part being sent with multiple matching relations stacks on its worker ro
     { name: 'first send', from: 'Lead', to: 'Do', kind: 'Delegation' },
     { name: 'second send', from: 'Lead', to: 'Do', kind: 'Completion' },
   ])
-  const placement = workPlacement(sentPartProject(direction))
+  const placement = workPlacement(sentPartProject(direction), guidanceOf([direction]))
   expect(placedAt(placement, 'task:part')).toEqual({ role: makerRole.key, where: 'stacked' })
 })
 
@@ -576,7 +587,7 @@ test('a waiting review queues on the unique relation into its reviewer stage', (
   ], [{ name: 'checked', from: 'Do', to: 'Check', kind: 'Completion' }])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:review', stage: 'Do', reviewer: pipelineRole.key, direction, phase: readyPhase() }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:review')).toMatchObject({ role: pipelineRole.key, where: 'line' })
 })
 
@@ -587,7 +598,7 @@ test('a review line names the task direction with both stage roles', () => {
   ], [{ name: 'checked', from: 'Do', to: 'Check', kind: 'Completion' }])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:review', stage: 'Do', reviewer: pipelineRole.key, direction, phase: readyPhase() }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(plainLine(placement.lineQueues[0]!.line)).toEqual({
     direction: String(direction.name),
     relation: 'checked',
@@ -606,7 +617,7 @@ test('a waiting review with no matching relation stacks on its reviewer role car
   ])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:review', stage: 'Do', reviewer: pipelineRole.key, direction, phase: readyPhase() }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:review')).toEqual({ role: pipelineRole.key, where: 'stacked' })
 })
 
@@ -621,7 +632,7 @@ test('a waiting review with multiple matching relations stacks on its reviewer r
   ])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:review', stage: 'Do', reviewer: pipelineRole.key, direction, phase: readyPhase() }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:review')).toEqual({ role: pipelineRole.key, where: 'stacked' })
 })
 
@@ -632,7 +643,7 @@ test('a self-reviewed task stacks on its own role card', () => {
   ], [{ name: 'handoff', from: 'Do one', to: 'Do two', kind: 'Completion' }])
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:review', stage: 'Do one', reviewer: makerRole.key, direction, phase: readyPhase() }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placedAt(placement, 'task:review')).toEqual({ role: makerRole.key, where: 'stacked' })
 })
 
@@ -646,7 +657,7 @@ test('a line identity uses the task pinned direction when directions share stage
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:alpha', stage: 'Do', reviewer: pipelineRole.key, direction: alpha, phase: readyPhase(), changedIn: 1 }),
     leaf({ key: 'task:beta', stage: 'Do', reviewer: pipelineRole.key, direction: beta, phase: readyPhase(), changedIn: 2 }),
-  ]))
+  ]), guidanceOf([alpha, beta]))
   expect(placement.lineQueues.map(({ line }) => ({
     direction: String(line.direction), relation: String(line.relation),
   }))).toEqual([
@@ -660,7 +671,7 @@ test('several active tasks at one role fan out oldest change first', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:a', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase, changedIn: 5 }),
     leaf({ key: 'task:z', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase, changedIn: 1 }),
-  ]))
+  ]), guidanceOf([direction]))
   const active = roleAt(placement, makerRole.key).active.map((task) => task.key)
   expect(active).toEqual([taskKey('task:z'), taskKey('task:a')])
 })
@@ -670,7 +681,7 @@ test('waiting tasks stay out of a role active list', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:work', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase }),
     leaf({ key: 'task:wait', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(roleAt(placement, makerRole.key).active.map((task) => task.key)).toEqual([taskKey('task:work')])
 })
 
@@ -685,7 +696,7 @@ test('line waiting tasks are ordered oldest waiting first', () => {
     leaf({ key: 'task:z', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 30 }),
     leaf({ key: 'task:a', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 10 }),
     leaf({ key: 'task:m', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 20 }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placement.lineQueues.map(({ tasks }) => tasks.map((task) => task.key)))
     .toEqual([[taskKey('task:a'), taskKey('task:m'), taskKey('task:z')]])
 })
@@ -700,7 +711,7 @@ test('line waiting tasks with the same waiting time break ties by task key', () 
       ['task:b', 'task:a']),
     leaf({ key: 'task:b', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 10 }),
     leaf({ key: 'task:a', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 10 }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placement.lineQueues.map(({ tasks }) => tasks.map((task) => task.key)))
     .toEqual([[taskKey('task:a'), taskKey('task:b')]])
 })
@@ -717,7 +728,7 @@ test('a waiting review is ordered by its queuedIn time', () => {
       phase: readyPhase(), changedIn: 5 }),
     leaf({ key: 'task:c', stage: 'Do', reviewer: pipelineRole.key, direction,
       phase: reviewingWaiting(8), changedIn: 6 }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(placement.lineQueues.map(({ tasks }) => tasks.map((task) => task.key)))
     .toEqual([[taskKey('task:a'), taskKey('task:b'), taskKey('task:c')]])
 })
@@ -727,7 +738,86 @@ test('a role stack orders waiting tasks oldest first', () => {
   const placement = workPlacement(projectOf([
     leaf({ key: 'task:a', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 5 }),
     leaf({ key: 'task:z', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 2 }),
-  ]))
+  ]), guidanceOf([direction]))
   expect(roleAt(placement, makerRole.key).stacked.map((task) => task.key))
     .toEqual([taskKey('task:z'), taskKey('task:a')])
+})
+
+test('a waiting task whose line is not drawn by an accepted direction stacks on its role', () => {
+  const direction = flow('Flow', [
+    { name: 'Lead', role: hostRole.key },
+    { name: 'Do', role: makerRole.key },
+  ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
+  const other = flow('Other', [
+    { name: 'Lead', role: hostRole.key },
+    { name: 'Do', role: makerRole.key },
+  ])
+  const placement = workPlacement(sentPartProject(direction), guidanceOf([other]))
+  expect(placedAt(placement, 'task:part')).toEqual({ role: makerRole.key, where: 'stacked' })
+})
+
+test('a waiting task whose line is not in the accepted direction version stacks on its role', () => {
+  const pinned = flow('Flow', [
+    { name: 'Lead', role: hostRole.key },
+    { name: 'Do', role: makerRole.key },
+  ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
+  const later = flow('Flow', [
+    { name: 'Lead', role: hostRole.key },
+    { name: 'Do', role: makerRole.key },
+  ], [])
+  const placement = workPlacement(sentPartProject(pinned), guidanceOf([later]))
+  expect(placedAt(placement, 'task:part')).toEqual({ role: makerRole.key, where: 'stacked' })
+})
+
+test('a removed role with current work is placed and marked removed', () => {
+  const direction = flow('Flow', [{ name: 'Do', role: makerRole.key }])
+  const placement = workPlacement(projectOf([
+    leaf({ key: 'task:work', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase }),
+  ], { work: [], removed: [makerRole] }), guidanceOf([direction]))
+  const entry = placement.roles.find(({ role }) => role.key === makerRole.key)
+  expect(entry).toMatchObject({ _tag: 'Removed' })
+  expect(entry?.active.map((task) => task.key)).toEqual([taskKey('task:work')])
+})
+
+test('a removed role with no finishing work is omitted', () => {
+  const placement = workPlacement(projectOf([], { work: [], removed: [makerRole] }), guidanceOf([]))
+  expect(placement.roles.map(({ role }) => role.key)).toEqual([hostRole.key, pipelineRole.key])
+})
+
+test('a removed role named only as reviewer of current work stays placed finishing it', () => {
+  const direction = flow('Flow', [{ name: 'Do', role: hostRole.key }])
+  const placement = workPlacement(projectOf([
+    leaf({ key: 'task:review', stage: 'Do', reviewer: makerRole.key, direction, phase: workingPhase }),
+  ], { work: [], removed: [makerRole] }), guidanceOf([direction]))
+  const entry = placement.roles.find(({ role }) => role.key === makerRole.key)
+  if (entry?._tag !== 'Removed') throw new Error('Expected the removed role placement')
+  expect(entry.finishing.map((task) => task.key)).toEqual([taskKey('task:review')])
+})
+
+const twoTicketProject = () => {
+  const direction = flow('Flow', [
+    { name: 'Lead', role: hostRole.key },
+    { name: 'Do', role: makerRole.key },
+  ], [{ name: 'send work', from: 'Lead', to: 'Do', kind: 'Delegation' }])
+  const project = projectOf([
+    parent({ key: 'task:alpha', stage: 'Lead', reviewer: pipelineRole.key, direction, phase: splitPhase },
+      ['task:alpha-work']),
+    leaf({ key: 'task:alpha-work', stage: 'Do', reviewer: pipelineRole.key, direction, phase: workingPhase, changedIn: 1 }),
+    parent({ key: 'task:beta', stage: 'Lead', reviewer: pipelineRole.key, direction, phase: splitPhase },
+      ['task:beta-work']),
+    leaf({ key: 'task:beta-work', stage: 'Do', reviewer: pipelineRole.key, direction, phase: sentPhase, changedIn: 2 }),
+  ])
+  return { project, placement: workPlacement(project, guidanceOf([direction])) }
+}
+
+test('the ticket filter keeps only placed tasks under the chosen root', () => {
+  const { project, placement } = twoTicketProject()
+  expect(placedKeys(filterPlacement(project, placement, TaskKey.make('task:beta'))))
+    .toEqual(['task:beta-work'])
+})
+
+test('the ticket filter keeps every role card in place', () => {
+  const { project, placement } = twoTicketProject()
+  expect(filterPlacement(project, placement, TaskKey.make('task:beta')).roles.map(({ role }) => role.key))
+    .toEqual([hostRole.key, pipelineRole.key, makerRole.key])
 })

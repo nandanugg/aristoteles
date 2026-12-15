@@ -10,7 +10,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { recheckUnaffected } from '../../../core/derived/project/guidance-changes.ts'
-import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords, tellHostWords } from '../../words/project.ts'
+import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords, taskStateWords, tellHostWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
 import { LineNumber, ItemState, Rationale, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, roleOf, runBudget, runRoot, senderOf, staffByKey, takeAsIsEligibility, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, moveTask, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type ReviewCriterion, type StoredEvent, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
@@ -178,11 +178,6 @@ function CurrentImages({ files }: {
 }
 export const currentImages = (props: Parameters<typeof CurrentImages>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${CurrentImages} ...${props} key=${key} />`
-
-// The one word for a task's phase on every page surface: the line state, with the one
-// two-word state spelled out. The board row and the task card cannot drift apart.
-export const taskStateWords = (phase: Task['phase']): string =>
-  phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag
 
 // The page's observation duty is the one M1 derivation, not the raw lastAttempt: a
 // settled Sent attempt is not announced again. The inherited notice names the nearest

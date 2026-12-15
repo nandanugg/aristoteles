@@ -1632,6 +1632,8 @@ export const workCanvasStackTipTitleWords = (kind: 'working' | 'waiting' | 'queu
 export const workCanvasStackTipItemWords = (title: string, ticket: string): string => `${title} · ${ticket}`
 export const workCanvasWaitsForWords = (roleName: string | null): string =>
   roleName === null ? 'Waits for you' : `Waits for ${roleName}`
+export const workCanvasRemovedRoleWords = (count: number): string =>
+  `Removed · finishing ${count} task${count === 1 ? '' : 's'}`
 export const workCanvasRaisedStateWords = (state: string): string => `⚠ ${state}`
 export const workCanvasTruncateWords = (text: string, max: number): string => {
   const chars = Array.from(text)

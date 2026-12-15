@@ -13,7 +13,8 @@ import {
   pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords,
   recheckingWords, relayedActWords, sidebarAlertEventWords, sidebarHeadingWords, sidebarThemeOptions,
   staffInstructionLabel, staffInstructionWords, taskEventWords, taskFixWords, taskRaisedWaitsWords,
-  tellHostWords, withStaffBrief,
+  tellHostWords, withStaffBrief, workCanvasQueuedMoreWords, workCanvasRemovedRoleWords,
+  workCanvasWaitsForWords, workCanvasWorkingStackWords,
 } from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
@@ -461,4 +462,22 @@ test('history words a raise reason in words, not its tag', () => {
 test('historyTimeWords formats an instant as HH:MM', () => {
   const at = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
   expect(historyTimeWords(at)).toBe('09:05')
+})
+
+test('canvas wait wording names the owner or the acting role', () => {
+  expect(workCanvasWaitsForWords(null)).toBe('Waits for you')
+  expect(workCanvasWaitsForWords('Checker')).toBe('Waits for Checker')
+})
+
+test('canvas working stack wording names the working count', () => {
+  expect(workCanvasWorkingStackWords(3)).toBe('3 working')
+})
+
+test('canvas queued stack wording names the hidden queued count', () => {
+  expect(workCanvasQueuedMoreWords(2)).toBe('+2 more queued')
+})
+
+test('canvas removed role wording names the finishing task count', () => {
+  expect(workCanvasRemovedRoleWords(1)).toBe('Removed · finishing 1 task')
+  expect(workCanvasRemovedRoleWords(3)).toBe('Removed · finishing 3 tasks')
 })

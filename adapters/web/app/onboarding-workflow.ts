@@ -5,7 +5,7 @@ import { html } from 'htm/preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   staffModelForRole,
-  type Direction, type Project, type Role, type Staff, type Summary,
+  type Direction, type Name, type Of, type Project, type Role, type Staff, type Summary,
 } from '../../../core/schema/project.ts'
 
 export const CARD_W = 240
@@ -172,9 +172,12 @@ const rawRelationsOf = (
 ) => {
   type RawRelation = {
     readonly key: string
+    readonly direction: Of<typeof Name>
     readonly name: string
     readonly kind: 'Delegation' | 'Completion'
     readonly summary: Summary
+    readonly from: Of<typeof Name>
+    readonly to: Of<typeof Name>
     readonly fromCard: number
     readonly toCard: number
     readonly fromId: string
@@ -198,9 +201,12 @@ const rawRelationsOf = (
       if (from === undefined || to === undefined) return
       raw.push({
         key: `relation:${directionIndex}:${relationIndex}`,
+        direction: direction.name,
         name: String(relation.name),
         kind: relation.kind,
         summary: relation.summary,
+        from: relation.from,
+        to: relation.to,
         fromCard, toCard,
         fromId: from.id,
         toId: to.id,

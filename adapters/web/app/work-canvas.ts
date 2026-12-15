@@ -7,31 +7,31 @@ import { html } from 'htm/preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { History } from '../../../core/state/history.ts'
 import {
-  acceptedDirections, projectStaff, responsibilityOf, roleOf, rolesOf, runRoot, staffModelForRole,
+  Name, acceptedDirections, projectStaff, responsibilityOf, roleOf, runRoot, staffModelForRole,
   staffOf, taskRole,
-  type Direction, type Name, type Of, type Project, type Role, type Staff, type StoredEvent,
+  type Direction, type Of, type Project, type Role, type RoleKey, type Staff, type StoredEvent,
   type Summary, type Task, type TaskKey,
 } from '../../../core/schema/project.ts'
 import { raisedWaiter } from '../../../core/derived/project/raises.ts'
 import {
-  raisedPhase, workPlacement, type WorkLine, type WorkPlacement,
+  filterPlacement, raisedPhase, workPlacement, type WorkLine,
 } from '../../../core/derived/project/work-layout.ts'
 import {
   CARD_H, CARD_W, fmt, initials, withWorkflowGeometry,
 } from './onboarding-workflow.ts'
 import { ticketColour } from './ticket-colour.ts'
-import { taskStateWords } from './task.ts'
 import {
-  workCanvasDiagramLabel, workCanvasFitLabel, workCanvasFitText, workCanvasLineQueuedWords,
-  workCanvasNeedsStaffWords, workCanvasQueuedMoreWords, workCanvasQueuedStackAriaWords,
-  workCanvasRaisedStateWords, workCanvasRelationAriaWords, workCanvasRelationTipTitleWords,
-  workCanvasRoleAriaWords, workCanvasRoleFallbackSummary, workCanvasRoleHereWords,
-  workCanvasRoleTipTitleWords, workCanvasStackTipItemWords, workCanvasStackTipTitleWords,
-  workCanvasStaffLabelWords, workCanvasTaskAriaWords, workCanvasTaskTipMetaWords,
-  workCanvasTaskTipTitleWords, workCanvasTruncateWords, workCanvasWaitingStackAriaWords,
-  workCanvasWaitingStackWords, workCanvasWaitsForWords, workCanvasWorkingStackAriaWords,
-  workCanvasWorkingStackWords, workCanvasZoomGroupLabel, workCanvasZoomInLabel,
-  workCanvasZoomInText, workCanvasZoomOutLabel, workCanvasZoomOutText, recheckingWords,
+  taskStateWords, workCanvasDiagramLabel, workCanvasFitLabel, workCanvasFitText,
+  workCanvasLineQueuedWords, workCanvasNeedsStaffWords, workCanvasQueuedMoreWords,
+  workCanvasQueuedStackAriaWords, workCanvasRaisedStateWords, workCanvasRelationAriaWords,
+  workCanvasRelationTipTitleWords, workCanvasRemovedRoleWords, workCanvasRoleAriaWords,
+  workCanvasRoleFallbackSummary, workCanvasRoleHereWords, workCanvasRoleTipTitleWords,
+  workCanvasStackTipItemWords, workCanvasStackTipTitleWords, workCanvasStaffLabelWords,
+  workCanvasTaskAriaWords, workCanvasTaskTipMetaWords, workCanvasTaskTipTitleWords,
+  workCanvasTruncateWords, workCanvasWaitingStackAriaWords, workCanvasWaitingStackWords,
+  workCanvasWaitsForWords, workCanvasWorkingStackAriaWords, workCanvasWorkingStackWords,
+  workCanvasZoomGroupLabel, workCanvasZoomInLabel, workCanvasZoomInText, workCanvasZoomOutLabel,
+  workCanvasZoomOutText, recheckingWords,
 } from '../../words/project.ts'
 
 const TASK_W = CARD_W - 20
@@ -49,16 +49,8 @@ const TIP_GAP_X = 14
 const TIP_GAP_Y = 18
 const TIP_GAP_ABOVE = 14
 
-const relationDirectionName = (
-  key: string, directions: readonly Direction[],
-): Of<typeof Name> | undefined => {
-  const match = /^relation:(\d+):(\d+)$/u.exec(key)
-  if (match === null) return undefined
-  return directions[Number(match[1])]?.name
-}
-
-// One callback into the onboarding drawing's geometry. The enriched relations keep their
-// direction name and both role keys so local work lines match the drawn relation exactly.
+// One callback into the onboarding drawing's geometry. The geometry carries each relation's
+// direction, stages and both role keys so local work lines match the drawn relation exactly.
 const layoutOf = (
   directions: readonly Direction[],
   seated: readonly {
@@ -75,7 +67,6 @@ const layoutOf = (
     if (from === undefined || to === undefined) return []
     return [{
       ...relation,
-      direction: relationDirectionName(relation.key, directions),
       fromRole: from.role.key,
       toRole: to.role.key,
     }]
@@ -159,135 +150,18 @@ const panByClientDelta = (
   return panViewBox(box, -dx / scale, -dy / scale)
 }
 
-// String-returning view-box helpers for the browser-safe unit tests.
-export const zoomedViewBox = (
-  box: string, base: string, factor: number, clientX: number, clientY: number,
-  viewportLeft: number, viewportTop: number, viewportWidth: number, viewportHeight: number,
-): string => viewBoxString(zoomViewBox(
-  parseViewBox(box), parseViewBox(base), factor, { x: clientX, y: clientY },
-  { left: viewportLeft, top: viewportTop, width: viewportWidth, height: viewportHeight },
-))
-
-export const draggedViewBox = (
-  box: string, clientDx: number, clientDy: number,
-  viewportLeft: number, viewportTop: number, viewportWidth: number, viewportHeight: number,
-): string => viewBoxString(panByClientDelta(
-  parseViewBox(box),
-  { left: viewportLeft, top: viewportTop, width: viewportWidth, height: viewportHeight },
-  clientDx, clientDy,
-))
-
-export const pannedViewBox = (box: string, dx: number, dy: number): string =>
-  viewBoxString(panViewBox(parseViewBox(box), dx, dy))
-
-export const fittedViewBox = (box: string): string => viewBoxString(fitViewBox(parseViewBox(box)))
-
-export const viewBoxScale = (box: string, viewportWidth: number, viewportHeight: number): number =>
-  viewScale(parseViewBox(box), { width: viewportWidth, height: viewportHeight })
-
 // ---- placement over workPlacement
-const compareText = (left: string, right: string): number =>
-  left < right ? -1 : left > right ? 1 : 0
-
-const compareWaiting = (left: Task, right: Task): number => {
-  const waitTime = (task: Task) => task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
-    ? Number(task.phase.assignment.queuedIn)
-    : Number(task.changedIn)
-  return waitTime(left) - waitTime(right) || compareText(String(left.key), String(right.key))
-}
-
-const filterPlacement = (
-  project: Project,
-  placement: WorkPlacement,
-  ticketFilter: Of<typeof TaskKey> | null,
-): WorkPlacement => {
-  if (ticketFilter === null) return placement
-  const matches = (task: Task): boolean => runRoot(project, task).key === ticketFilter
-  return {
-    roles: placement.roles.map((role) => ({
-      role: role.role,
-      active: role.active.filter(matches),
-      stacked: role.stacked.filter(matches),
-    })),
-    lineQueues: placement.lineQueues
-      .map((queue) => ({ line: queue.line, tasks: queue.tasks.filter(matches) }))
-      .filter((queue) => queue.tasks.length > 0),
-  }
-}
-
-export const withFilteredPlacement = <T>(
-  project: Project,
-  placement: WorkPlacement,
-  ticketFilter: Of<typeof TaskKey> | null,
-  read: (filtered: WorkPlacement) => T,
-): T => read(filterPlacement(project, placement, ticketFilter))
-
 const matchWorkLine = (
   line: WorkLine,
   relations: readonly ReturnType<typeof layoutOf>['relations'][number][],
-) => {
-  const candidates = relations.filter((relation) =>
-    relation.name === String(line.relation) &&
-    relation.kind === line.kind &&
-    relation.fromRole === line.fromRole &&
-    relation.toRole === line.toRole)
-  const exact = candidates.find((relation) =>
-    relation.direction !== undefined && relation.direction === line.direction)
-  if (exact !== undefined) return exact
-  const unknown = candidates.filter((relation) => relation.direction === undefined)
-  return unknown.length === 1 ? unknown[0] : undefined
-}
-
-export const matchedWorkRelationKey = (
-  line: WorkLine,
-  relations: readonly ReturnType<typeof layoutOf>['relations'][number][],
-): string | undefined => matchWorkLine(line, relations)?.key
-
-const arrangePlacement = (
-  placement: WorkPlacement,
-  relations: readonly ReturnType<typeof layoutOf>['relations'][number][],
-) => {
-  const waitingByRole = new Map<string, Task[]>()
-  for (const rolePlacement of placement.roles)
-    waitingByRole.set(String(rolePlacement.role.key), [...rolePlacement.stacked])
-  const lineQueues: {
-    readonly relation: ReturnType<typeof layoutOf>['relations'][number]
-    readonly tasks: readonly Task[]
-  }[] = []
-  const queueByRelation = new Map<string, number>()
-  for (const queue of placement.lineQueues) {
-    const relation = matchWorkLine(queue.line, relations)
-    if (relation === undefined) {
-      const target = waitingByRole.get(String(queue.line.toRole))
-      if (target !== undefined) target.push(...queue.tasks)
-      continue
-    }
-    const existing = queueByRelation.get(relation.key)
-    if (existing !== undefined) {
-      const prior = lineQueues[existing]
-      if (prior !== undefined)
-        lineQueues[existing] = {
-          relation,
-          tasks: [...prior.tasks, ...queue.tasks].sort(compareWaiting),
-        }
-      continue
-    }
-    queueByRelation.set(relation.key, lineQueues.length)
-    lineQueues.push({ relation, tasks: [...queue.tasks].sort(compareWaiting) })
-  }
-  const roles = placement.roles.map((rolePlacement) => ({
-    role: rolePlacement.role,
-    active: [...rolePlacement.active],
-    waiting: [...(waitingByRole.get(String(rolePlacement.role.key)) ?? [])].sort(compareWaiting),
-  }))
-  return { roles, lineQueues }
-}
-
-export const withArrangedPlacement = <T>(
-  placement: WorkPlacement,
-  relations: readonly ReturnType<typeof layoutOf>['relations'][number][],
-  read: (arranged: ReturnType<typeof arrangePlacement>) => T,
-): T => read(arrangePlacement(placement, relations))
+) => relations.find((relation) =>
+  relation.direction === line.direction &&
+  relation.name === String(line.relation) &&
+  relation.kind === line.kind &&
+  relation.from === line.from &&
+  relation.to === line.to &&
+  relation.fromRole === line.fromRole &&
+  relation.toRole === line.toRole)
 
 const placeLineQueue = (
   tasks: readonly Task[],
@@ -332,13 +206,6 @@ const placeLineQueue = (
     },
   }
 }
-
-export const withLineQueuePlacement = <T>(
-  tasks: readonly Task[],
-  fromX: number, fromY: number, toX: number, toY: number,
-  pill: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null,
-  read: (placement: ReturnType<typeof placeLineQueue>) => T,
-): T => read(placeLineQueue(tasks, { x: fromX, y: fromY }, { x: toX, y: toY }, pill ?? undefined))
 
 const parseLinePath = (path: string) => {
   const match = /^M\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)\s+L\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)$/u.exec(path.trim())
@@ -390,14 +257,18 @@ const taskDisplayState = (task: Task): string => {
   return raisedPhase(task) === undefined ? state : workCanvasRaisedStateWords(state)
 }
 
-const emptyHits = () => new Map<string, {
-  readonly tip:
-    | { readonly kind: 'role'; readonly card: ReturnType<typeof layoutOf>['cards'][number]; readonly count: number }
-    | { readonly kind: 'relation'; readonly relation: ReturnType<typeof layoutOf>['relations'][number]; readonly queued: readonly Task[] }
-    | { readonly kind: 'task'; readonly task: Task }
-    | { readonly kind: 'stack'; readonly stackKind: 'working' | 'waiting' | 'queued'; readonly tasks: readonly Task[] }
+type HitTip =
+  | Readonly<{ readonly _tag: 'role'; readonly roleKey: Of<typeof RoleKey> }>
+  | Readonly<{ readonly _tag: 'relation'; readonly key: Of<typeof Name> }>
+  | Readonly<{ readonly _tag: 'task'; readonly task: Task }>
+  | Readonly<{ readonly _tag: 'stack'; readonly stackKind: 'working' | 'waiting' | 'queued'; readonly tasks: readonly Task[] }>
+
+type Hit = Readonly<{
+  readonly tip: HitTip
   readonly action: (() => void) | null
-}>()
+}>
+
+const emptyHits = (): Map<string, Hit> => new Map()
 
 export interface WorkCanvasProps {
   readonly project: Project
@@ -416,10 +287,13 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
   const hostKey = project.roles.host.key
   const pipelineKey = project.roles.pipeline.key
   const allStaff = projectStaff(project, history.guidance)
-  const seated = rolesOf(project).map((role) => ({
+  const placement = workPlacement(project, history.guidance)
+  const placed = filterPlacement(project, placement, ticketFilter)
+  const rolePlacementByKey = new Map(placed.roles.map((entry) => [String(entry.role.key), entry]))
+  const seated = placed.roles.map(({ _tag, role }) => ({
     role,
     summary: responsibilityOf(project, role.key, history.guidance)?.value.summary ?? workCanvasRoleFallbackSummary(),
-    fixed: role.key === hostKey || role.key === pipelineKey,
+    fixed: _tag === 'Active' && (role.key === hostKey || role.key === pipelineKey),
   }))
   const { cards, relations, viewBox: viewBoxText } = layoutOf(directions, seated, allStaff)
   const baseBox = parseViewBox(viewBoxText)
@@ -495,10 +369,6 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
     if (suppressTimerRef.current !== null) clearTimeout(suppressTimerRef.current)
   }, [])
 
-  const placed = filterPlacement(project, workPlacement(project), ticketFilter)
-  const arranged = arrangePlacement(placed, relations)
-  const arrangedRoleByKey = new Map(arranged.roles.map((entry) => [String(entry.role.key), entry]))
-
   const roleStaff = new Map<string, { readonly model: string | undefined; readonly label: string }>()
   for (const card of cards) {
     const staff = staffOf(project, card.role.key, history.guidance)
@@ -511,24 +381,28 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
     })
   }
 
-  const queueViews = arranged.lineQueues.flatMap((queue) => {
-    const segment = relationSegment(queue.relation, cards)
+  // workPlacement already stacked any task whose line no accepted direction draws, so each
+  // queue here matches one drawn relation; an unmatched queue is skipped rather than re-placed.
+  const queueViews = placed.lineQueues.flatMap((queue) => {
+    const relation = matchWorkLine(queue.line, relations)
+    if (relation === undefined) return []
+    const segment = relationSegment(relation, cards)
     if (segment === null) return []
     return [{
-      relation: queue.relation,
+      relation,
       tasks: queue.tasks,
-      placement: placeLineQueue(queue.tasks, segment.from, segment.to, queue.relation.pill),
+      placement: placeLineQueue(queue.tasks, segment.from, segment.to, relation.pill),
     }]
   })
   const queueByRelation = new Map(queueViews.map((entry) => [entry.relation.key, entry]))
 
   const busyRoleKeys = new Set<string>()
-  for (const role of arranged.roles)
+  for (const role of placed.roles)
     if (role.active.some(isBusyTask)) busyRoleKeys.add(String(role.role.key))
 
   const roleTasksFor = new Map<string, Task[]>()
-  for (const role of arranged.roles)
-    roleTasksFor.set(String(role.role.key), [...role.active, ...role.waiting])
+  for (const role of placed.roles)
+    roleTasksFor.set(String(role.role.key), [...role.active, ...role.stacked])
   for (const queue of queueViews) {
     const list = roleTasksFor.get(String(queue.relation.toRole))
     if (list !== undefined) list.push(...queue.tasks)
@@ -536,21 +410,17 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
 
   const hits = emptyHits()
   hitsRef.current = hits
-  const registerHit = (
-    id: string,
-    tip: Parameters<typeof hits.set>[1] extends infer H ? (H extends { readonly tip: infer P } ? P : never) : never,
-    action: (() => void) | null,
-  ) => { hits.set(id, { tip, action }) }
+  const registerHit = (id: string, tip: HitTip, action: (() => void) | null) => {
+    hits.set(id, { tip, action })
+  }
 
   for (const relation of relations) {
-    registerHit(`relation:${relation.key}`, {
-      kind: 'relation', relation, queued: queueByRelation.get(relation.key)?.tasks ?? [],
-    }, null)
+    registerHit(`relation:${relation.key}`, { _tag: 'relation', key: Name.make(relation.key) }, null)
   }
   for (const card of cards) {
     const roleKey = String(card.role.key)
     const roleTasks = roleTasksFor.get(roleKey) ?? []
-    registerHit(`role:${roleKey}`, { kind: 'role', card, count: roleTasks.length },
+    registerHit(`role:${roleKey}`, { _tag: 'role', roleKey: card.role.key },
       roleTasks.length > 0 ? () => openStack(roleTasks.map((task) => task.key)) : null)
   }
 
@@ -869,7 +739,7 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
   ): ReturnType<typeof html> => {
     const keys = tasks.map((task) => task.key)
     const id = `stack:${stackKind}:${keys.map(String).join(',')}`
-    registerHit(id, { kind: 'stack', stackKind, tasks }, () => openStack(keys))
+    registerHit(id, { _tag: 'stack', stackKind, tasks }, () => openStack(keys))
     return html`<g class="tstack" key=${id} data-tip=${id} data-stack-kind=${stackKind} tabIndex=${0}
       role="button" aria-label=${aria} transform=${`translate(${fmt(x)} ${fmt(y)})`} ...${nodeHandlers(id)}>
       <rect x="6" y="-4" width=${fmt(width)} height=${fmt(height)} rx="8" />
@@ -883,7 +753,7 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
     task: Task, x: number, y: number, onTop: boolean,
   ): ReturnType<typeof html> => {
     const id = `task:${String(task.key)}`
-    registerHit(id, { kind: 'task', task }, () => openTask(task.key))
+    registerHit(id, { _tag: 'task', task }, () => openTask(task.key))
     const state = taskDisplayState(task)
     const phase = task.phase._tag
     const raised = raisedPhase(task) !== undefined
@@ -916,9 +786,9 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
 
   const taskNodes: ReturnType<typeof html>[] = []
   for (const card of cards) {
-    const entry = arrangedRoleByKey.get(String(card.role.key))
+    const entry = rolePlacementByKey.get(String(card.role.key))
     const active = entry?.active ?? []
-    const waiting = entry?.waiting ?? []
+    const waiting = entry?.stacked ?? []
     const slotX = card.x + (CARD_W - TASK_W) / 2
     if (active.length === 1) {
       const task = active[0]
@@ -954,22 +824,35 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
   const shownHit = openTipId === null ? undefined : hits.get(openTipId)
   const shownTip = shownHit?.tip
 
-  const tipNode = (tip: NonNullable<typeof shownTip>): ReturnType<typeof html> => {
-    switch (tip.kind) {
-      case 'role':
-        return html`<h4>${workCanvasRoleTipTitleWords(String(tip.card.role.name))}</h4>
-          <p class="lead">${tip.card.summary.lead}</p>
-          <ul class="pts">${tip.card.summary.points.map((pointText, index) =>
+  const tipNode = (tip: HitTip): ReturnType<typeof html> => {
+    switch (tip._tag) {
+      case 'role': {
+        const roleKey = String(tip.roleKey)
+        const card = cards.find((candidate) => String(candidate.role.key) === roleKey)
+        if (card === undefined) return html``
+        const entry = rolePlacementByKey.get(roleKey)
+        const removedLabel = entry?._tag === 'Removed'
+          ? workCanvasRemovedRoleWords(entry.finishing.length) : undefined
+        const roleTasks = roleTasksFor.get(roleKey) ?? []
+        return html`<h4>${workCanvasRoleTipTitleWords(String(card.role.name))}</h4>
+          <p class="lead">${card.summary.lead}</p>
+          <ul class="pts">${card.summary.points.map((pointText, index) =>
             html`<li key=${index}>${pointText}</li>`)}</ul>
-          <p class="ro">${workCanvasRoleHereWords(tip.count)}</p>`
+          ${removedLabel === undefined ? null : html`<p class="ro">${removedLabel}</p>`}
+          <p class="ro">${workCanvasRoleHereWords(roleTasks.length)}</p>`
+      }
       case 'relation': {
-        const queued = workCanvasLineQueuedWords(tip.queued.length)
-        return html`<h4>${workCanvasRelationTipTitleWords(tip.relation.name)}</h4>
-          <p class="lead">${tip.relation.summary.lead}</p>
-          <ul class="pts">${tip.relation.summary.points.map((pointText, index) =>
+        const key = String(tip.key)
+        const relation = relations.find((candidate) => candidate.key === key)
+        if (relation === undefined) return html``
+        const queuedTasks = queueByRelation.get(key)?.tasks ?? []
+        const queued = workCanvasLineQueuedWords(queuedTasks.length)
+        return html`<h4>${workCanvasRelationTipTitleWords(relation.name)}</h4>
+          <p class="lead">${relation.summary.lead}</p>
+          <ul class="pts">${relation.summary.points.map((pointText, index) =>
             html`<li key=${index}>${pointText}</li>`)}</ul>
           ${queued === undefined ? null : html`<p class="ro">${queued}</p>
-            <ul>${tip.queued.map((task) => html`<li key=${task.key}>${workCanvasStackTipItemWords(
+            <ul>${queuedTasks.map((task) => html`<li key=${task.key}>${workCanvasStackTipItemWords(
               String(task.name), String(runRoot(project, task).name))}</li>`)}</ul>`}`
       }
       case 'task': {
@@ -994,21 +877,24 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
 
   const highlightedRoles = new Set<string>()
   const highlightedRelations = new Set<string>()
-  if (shownTip?.kind === 'role') {
-    const card = shownTip.card
-    highlightedRoles.add(card.id)
+  if (shownTip?._tag === 'role') {
+    const roleKey = String(shownTip.roleKey)
+    highlightedRoles.add(roleKey)
     for (const relation of relations) {
-      if (relation.fromId !== card.id && relation.toId !== card.id) continue
+      if (String(relation.fromRole) !== roleKey && String(relation.toRole) !== roleKey) continue
       highlightedRelations.add(relation.key)
-      highlightedRoles.add(relation.fromId)
-      highlightedRoles.add(relation.toId)
+      highlightedRoles.add(String(relation.fromRole))
+      highlightedRoles.add(String(relation.toRole))
     }
-  } else if (shownTip?.kind === 'relation') {
-    highlightedRelations.add(shownTip.relation.key)
-    highlightedRoles.add(shownTip.relation.fromId)
-    highlightedRoles.add(shownTip.relation.toId)
+  } else if (shownTip?._tag === 'relation') {
+    const relation = relations.find((candidate) => candidate.key === String(shownTip.key))
+    if (relation !== undefined) {
+      highlightedRelations.add(relation.key)
+      highlightedRoles.add(String(relation.fromRole))
+      highlightedRoles.add(String(relation.toRole))
+    }
   }
-  const focused = shownTip?.kind === 'role' || shownTip?.kind === 'relation'
+  const focused = shownTip?._tag === 'role' || shownTip?._tag === 'relation'
 
   useLayoutEffect(() => {
     if (shownTip === undefined) return
@@ -1058,12 +944,18 @@ function WorkCanvasView(props: WorkCanvasProps): ReturnType<typeof html> {
 
   const roleCardNodes = cards.map((card) => {
     const roleKey = String(card.role.key)
+    const entry = rolePlacementByKey.get(roleKey)
+    const removed = entry?._tag === 'Removed' ? entry : undefined
     const display = roleStaff.get(roleKey)
-    const model = display?.model
-    const staffLabel = display?.label ?? workCanvasNeedsStaffWords
+    const model = removed === undefined ? display?.model : undefined
+    const staffLabel = removed === undefined
+      ? display?.label ?? workCanvasNeedsStaffWords
+      : workCanvasRemovedRoleWords(removed.finishing.length)
     const id = `role:${roleKey}`
-    const className = `node${card.fixed ? ' fixed' : ''}${model === undefined ? ' needs' : ''}` +
-      `${busyRoleKeys.has(roleKey) ? ' busy' : ''}${highlightedRoles.has(card.id) ? ' on' : ''}`
+    const className = `node${card.fixed ? ' fixed' : ''}` +
+      `${removed === undefined && model === undefined ? ' needs' : ''}` +
+      `${removed === undefined ? '' : ' removed'}` +
+      `${busyRoleKeys.has(roleKey) ? ' busy' : ''}${highlightedRoles.has(roleKey) ? ' on' : ''}`
     const lead = String(card.summary.lead)
     const leadWidth = Array.from(lead).length * 6.6
     const maxLead = CARD_W - 36

@@ -11,9 +11,9 @@ import {
 import type { ScreenProps } from './project-shell.ts'
 import { fixReview, proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
-import { ownerDecisionWords, taskPanel, taskStateWords } from './task.ts'
+import { ownerDecisionWords, taskPanel } from './task.ts'
 import { kindWord, raiseLabel, waitKey } from './project-waits.ts'
-import { waitReasonWords, tellHostWords } from '../../words/project.ts'
+import { taskStateWords, waitReasonWords, tellHostWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
 
 // The staff who holds the task, with the role it serves. The row says both, so a name is always
