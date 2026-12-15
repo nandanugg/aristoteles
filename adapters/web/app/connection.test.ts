@@ -3,8 +3,7 @@ import { expect, test } from 'bun:test'
 import type { VNode } from 'preact'
 import {
   connectionAfterFailure, connectionAfterSuccess, connectionAgeMs, connectionBanner,
-  connectionBannerText, connectionSince, connectionStale, connectionStaleClass,
-  connectionStaleFlag, type PageConnection,
+  connectionBannerText, connectionSince, connectionStale, type PageConnection,
 } from './connection.ts'
 
 const firstSuccess = (now: number): PageConnection => connectionAfterSuccess(now)
@@ -13,20 +12,16 @@ test('a successful read is live at its time', () => {
   const connection = firstSuccess(1_700_000_000_000)
   expect(connection).toEqual({ _tag: 'Live', at: 1_700_000_000_000 })
   expect(connectionStale(connection)).toBe(false)
-  expect(connectionStaleFlag(connection)).toBe('false')
-  expect(connectionStaleClass(connection)).toBeNull()
 })
 
 test('failure after success uses the last success time and keeps it across retries', () => {
   const live = firstSuccess(1_000)
   const firstFailure = connectionAfterFailure(live, 2_000)
-  expect(firstFailure).toEqual({ _tag: 'Stale', since: 1_000, retrying: true })
+  expect(firstFailure).toEqual({ _tag: 'Stale', since: 1_000 })
   expect(connectionSince(firstFailure)).toBe(1_000)
   expect(connectionStale(firstFailure)).toBe(true)
-  expect(connectionStaleFlag(firstFailure)).toBe('true')
-  expect(connectionStaleClass(firstFailure)).toBe('stale')
   expect(connectionAfterFailure(firstFailure, 5_000)).toEqual({
-    _tag: 'Stale', since: 1_000, retrying: true,
+    _tag: 'Stale', since: 1_000,
   })
 })
 
@@ -41,7 +36,7 @@ test('a later success clears stale and becomes live at the new time', () => {
 
 test('failure before any success uses the first failure time', () => {
   expect(connectionAfterFailure(null, 2_500)).toEqual({
-    _tag: 'Stale', since: 2_500, retrying: true,
+    _tag: 'Stale', since: 2_500,
   })
 })
 

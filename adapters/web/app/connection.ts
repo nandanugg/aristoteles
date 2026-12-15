@@ -8,7 +8,7 @@ import {
 
 export type PageConnection = Readonly<
   | { readonly _tag: 'Live'; readonly at: number }
-  | { readonly _tag: 'Stale'; readonly since: number; readonly retrying: true }
+  | { readonly _tag: 'Stale'; readonly since: number }
 >
 
 // A successful read (snapshot or poll) is live as of that time.
@@ -21,9 +21,9 @@ export const connectionAfterFailure = (
   previous: PageConnection | null | undefined,
   now: number,
 ): PageConnection => {
-  if (previous == null) return { _tag: 'Stale', since: now, retrying: true }
+  if (previous == null) return { _tag: 'Stale', since: now }
   if (previous._tag === 'Stale') return previous
-  return { _tag: 'Stale', since: previous.at, retrying: true }
+  return { _tag: 'Stale', since: previous.at }
 }
 
 // The moment the shown work was last known current.
@@ -36,13 +36,6 @@ export const connectionAgeMs = (connection: PageConnection, now: number): number
 
 export const connectionStale = (connection: PageConnection): boolean =>
   connection._tag === 'Stale'
-
-// The page's stale marker for the drawing and the connection banner's words.
-export const connectionStaleFlag = (connection: PageConnection): 'true' | 'false' =>
-  connectionStale(connection) ? 'true' : 'false'
-
-export const connectionStaleClass = (connection: PageConnection): 'stale' | null =>
-  connectionStale(connection) ? 'stale' : null
 
 export const connectionBannerText = (connection: PageConnection): string | null =>
   connection._tag === 'Live'
