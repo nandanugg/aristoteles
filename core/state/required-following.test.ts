@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
-import { startChild } from '../actions/staff-session.ts'
-import { recordTaskCommands } from '../actions/task.ts'
+import { readOpenProject, startChild } from '../actions/staff-session.ts'
+import { recordTaskCommands, sendTask } from '../actions/task.ts'
 import { questionsFor } from '../derived/project/next-step.ts'
 import {
-  Brief, Direction, ProposalKey, QuestionKey, Rationale, ReadPosition, RelayedActKey, TaskKey, boundHostSession, taskReviewCriteria, type Project,
+  Artifact, Brief, ContextValue, Direction, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, RelayedActKey, TaskKey, acceptedVersion, boundHostSession, taskPromptCriteria, taskReviewCriteria, type Project,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { acceptSettings, cliProposal, settingsValue } from '../../src/store/proposal.probe.ts'
+import { acceptSettings, cliProposal, direction as baseDirection, evidence as proposalEvidence, majorRisk, settingsValue } from '../../src/store/proposal.probe.ts'
 import {
   activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine,
 } from '../../src/store/task.probe.ts'
@@ -152,4 +152,117 @@ test('A host-relayed Drop on a raised task with a pending fix proposal appends A
     expect(relayed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped', why })
     expect(relayed.state.proposals.get(proposalKey)?.phase).toEqual({ _tag: 'Removed' })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(relayed.state)
+  })))))
+
+const artifactDef = (name: string, brief: string, access: 'Read' | 'Write', count: 'One' | 'Many') =>
+  Schema.decodeUnknownSync(Artifact)({ name, brief, access, count })
+
+const artifactDirection = (artifacts: readonly (typeof Artifact.Type)[]) => Schema.decodeUnknownSync(Direction)({
+  ...Schema.encodeSync(Direction)(baseDirection),
+  standards: [],
+  artifacts: artifacts.map((item) => Schema.encodeSync(Artifact)(item)),
+})
+
+const prepareDirectionProposal = (
+  journal: Journal, project: Project, key: typeof ProposalKey.Type, value: Direction,
+) => Effect.gen(function* () {
+  const current = [...project.proposals.values()]
+    .map(acceptedVersion)
+    .filter((v): v is NonNullable<typeof v> => v?.value._tag === 'Direction')
+    .sort((left, right) => Number(right.acceptedIn) - Number(left.acceptedIn))[0]
+  if (!current || current.value._tag !== 'Direction') throw new Error('Expected an accepted direction')
+  const line = { line: 'Proposal', key } as const
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, value,
+      previous: { _tag: 'Version', version: { kind: 'Direction', name: current.value.name, number: current.number } },
+    },
+  })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
+  const proposal = submitted.state.proposals.get(key)!
+  const live = [...submitted.state.sessions.values()].find((held) => held._tag === 'Live')
+  if (live?._tag !== 'Live') throw new Error('Expected a live review session')
+  const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+  return (yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: proposalEvidence('Holds'), risk: majorRisk() },
+  }, { _tag: 'Review', ...line, session: live, queuedIn: proposal.changedIn })).state
+})
+
+test('Accepting a direction proposal that adds an artifact appends Project.apply in the same transaction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const source = artifactDef('Source', 'The source read', 'Read', 'Many')
+    const report = artifactDef('Report', 'The published report', 'Write', 'One')
+    const ledger = artifactDef('Ledger', 'The ledger write', 'Write', 'One')
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state, artifactDirection([source, report]))
+    const key = ProposalKey.make('proposal:add-ledger')
+    const waiting = yield* prepareDirectionProposal(journal, started, key, artifactDirection([source, report, ledger]))
+    const accepted = yield* cliProposal(journal, waiting, { line: 'Proposal', key, move: 'accept', input: {} })
+    expect(accepted.following).toMatchObject([
+      { line: 'Project', move: 'apply', input: { _tag: 'Proposal', proposal: key } },
+    ])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(accepted.state)
+  })))))
+
+test('Accepting a direction proposal that removes an artifact appends a Recheck Task.back for a Done task naming it', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const source = artifactDef('Source', 'The source read', 'Read', 'Many')
+    const report = artifactDef('Report', 'The published report', 'Write', 'One')
+    const ledger = artifactDef('Ledger', 'The ledger write', 'Write', 'One')
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state, artifactDirection([source, report, ledger]))
+    const namedKey = TaskKey.make('task:named-report')
+    const { key: _key, ...base } = draftFor(started)
+    yield* sendTask(journal, namedKey, started.read, {
+      ...base, artifact: { _tag: 'Named' as const, name: Name.make('Report'), instance: ContextValue.make('shared') },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session } as const) }))
+    const begun = (yield* staffInput(journal, {
+      read: (yield* readOpenProject(journal)).read, line: 'Task', key: namedKey, move: 'next', input: {},
+    })).state
+    const citing = { ...artifactQuote, source: { _tag: 'Artifact' as const, name: Name.make('Report') } }
+    const reportSub = { ...resultInput(begun.read, 7, 1, 'Partly'), key: namedKey }
+    const reported = (yield* staffInput(journal, {
+      ...reportSub,
+      input: { ...(reportSub.input as object), found: { _tag: 'Partly', evidence: [citing] },
+        files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
+    } as never)).state
+    const ready = (yield* recordTaskCommands(journal, namedKey, reported.read, [])).state
+    const live = [...ready.sessions.values()].find((held) => held._tag === 'Live')
+    if (live?._tag !== 'Live') throw new Error('Expected a live review session')
+    const assigned = (yield* startChild(journal, ready, namedKey, live, 'Review')).state
+    const task = assigned.tasks.get(namedKey)!
+    const taskPhase = task.phase
+    if (taskPhase._tag !== 'Reviewing' || taskPhase.assignment._tag !== 'Assigned')
+      throw new Error('Expected an assigned review')
+    const done = (yield* submit(journal, {
+      read: assigned.read, line: 'Task', key: namedKey, move: 'review',
+      input: {
+        facts: {
+          outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
+            _tag: 'Holds' as const, criterion, evidence: citing,
+          })),
+          findings: [],
+        },
+      },
+    }).pipe(Effect.provideService(Authority, {
+      actor: Effect.succeed({ _tag: 'Review', line: 'Task', key: namedKey, session: live, queuedIn: taskPhase.assignment.queuedIn } as const),
+    }))).state
+    const key = ProposalKey.make('proposal:remove-report')
+    const waiting = yield* prepareDirectionProposal(journal, done, key, artifactDirection([source, ledger]))
+    const accepted = yield* cliProposal(journal, waiting, { line: 'Proposal', key, move: 'accept', input: {} })
+    expect(accepted.following).toContainEqual(expect.objectContaining({
+      line: 'Task', key: namedKey, from: 'Done', move: 'back', input: { _tag: 'Recheck' },
+    }))
+    const rechecked = accepted.state.tasks.get(namedKey)?.phase
+    if (rechecked?._tag !== 'ReadyToReview' && rechecked?._tag !== 'Reviewing')
+      throw new Error('Expected the Done task to return to recheck')
+    expect(rechecked.basis._tag).toBe('Recheck')
+    if (rechecked.basis._tag === 'Recheck') expect(rechecked.basis.changed.length).toBeGreaterThan(0)
+    expect(accepted.state.tasks.get(namedKey)!.direction.value.artifacts.some(({ name }) => name === 'Report')).toBe(false)
+    if (accepted.state.phase._tag !== 'Started') throw new Error('Expected Started project')
+    expect(accepted.state.phase.artifacts).toContain(Name.make('Source'))
+    expect(accepted.state.phase.artifacts).toContain(Name.make('Ledger'))
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(accepted.state)
   })))))

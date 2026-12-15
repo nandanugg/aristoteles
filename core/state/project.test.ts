@@ -4,13 +4,14 @@ import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence as proposalEvidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { activateTasks, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { Authority, submit } from '../actions/project.ts'
+import { assignProposalReview } from '../actions/proposal.ts'
 import { startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
-  Direction, EventNumber, ProposalKey, ProposalValue, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey, taskReviewCriteria, type Project,
+  ApprovedFiles, Artifact, Direction, EventNumber, Name, ProposalKey, ProposalValue, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey, acceptedVersion, taskReviewCriteria, type Project,
 } from '../schema/project.ts'
 import { applyEvent, continueFolded, fold, foldWithHistory, readPosition, type Folded } from './project.ts'
 
@@ -245,4 +246,57 @@ test('continueFolded refuses a caller-forged Folded history object not produced 
       guidance: new Map(), versions: new Map(), appliedIn: new Map(), snapshot: new Map(),
     } } as Folded
     expectCode(continueFolded(suffix, forged), 'InvalidInput')
+  })))))
+
+const approvedFiles = Schema.decodeUnknownSync(ApprovedFiles)([
+  { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
+])
+
+const artifactDirection = (artifacts: readonly (typeof Artifact.Type)[]) => Schema.decodeUnknownSync(Direction)({
+  ...Schema.encodeSync(Direction)(direction), standards: [], artifacts: artifacts.map((item) => Schema.encodeSync(Artifact)(item)),
+})
+
+test('Project.next on a Started project is refused with WrongMove', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state, promptDirection)
+    const refused = yield* Effect.result(ownerInput(journal, {
+      read: started.read, line: 'Project', move: 'next', input: { files: approvedFiles },
+    }))
+    expectCode(refused, 'WrongMove')
+  })))))
+
+test('Accepting a direction proposal that adds an artifact preserves previously approved artifacts alongside the added one', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const source = Schema.decodeUnknownSync(Artifact)({ name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' })
+    const report = Schema.decodeUnknownSync(Artifact)({ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' })
+    const ledger = Schema.decodeUnknownSync(Artifact)({ name: 'Ledger', brief: 'The ledger write', access: 'Write', count: 'One' })
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state, artifactDirection([source, report]))
+    const current = [...started.proposals.values()].map(acceptedVersion).find((v) => v?.value._tag === 'Direction')
+    if (!current || current.value._tag !== 'Direction') throw new Error('Expected an accepted direction')
+    const key = ProposalKey.make('proposal:add-ledger')
+    const line = { line: 'Proposal', key } as const
+    const v2 = artifactDirection([source, report, ledger])
+    const drafted = yield* cliProposal(journal, started, {
+      ...line, move: 'open', input: {
+        subject: { _tag: 'Onboarding' }, value: v2,
+        previous: { _tag: 'Version', version: { kind: 'Direction', name: current.value.name, number: current.number } },
+      },
+    })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value: v2 } })
+    const proposal = submitted.state.proposals.get(key)!
+    const live = [...submitted.state.sessions.values()].find((held) => held._tag === 'Live')
+    if (live?._tag !== 'Live') throw new Error('Expected a live review session')
+    const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+    const reviewed = yield* cliProposal(journal, assigned.state, {
+      ...line, move: 'review', input: { facts: proposalEvidence('Holds'), risk: majorRisk() },
+    }, { _tag: 'Review', ...line, session: live, queuedIn: proposal.changedIn })
+    const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
+    if (accepted.state.phase._tag !== 'Started') throw new Error('Expected Started project')
+    expect(accepted.state.phase.artifacts).toContain(Name.make('Source'))
+    expect(accepted.state.phase.artifacts).toContain(Name.make('Report'))
+    expect(accepted.state.phase.artifacts).toContain(Name.make('Ledger'))
   })))))

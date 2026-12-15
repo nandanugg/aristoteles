@@ -1,18 +1,17 @@
 // The owner approves artifacts at activation; a later direction version adds or removes
 // artifacts through its B18 difference. An added artifact joins the approved set without
-// replacing it, and work using a removed artifact is rechecked. The post-activation
-// `Project.next` artifact approval is gone.
+// replacing it, and work using a removed artifact is rechecked.
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { join, resolve } from 'node:path'
 import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
-import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptDirection, activateTasks, artifactQuote, draftFor, resultInput } from '../../../../src/store/task.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import {
-  ApprovedFiles, ContextValue, Direction, DirectionVersion, Name, ReadPosition, Artifact, TaskKey,
+  Artifact, ContextValue, Direction, DirectionVersion, Name, TaskKey,
   acceptedVersion, taskPromptCriteria, type Of, type Project,
 } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
@@ -69,7 +68,7 @@ const openAndFinish = (journal: Journal, project: Project, id: number) => Effect
   return reviewed
 })
 
-for (const kind of kinds) test('artifact admission replays ' + kind + ' witness against the engine', () =>
+for (const kind of kinds) test('artifactAdmission witness — ' + kind, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('artifactAdmission')
     const trace = readTrace(
@@ -187,10 +186,6 @@ const ledger = Schema.decodeUnknownSync(Artifact)({
 const directed = (artifacts: readonly (typeof declared.artifacts)[number][]): Direction =>
   Schema.decodeUnknownSync(Direction)({ ...Schema.encodeSync(Direction)(declared), standards: [], artifacts })
 
-const approvedFiles = Schema.decodeUnknownSync(ApprovedFiles)([
-  { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
-])
-
 type DirectionVersionValue = Of<typeof DirectionVersion>
 
 const latestAccepted = (project: Project): DirectionVersionValue => {
@@ -207,12 +202,6 @@ const latestAccepted = (project: Project): DirectionVersionValue => {
   if (!found) throw new Error('Missing an accepted direction')
   return found
 }
-
-const activate = (journal: Journal, artifacts: readonly string[]) => Effect.gen(function* () {
-  const opened = yield* create(journal)
-  return (yield* activateTasks(journal, opened.state, declared, artifacts.map((name) => Name.make(name))))
-})
-const activated = (journal: Journal) => activate(journal, ['Source', 'Report'])
 
 // Open one more task naming a declared artifact, and begin it.
 const nameArtifact = (journal: Journal, project: Project, named: string) => Effect.gen(function* () {
@@ -237,58 +226,6 @@ const reportArtifact = (journal: Journal, project: Project, key: Of<typeof TaskK
     files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
   } } as never)
 }
-// Carry a ReadyToReview task through its review to Done, citing its artifact in the outcome.
-const finishTask = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
-  const ready = (yield* recordTaskCommands(journal, key, project.read, [])).state
-  const live = [...ready.sessions.values()].find((held) => held._tag === 'Live')
-  if (live?._tag !== 'Live') throw new Error('Missing live review session')
-  const assigned = (yield* startChild(journal, ready, key, live, 'Review')).state
-  const task = assigned.tasks.get(key)!
-  const phase = task.phase
-  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
-    throw new Error('Expected an assigned review')
-  const facts = {
-    outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
-      _tag: 'Holds' as const, criterion, evidence: citingQuote('Report'),
-    })),
-    findings: [],
-  }
-  const reviewed = yield* submit(journal, { read: assigned.read, line: 'Task', key, move: 'review',
-    input: { facts } }).pipe(Effect.provideService(Authority, {
-    actor: Effect.succeed({ _tag: 'Review', line: 'Task', key, session: live,
-      queuedIn: phase.assignment.queuedIn } as const),
-  }))
-  expect(reviewed.state.tasks.get(key)?.phase._tag).toBe('Done')
-  return reviewed.state
-})
-
-test('Project.next is refused after activation, and a direction acceptance adds an artifact without replacing the set', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const started = yield* activated(journal)
-    expect(started.phase._tag).toBe('Started')
-    const next = { files: approvedFiles }
-    const refusedStarted = yield* Effect.result(ownerInput(journal, {
-      read: started.read, line: 'Project', move: 'next', input: next,
-    }))
-    if (refusedStarted._tag !== 'Failure') throw new Error('Project.next must be refused on Started')
-    expect(refusedStarted.failure.code).toBe('WrongMove')
-    // v2 adds Ledger: its acceptance applies the artifact through the same diff check.
-    const v2 = directed([...declared.artifacts, ledger])
-    const accepted = yield* acceptDirection(journal, started, v2, latestAccepted(started))
-    const phase = accepted.phase
-    if (phase._tag !== 'Started') throw new Error('The project stays open')
-    expect(phase.artifacts).toContain(Name.make('Source'))
-    expect(phase.artifacts).toContain(Name.make('Report'))
-    expect(phase.artifacts).toContain(Name.make('Ledger'))
-    const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(events.some((event) => event.line === 'Project' && event.move === 'apply' && 'proposal' in event.input &&
-      accepted.proposals.get(event.input.proposal!)?.subject.value._tag === 'Direction')).toBe(true)
-    // A write naming the newly approved artifact is admitted.
-    const { key, project } = yield* nameArtifact(journal, accepted, 'Ledger')
-    const reported = yield* reportArtifact(journal, project, key, 'Ledger')
-    expect(reported.state.tasks.get(key)!.phase._tag).toBe('ReadyToReview')
-  })))))
 
 const settleRecheckVerdict = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks',
@@ -312,91 +249,3 @@ const settleRecheckVerdict = (
       queuedIn: phase.assignment.queuedIn } as const),
   }))).state
 })
-
-test('a direction acceptance removing an artifact rechecks Done work using it and settles to Holds or Breaks', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    // Verdict 1: Holds settles the removed-artifact recheck to Done under v3.
-    const journal = yield* open(path)
-    const started = yield* activated(journal)
-    const v2 = directed([...declared.artifacts, ledger])
-    const afterAdd = yield* acceptDirection(journal, started, v2, latestAccepted(started))
-    const { key, project } = yield* nameArtifact(journal, afterAdd, 'Report')
-    const ready = yield* reportArtifact(journal, project, key, 'Report')
-    expect(ready.state.tasks.get(key)!.phase._tag).toBe('ReadyToReview')
-    const done = yield* finishTask(journal, ready.state, key)
-    // v3 removes Report: Done work naming it is reopened, and its stale artifact evidence dropped.
-    const v3 = directed([...declared.artifacts, ledger].filter(({ name }) => name !== 'Report'))
-    const accepted = yield* acceptDirection(journal, done, v3, latestAccepted(done))
-    const phase = accepted.phase
-    if (phase._tag !== 'Started') throw new Error('The project stays open')
-    expect(phase.artifacts).toContain(Name.make('Source'))
-    expect(phase.artifacts).toContain(Name.make('Ledger'))
-    const rechecked = accepted.tasks.get(key)?.phase
-    if (rechecked?._tag !== 'ReadyToReview' && rechecked?._tag !== 'Reviewing')
-      throw new Error('The Done task must return to recheck')
-    expect(rechecked.basis._tag).toBe('Recheck')
-    expect(accepted.tasks.get(key)!.direction.value.artifacts.some(({ name }) => name === 'Report')).toBe(false)
-    if (rechecked.basis._tag === 'Recheck') expect(rechecked.basis.changed.length).toBeGreaterThan(0)
-    const held = yield* settleRecheckVerdict(journal, accepted, key, 'Holds')
-    expect(held.tasks.get(key)?.phase._tag).toBe('Done')
-  })))))
-
-test('a removed-artifact recheck settles to Breaks, rework raises WrongTask, and the owner drops it', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const started = yield* activated(journal)
-    const v2 = directed([...declared.artifacts, ledger])
-    const afterAdd = yield* acceptDirection(journal, started, v2, latestAccepted(started))
-    const { key, project } = yield* nameArtifact(journal, afterAdd, 'Report')
-    const ready = yield* reportArtifact(journal, project, key, 'Report')
-    const done = yield* finishTask(journal, ready.state, key)
-    const v3 = directed([...declared.artifacts, ledger].filter(({ name }) => name !== 'Report'))
-    const accepted = yield* acceptDirection(journal, done, v3, latestAccepted(done))
-    const broken = yield* settleRecheckVerdict(journal, accepted, key, 'Breaks')
-    const brokenPhase = broken.tasks.get(key)?.phase
-    expect(brokenPhase?._tag).toBe('Working')
-    if (brokenPhase?._tag !== 'Working') throw new Error('Expected Working after Breaks')
-    expect(brokenPhase.attempt.feedback._tag).toBe('Review')
-    // E5: the rework cannot write to the removed artifact (artifacts.ts refuses it); the worker
-    // raises WrongTask through the existing raise/fix flow, and the owner settles by dropping.
-    const refusedWrite = yield* Effect.result(staffInput(journal, {
-      read: broken.read, line: 'Task', key, move: 'next',
-      input: {
-        attempt: Number(brokenPhase.attempt.number), answer: 'Cannot write removed artifact.',
-        files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-      },
-    }))
-    if (refusedWrite._tag !== 'Failure') throw new Error('Write without declared artifact must be refused')
-    expect(refusedWrite.failure.code).toBe('InvalidInput')
-    const raised = (yield* staffInput(journal, {
-      read: broken.read, line: 'Task', key, move: 'raise',
-      input: {
-        attempt: Number(brokenPhase.attempt.number), reason: 'WrongTask',
-        evidence: [artifactQuote], found: { _tag: 'None' },
-      },
-    })).state
-    expect(raised.tasks.get(key)?.phase._tag).toBe('Raised')
-    const dropped = (yield* ownerInput(journal, {
-      read: raised.read, line: 'Task', key, move: 'drop',
-      input: { why: 'Artifact Report was removed in v3.', found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
-    })).state
-    expect(dropped.tasks.get(key)?.phase._tag).toBe('Dropped')
-  })))))
-
-test('a Read artifact is refused for a write even when the owner approves it', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const started = yield* activate(journal, ['Source'])
-    const { key, project } = yield* nameArtifact(journal, started, 'Source')
-    // A write result names its Read artifact and cites it: the write itself is refused.
-    const report = { ...resultInput(project.read, 7, 1), key }
-    const refused = yield* Effect.result(staffInput(journal, { ...report, input: {
-      ...(report.input as object),
-      found: { _tag: 'Partly', evidence: [{ ...artifactQuote,
-        source: { _tag: 'Artifact', name: Name.make('Source') } }] },
-      files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-    } } as never))
-    if (refused._tag !== 'Failure') throw new Error('The write to a Read artifact must be refused')
-    expect(refused.failure.code).toBe('InvalidInput')
-    expect(String(refused.failure.why)).toContain('Read')
-  })))))
