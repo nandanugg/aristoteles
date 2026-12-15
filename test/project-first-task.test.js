@@ -181,8 +181,21 @@ exec sleep 90
     expect(live.introduction).toContain(host.responsibility.value.introduction)
     expect(live.introduction).toContain('No accepted directions yet.')
     const introducedAt = (await state()).read
-    expect((await ok(['wait', '--noguide'], live)).trimEnd()).toBe(live.body.split('\n').slice(1).join('\n'))
-    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim()).toContain('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
+    const waited = (await ok(['wait', '--noguide'], live)).trimEnd()
+    const waitedLines = waited.split('\n')
+    const introAt = waitedLines.findIndex((line) => line.startsWith('Session introduction for '))
+    expect(introAt).toBeGreaterThan(0)
+    const bodyLines = live.body.split('\n').filter((line) => !line.startsWith('Committed event '))
+    const bodyIntroAt = bodyLines.findIndex((line) => line.startsWith('Session introduction for '))
+    expect(bodyIntroAt).toBeGreaterThan(0)
+    // The launch probes may record Answered/Watched after the acknowledgement.
+    const liveChecks = / · check (?:Watched|Answered)\.$/u
+    expect(waitedLines.slice(0, introAt).filter((line) => !liveChecks.test(line)))
+      .toEqual(bodyLines.slice(0, bodyIntroAt))
+    expect(waitedLines.slice(introAt, -1)).toEqual(bodyLines.slice(bodyIntroAt, -1))
+    expect(waitedLines.at(-1)).toBe('Continue with work wait <token> --on=' + introducedAt)
+    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim())
+      .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
     expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()

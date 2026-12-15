@@ -8,7 +8,7 @@ import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, recordStaffCheck, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, staffOf, hostSession, hostReplacement, staffedIn, staffOfSession, refuse,
-  type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
+  type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff, type StaffCheck,
 } from '../../core/schema/project.ts'
 import {
   currentHost, LaunchNonce, nameOfDatabase, projectLock, projectOriginals, removeProjectSession,
@@ -64,6 +64,11 @@ const original = (dir: string, file: ApprovedFile) => readFileSync(join(dir, fil
 const unavailable = () => refuse('Unavailable', Rationale.make('Confirm the launch and its approved files before continuing.'))
 const wrong = () => refuse('WrongMove', Rationale.make('That operation is unavailable in the current activation phase.'))
 const retired = () => refuse('RetiredSession', Rationale.make('Use the current bound host and its own credential.'))
+const withCheck = (committed: Committed, check: Committed): Committed => ({
+  event: committed.event,
+  following: [...committed.following, check.event, ...check.following],
+  state: check.state,
+})
 
 export const projectActivationFiles = (dir: string): Effect.Effect<Of<typeof ApprovedFiles>, Refusal> =>
   protectedIO(() => {
@@ -111,9 +116,13 @@ export const projectActivationOperations = (
       safeEntry(dir, entry(file)) !== null || contentOf(original(dir, file), entry(file)) !== 'Marked'))
       throw new Error('Marks are incomplete')
   })
+  // Ask the provider to stop and confirm it ended. Returns whether the stop had to be asked
+  // for, so a passive ended observation is not recorded as an explicit stop.
   const stop = (key: Of<typeof StaffSessionKey>) => Effect.gen(function* () {
-    if ((yield* provider.observe(key)) !== 'Ended') yield* provider.stop(key)
+    if ((yield* provider.observe(key)) === 'Ended') return false
+    yield* provider.stop(key)
     if ((yield* provider.observe(key)) !== 'Ended') return yield* Effect.fail(unavailable())
+    return true
   })
   const restore = (project: Project) => Effect.gen(function* () {
     const phase = project.phase
@@ -156,7 +165,7 @@ export const projectActivationOperations = (
         if (previous.key === key) return yield* Effect.fail(wrong())
         if (previous._tag === 'Live' && phase._tag === 'Active' && (yield* provider.observe(previous.key)) !== 'Ended')
           return yield* Effect.fail(wrong())
-        yield* stop(previous.key)
+        const asked = yield* stop(previous.key)
         yield* protectedIO(() => removeProjectSession(dir, journal.directory, previous.key,
           nameOfDatabase(journal.database)))
         const retired = previous._tag === 'Starting'
@@ -166,10 +175,17 @@ export const projectActivationOperations = (
             const since = events.find((event) => event.line === 'Session' && event.key === previous.key)?.at.epochMilliseconds
             const previousStaff = staffOfSession(project, previous)
             if (!previousStaff) return yield* Effect.fail(unavailable())
-            return yield* observeSession(journal, project, previous.key, 'Ended',
-              readSessionUsage(previous, previousStaff, dir, {
-                since, until: Date.now(),
-              }))
+            const usage = readSessionUsage(previous, previousStaff, dir, {
+              since, until: Date.now(),
+            })
+            let ended = yield* observeSession(journal, project, previous.key, 'Ended', usage)
+            const record = (check: Of<typeof StaffCheck>) => Effect.gen(function* () {
+              const result = yield* Effect.result(recordStaffCheck(journal, ended.state, previous.key, check))
+              if (Result.isSuccess(result) && result.success) ended = withCheck(ended, result.success)
+            })
+            if (asked) yield* record({ _tag: 'Stopped' })
+            if (usage._tag === 'Reported') yield* record({ _tag: 'Counted' })
+            return ended
           })
         state = retired.state
       }
@@ -208,11 +224,7 @@ export const projectActivationOperations = (
       yield* checkFiles(phase.files, 'Required')
       const acked = yield* acknowledgeSession(journal, project, key, pane)
       const started = yield* Effect.result(recordStaffCheck(journal, acked.state, key, { _tag: 'Started' }))
-      return Result.isSuccess(started) && started.success ? {
-        event: acked.event,
-        following: [...acked.following, started.success.event, ...started.success.following],
-        state: started.success.state,
-      } : acked
+      return Result.isSuccess(started) && started.success ? withCheck(acked, started.success) : acked
     })),
     rollback: (why) => locked((project) => observeActivation(journal, project, { line: 'Project', from: 'Activating', move: 'back', input: { why } })),
     restore: locked(restore),
