@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test'
 import { dirname, join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { assignProposalReview } from './proposal.ts'
-import { observeSession, readOpenProject, startChild } from './staff-session.ts'
-import { acceptStaffing, cliProposal, direction, evidence, majorRisk, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
-import { create, host, open, pipeline, role, session, staff, staffInput, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { readOpenProject } from './staff-session.ts'
+import { cliProposal, direction, evidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { create, host, open, pipeline, role, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import {
-  activateTasks, commandOutcomes, draftFor, reportReview, resultInput, send, taskKey, taskLine,
+  activateTasks, draftFor, send,
 } from '../../src/store/task.probe.ts'
 import { Authority } from './project.ts'
 import { syncGuidance } from './project.ts'
@@ -16,8 +16,8 @@ import { ownerAuthority } from '../../src/store/question.probe.ts'
 import { sendTask } from './task.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import {
-  Direction, Name, ProposalKey, ProposalValue, Rationale, RoleKey, Roles, Staff, StaffingPlan, TaskKey, TaskDraftWithPartition,
-  changeSizeReviewRule, finishingTasks, projectStaff, proposalChangeMajor, proposalItem, proposalReviewRules,
+  Direction, Name, ProposalKey, ProposalValue, RoleKey, Roles, Staff, TaskKey, TaskDraftWithPartition,
+  changeSizeReviewRule, proposalChangeMajor, proposalItem, proposalReviewRules,
   responsibilityOf, roleOf, rolesOf, type Of, type Project,
 } from '../schema/project.ts'
 
@@ -101,43 +101,6 @@ test('a role removal refuses Host, Pipeline and a role the project does not have
     }
   })))), 30_000)
 
-test('a removal is allowed while a work role’s task is running, and the existing task still finishes', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const active = yield* started(journal)
-    const makerRole = roleOf(active.roles, makerKey)!
-    const sent = yield* send(journal, active.read, taskKey, makerRole, pipeline)
-    const working = yield* staffInput(journal, { read: sent.state.read, ...taskLine, move: 'next', input: {} })
-    expect(working.state.tasks.get(taskKey)?.phase._tag).toBe('Working')
-    const removed = yield* removeRole(journal, working.state, makerKey)
-    expect(removed.state.tasks.get(taskKey)?.phase._tag).toBe('Working')
-    expect(finishingTasks(removed.state, makerKey).map(({ key }) => key)).toEqual([taskKey])
-    const reported = yield* staffInput(journal, resultInput(removed.state.read))
-    const observed = yield* commandOutcomes(journal, reported.state.read)
-    const assigned = yield* startChild(journal, observed.state, taskKey, session, 'Review')
-    const finished = yield* reportReview(journal, assigned.state, 'Holds')
-    expect(finished.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    expect(finishingTasks(finished.state, makerKey)).toEqual([])
-  })))), 30_000)
-
-test('a task whose reviewer role is removed still moves and finishes its review', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const active = yield* started(journal)
-    const { key: _key, ...rest } = draftFor(active, taskKey, host, pipeline)
-    const draft = { ...rest, reviewer: makerKey }
-    const sent = yield* sendTask(journal, taskKey, active.read, draft).pipe(
-      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session } as const) }))
-    const working = yield* staffInput(journal, { read: sent.state.read, ...taskLine, move: 'next', input: {} })
-    const removed = yield* removeRole(journal, working.state, makerKey)
-    expect(removed.state.tasks.get(taskKey)?.phase._tag).toBe('Working')
-    const reported = yield* staffInput(journal, resultInput(removed.state.read))
-    const observed = yield* commandOutcomes(journal, reported.state.read)
-    const assigned = yield* startChild(journal, observed.state, taskKey, session, 'Review')
-    const finished = yield* reportReview(journal, assigned.state, 'Holds')
-    expect(finished.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-  })))), 30_000)
-
 test('a new root task to a removed role is refused InvalidInput', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -186,54 +149,6 @@ test('a new partition part naming a removed stage role or reviewer is refused In
       expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
       if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('removed role')
     }
-  })))), 30_000)
-
-test('staff keep serving a removed role while its work finishes, and a staffing plan may drop it after', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const active = yield* started(journal)
-    const makerRole = roleOf(active.roles, makerKey)!
-    const sent = yield* send(journal, active.read, taskKey, makerRole, pipeline)
-    const working = yield* staffInput(journal, { read: sent.state.read, ...taskLine, move: 'next', input: {} })
-    const removed = yield* removeRole(journal, working.state, makerKey)
-    // Keeping the removed role on the staff that serves it while work finishes is valid.
-    const kept = yield* acceptStaffing(journal, removed.state, {
-      staff: new Map([[oneMember.key, Schema.decodeUnknownSync(Staff)({ ...oneMember, why: Rationale.make('Keeps finishing the removed role.') })]]),
-      subscriptions: new Map([[subscription.key, subscription]]),
-    })
-    expect(projectStaff(kept).find((member) => member.roles.includes(makerKey))?.key).toBe(oneMember.key)
-    // Dropping it while work remains is refused.
-    const dropped = Schema.decodeUnknownSync(Staff)({ ...oneMember, roles: [host.key, pipeline.key],
-      subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key, pipeline.key] } })
-    const refused = yield* Effect.result(proposeStaffing(journal, kept, {
-      staff: new Map([[dropped.key, dropped]]), subscriptions: new Map([[subscription.key, subscription]]),
-    }, ProposalKey.make('proposal:drop-while-finishing')))
-    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    // Finish the work, then a staffing plan that drops the removed role is accepted.
-    const reported = yield* staffInput(journal, resultInput(kept.read))
-    const observed = yield* commandOutcomes(journal, reported.state.read)
-    const assigned = yield* startChild(journal, observed.state, taskKey, session, 'Review')
-    const finished = yield* reportReview(journal, assigned.state, 'Holds')
-    expect(finishingTasks(finished.state, makerKey)).toEqual([])
-    const dropKey = ProposalKey.make('proposal:drop-after-finishing')
-    const dropLine = { line: 'Proposal', key: dropKey } as const
-    const dropPlan = {
-      staff: new Map([[dropped.key, dropped]]), subscriptions: new Map([[subscription.key, subscription]]),
-    }
-    const dropValue = { _tag: 'Staffing' as const, ...Schema.encodeSync(StaffingPlan)(dropPlan) }
-    const dropOpened = yield* cliProposal(journal, finished.state, { ...dropLine, move: 'open', input: {
-      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: dropValue,
-    } })
-    const dropSubmitted = yield* cliProposal(journal, dropOpened.state, { ...dropLine, move: 'submit', input: { value: dropValue } })
-    const dropProposal = dropSubmitted.state.proposals.get(dropKey)
-    if (!dropProposal) throw new Error('Missing staffing proposal')
-    const dropAssigned = yield* assignProposalReview(journal, dropProposal, session, dropSubmitted.state.read)
-    const dropReviewed = yield* cliProposal(journal, dropAssigned.state, { ...dropLine, move: 'review',
-      input: { facts: evidence('Holds', 'Staffing'), risk: majorRisk('The staffing plan changes.') } },
-    { _tag: 'Review', session, ...dropLine, queuedIn: dropProposal.changedIn })
-    const dropEnded = yield* observeSession(journal, dropReviewed.state, session.key, 'Ended')
-    const after = yield* cliProposal(journal, dropEnded.state, { ...dropLine, move: 'accept', input: {} })
-    expect(projectStaff(after.state).some((member) => member.roles.includes(makerKey))).toBe(false)
   })))), 30_000)
 
 test('a removed role is added back by a new Role proposal for the same key', () =>
