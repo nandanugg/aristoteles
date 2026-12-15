@@ -8,10 +8,17 @@ import {
 } from '../../../core/schema/project.ts'
 import { icon, icons } from './icons.ts'
 import { ticketColour } from './ticket-colour.ts'
+import { ALERT_EVENTS, useDisplayPreferences } from './theme.ts'
 import {
-  ALERT_EVENTS, useDisplayPreferences,
-  type AlertEvent, type ThemeChoice,
-} from './theme.ts'
+  finishedTaskLineWords, sidebarAlertEventWords, sidebarAlertEventsLegendWords,
+  sidebarAnimationLabelWords, sidebarAnimationNoteWords, sidebarCloseWords,
+  sidebarDisplayHeadingWords, sidebarDisplayNoteWords, sidebarFinishedEmptyWords,
+  sidebarFinishedHeadingWords, sidebarHeadingWords, sidebarOlderWorkWords,
+  sidebarSoundLabelWords, sidebarSoundNoteWords, sidebarTestSoundWords,
+  sidebarThemeLabelWords, sidebarThemeOptions,
+} from '../../words/project.ts'
+
+export { finishedTimeWords } from '../../words/project.ts'
 
 export const FINISHED_TASKS_LIMIT = 10
 
@@ -51,23 +58,6 @@ export const finishedTasks = (
     .slice(0, FINISHED_TASKS_LIMIT)
 }
 
-// A readable local date and time for a finished event.
-export const finishedTimeWords = (at: number): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
-
-const ALERT_EVENT_WORDS: Readonly<Record<AlertEvent, string>> = {
-  you: 'Something waits for you',
-  down: 'A staff member stops answering',
-  raise: 'A task is raised',
-  ticket: 'A ticket is finished',
-}
-
-const THEME_OPTIONS: readonly { readonly value: ThemeChoice; readonly label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
-
 export interface WorkSidebarProps {
   readonly project: Project
   readonly events: readonly StoredEvent[]
@@ -93,32 +83,32 @@ function WorkSidebar({ project, events, openTask, onClose }: WorkSidebarProps) {
   const finished = finishedTasks(project, events)
   const soundOn = preferences.sound === 'on'
   return html`<div class="scrim" onClick=${onClose}></div>
-    <aside class="prefs" aria-label="Finished tasks and display">
+    <aside class="prefs" aria-label=${sidebarHeadingWords}>
       <div class="prh">
-        <span class="crumb2">${icon(icons.folder, 18)}<b>Finished tasks and display</b></span>
-        <button class="btn" type="button" ref=${close} onClick=${onClose}>Close</button>
+        <span class="crumb2">${icon(icons.folder, 18)}<b>${sidebarHeadingWords}</b></span>
+        <button class="btn" type="button" ref=${close} onClick=${onClose}>${sidebarCloseWords}</button>
       </div>
       <section class="dsec first">
-        <h3>Finished tasks</h3>
+        <h3>${sidebarFinishedHeadingWords}</h3>
         ${finished.length === 0
-          ? html`<p class="prn">Nothing finished yet.</p>`
+          ? html`<p class="prn">${sidebarFinishedEmptyWords}</p>`
           : html`<ol class="dlist">
               ${finished.map((row) => html`<li key=${row.key}>
                 <button class="dt" type="button" onClick=${() => openTask(row.key)}>
                   <span><i style=${{ background: row.colour }} aria-hidden="true"></i>${row.title}</span>
-                  <small>${row.ticketTitle} · ${finishedTimeWords(row.finishedAt)}</small>
+                  <small>${finishedTaskLineWords(row.ticketTitle, row.finishedAt)}</small>
                 </button>
               </li>`)}
-              <li class="prn">Older work: ask the host</li>
+              <li class="prn">${sidebarOlderWorkWords}</li>
             </ol>`}
       </section>
       <section class="dsec">
-        <h3>Display</h3>
-        <p class="prn">How this page looks and sounds in this browser only.</p>
+        <h3>${sidebarDisplayHeadingWords}</h3>
+        <p class="prn">${sidebarDisplayNoteWords}</p>
         <fieldset>
-          <legend class="vh">Theme</legend>
-          <div class="seg3" role="radiogroup" aria-label="Theme">
-            ${THEME_OPTIONS.map(({ value, label }) => html`<label key=${value}>
+          <legend class="vh">${sidebarThemeLabelWords}</legend>
+          <div class="seg3" role="radiogroup" aria-label=${sidebarThemeLabelWords}>
+            ${sidebarThemeOptions.map(({ value, label }) => html`<label key=${value}>
               <input type="radio" name="theme" value=${value}
                 checked=${preferences.theme === value}
                 onChange=${() => setTheme(value)} />
@@ -127,28 +117,28 @@ function WorkSidebar({ project, events, openTask, onClose }: WorkSidebarProps) {
           </div>
         </fieldset>
         <label class="sw2r">
-          <span><b>Animation</b><small>Moving work, glowing warnings, fading cards.</small></span>
-          <input type="checkbox" role="switch" aria-label="Animation"
+          <span><b>${sidebarAnimationLabelWords}</b><small>${sidebarAnimationNoteWords}</small></span>
+          <input type="checkbox" role="switch" aria-label=${sidebarAnimationLabelWords}
             checked=${preferences.animation === 'on'}
             onChange=${() => setAnimation(preferences.animation === 'on' ? 'off' : 'on')} />
         </label>
         <label class="sw2r">
-          <span><b>Sound on alerts</b><small>Plays a chime for the events you pick below.</small></span>
-          <input type="checkbox" role="switch" aria-label="Sound on alerts"
+          <span><b>${sidebarSoundLabelWords}</b><small>${sidebarSoundNoteWords}</small></span>
+          <input type="checkbox" role="switch" aria-label=${sidebarSoundLabelWords}
             checked=${soundOn}
             onChange=${() => setSound(soundOn ? 'off' : 'on')} />
         </label>
         <fieldset class="evs" disabled=${!soundOn}>
-          <legend class="vh">Which events chime</legend>
+          <legend class="vh">${sidebarAlertEventsLegendWords}</legend>
           ${ALERT_EVENTS.map((event) => html`<label key=${event}>
             <input type="checkbox" data-ev=${event}
               checked=${preferences.alerts[event] === 'on'}
               disabled=${!soundOn}
               onChange=${() => setAlert(event, preferences.alerts[event] === 'on' ? 'off' : 'on')} />
-            ${ALERT_EVENT_WORDS[event]}
+            ${sidebarAlertEventWords[event]}
           </label>`)}
         </fieldset>
-        <button class="btn" type="button" onClick=${testSound}>Play the alert sound</button>
+        <button class="btn" type="button" onClick=${testSound}>${sidebarTestSoundWords}</button>
       </section>
     </aside>`
 }

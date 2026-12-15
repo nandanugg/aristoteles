@@ -11,22 +11,37 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import {
   Name, Words, actorFor, guidanceOfProject, guidanceValue, latestGuidance, projectStaffing,
-  proposalChangeMajor, proposalItem, roleOf, staffByKey,
-  type Direction, type Of, type Project, type Proposal, type ProposalValue, type Risk, type RoleKey,
-  type Staff, type StaffingPlan, type Subscription, type SubscriptionKey, type Summary, type Version,
+  proposalChangeMajor, proposalItem, staffByKey,
+  type Direction, type Of, type Project, type Proposal, type ProposalValue, type Risk,
+  type Subscription, type Summary, type Version,
 } from '../../../core/schema/project.ts'
 import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
-import { proposalTitle, riskWords } from './project-proposal.ts'
+import { proposalTitle } from './project-proposal.ts'
 import { summaryView } from './summary.ts'
 import { modal } from './modal.ts'
 import { estimateWords, subagentsWords } from './model.ts'
-import { staffInstructionLabel, staffInstructionWords, summaryWords, tellHostWords } from '../../words/project.ts'
+import {
+  pipelineArtifactLineWords, pipelineAuthorYouWords, pipelineByAuthorWords, pipelineCardLabelWords,
+  pipelineCheckListWords, pipelineDiffFieldWords, pipelineDiffLabels, pipelineDiffMarkedWords,
+  pipelineDiffPointLabelWords, pipelineDiffPointWords, pipelineEmptyStageWords, pipelineHeaderParts,
+  pipelineHeadingWords, pipelineKindRiskParts, pipelineModalChangeWords, pipelineModalWhyWords,
+  pipelineMoreWords,
+  pipelineNoChangeWords, pipelineOpenDiffWords, pipelineRelationLineWords, pipelineRiskWords,
+  pipelineRoleHeadingWords, pipelineRoleListWords, pipelineRuleLineWords, pipelineScopeWords,
+  pipelineSourceValueWords, pipelineStackAriaWords, pipelineStackListAriaWords,
+  pipelineStackSummaryWords, pipelineStaffAllLines, pipelineStaffFieldLabelWords,
+  pipelineStageLineWords, pipelineStageWords, pipelineStandardFieldLabelWords,
+  pipelineStandardLineWords, pipelineSubscriptionLabelWords, pipelineSubscriptionLineWords,
+  staffInstructionLabel, staffInstructionWords, tellHostWords,
+} from '../../words/project.ts'
+
+export { pipelineHeaderWords } from '../../words/project.ts'
 
 // The pipeline's stages fix order and wording; Accepted and Removed are not shown (P7).
 export const PIPELINE_STAGES = [
-  { stage: 'Drafting', label: 'Drafting' },
-  { stage: 'Reviewing', label: 'Reviewing' },
-  { stage: 'WaitingForOwner', label: 'Waits for you' },
+  { stage: 'Drafting', label: pipelineStageWords('Drafting') },
+  { stage: 'Reviewing', label: pipelineStageWords('Reviewing') },
+  { stage: 'WaitingForOwner', label: pipelineStageWords('WaitingForOwner') },
 ] as const satisfies readonly {
   readonly stage: 'Drafting' | 'Reviewing' | 'WaitingForOwner'
   readonly label: string
@@ -86,7 +101,7 @@ export const pipelineAuthor = (
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = guidanceOfProject(project),
 ): Of<typeof Words> => {
   const actor = 'proposer' in input ? input.proposer : input
-  if (actor._tag === 'Human') return Words.make('you')
+  if (actor._tag === 'Human') return pipelineAuthorYouWords()
   const recipient = actorFor(project, actor)
   if (recipient?._tag === 'Staff') {
     const staff = staffByKey(project, recipient.key, guidance)
@@ -172,32 +187,24 @@ export const selectPipeline = (
   return { columns, cards, waiting }
 }
 
-// The folded header line: Pipeline · N changes · M waits for you. The wait segment appears
-// when at least one change waits, as in the design; change/wait singular/plural follow count.
-export const pipelineHeaderWords = (changes: number, waits: number): Of<typeof Words> => {
-  const change = `${changes} change${changes === 1 ? '' : 's'}`
-  const wait = waits > 0 ? ` · ${waits} wait${waits === 1 ? '' : 's'} for you` : ''
-  return Words.make(`Pipeline · ${change}${wait}`)
-}
-
 export interface PipelineDiffLine {
   readonly kind: 'add' | 'remove'
   readonly text: Of<typeof Words>
 }
 
-const addLine = (lines: PipelineDiffLine[], text: string): void => {
-  lines.push({ kind: 'add', text: Words.make(text) })
+const addLine = (lines: PipelineDiffLine[], text: Of<typeof Words>): void => {
+  lines.push({ kind: 'add', text })
 }
-const removeLine = (lines: PipelineDiffLine[], text: string): void => {
-  lines.push({ kind: 'remove', text: Words.make(text) })
+const removeLine = (lines: PipelineDiffLine[], text: Of<typeof Words>): void => {
+  lines.push({ kind: 'remove', text })
 }
 
 const diffText = (
   lines: PipelineDiffLine[], label: string, before: string | undefined, after: string | undefined,
 ): void => {
   if (before === after) return
-  if (before !== undefined) removeLine(lines, `${label}: ${before}`)
-  if (after !== undefined) addLine(lines, `${label}: ${after}`)
+  if (before !== undefined) removeLine(lines, pipelineDiffFieldWords(label, before))
+  if (after !== undefined) addLine(lines, pipelineDiffFieldWords(label, after))
 }
 
 const diffStrings = (
@@ -210,8 +217,8 @@ const diffStrings = (
     if (at < 0) added.push(item)
     else remaining.splice(at, 1)
   }
-  for (const item of remaining) removeLine(lines, `${label}: ${item}`)
-  for (const item of added) addLine(lines, `${label}: ${item}`)
+  for (const item of remaining) removeLine(lines, pipelineDiffFieldWords(label, item))
+  for (const item of added) addLine(lines, pipelineDiffFieldWords(label, item))
 }
 
 const diffSummaryLines = (
@@ -219,20 +226,20 @@ const diffSummaryLines = (
 ): void => {
   if (before === undefined && after === undefined) return
   if (before === undefined) {
-    addLine(lines, `${label}: ${after!.lead}`)
-    for (const point of after!.points) addLine(lines, `${label} point: ${point}`)
+    addLine(lines, pipelineDiffFieldWords(label, String(after!.lead)))
+    for (const point of after!.points) addLine(lines, pipelineDiffPointWords(label, String(point)))
     return
   }
   if (after === undefined) {
-    removeLine(lines, `${label}: ${before.lead}`)
-    for (const point of before.points) removeLine(lines, `${label} point: ${point}`)
+    removeLine(lines, pipelineDiffFieldWords(label, String(before.lead)))
+    for (const point of before.points) removeLine(lines, pipelineDiffPointWords(label, String(point)))
     return
   }
   if (before.lead !== after.lead) {
-    removeLine(lines, `${label}: ${before.lead}`)
-    addLine(lines, `${label}: ${after.lead}`)
+    removeLine(lines, pipelineDiffFieldWords(label, String(before.lead)))
+    addLine(lines, pipelineDiffFieldWords(label, String(after.lead)))
   }
-  diffStrings(lines, `${label} point`, before.points, after.points)
+  diffStrings(lines, pipelineDiffPointLabelWords(label), before.points, after.points)
 }
 
 const diffKeyed = <T>(
@@ -240,7 +247,7 @@ const diffKeyed = <T>(
   before: readonly T[],
   after: readonly T[],
   keyOf: (item: T) => string,
-  format: (item: T) => string,
+  format: (item: T) => Of<typeof Words>,
 ): void => {
   const beforeMap = new Map(before.map((item) => [keyOf(item), item] as const))
   const afterMap = new Map(after.map((item) => [keyOf(item), item] as const))
@@ -255,85 +262,31 @@ const diffKeyed = <T>(
   for (const now of after) if (!beforeMap.has(keyOf(now))) addLine(lines, format(now))
 }
 
-const roleNameOf = (project: Project, key: Of<typeof RoleKey>): string => {
-  const role = roleOf(project.roles, key)
-  return role === undefined ? String(key) : String(role.name)
-}
-
-const whereWords = (where: Direction['stages'][number]['where']): string =>
-  where._tag === 'Project'
-    ? 'in the project'
-    : where._tag === 'File'
-      ? String(where.file)
-      : `${where.file}:${where.lines.first}–${where.lines.last}`
-
-const scopeWords = (
-  project: Project, scope: Direction['standards'][number]['scope'],
-): string => scope._tag === 'Everywhere'
-  ? 'Everywhere'
-  : [
-    `role ${scope.role._tag === 'Anyone' ? 'anyone' : roleNameOf(project, scope.role.key)}`,
-    ...scope.labels.map((label) => `${label.name}=${label.value}`),
-  ].join(' · ')
-
-const quotePlace = (quote: {
-  readonly file: unknown
-  readonly lines: { readonly first: unknown; readonly last: unknown }
-}): string => `${quote.file}:${quote.lines.first}–${quote.lines.last}`
-
-const ruleWords = (standardName: string, rule: Direction['standards'][number]['rules'][number]): string => {
-  const verification = rule.verification._tag === 'Command'
-    ? `command ${rule.verification.text}`
-    : `prompt ${rule.verification.question} (${quotePlace(rule.verification.source)}: ${rule.verification.source.text})`
-  const example = (item: Direction['standards'][number]['rules'][number]['examples']['holds'][number]): string =>
-    item._tag === 'Quote' ? `${quotePlace(item)} ${item.text}` : String(item.text)
-  const holds = rule.examples.holds.map(example).join(' | ')
-  const breaks = rule.examples.breaks.map(example).join(' | ')
-  const known = rule.knownBreaks.length === 0
-    ? ''
-    : ` · known breaks: ${rule.knownBreaks.map((quote) => `${quotePlace(quote)} ${quote.text}`).join(' | ')}`
-  return `Rule: ${standardName} / ${rule.name} · ${rule.brief} · ${verification} · holds: ${holds} · breaks: ${breaks}${known}`
-}
-
-const artifactWords = (artifact: Direction['artifacts'][number]): string =>
-  `Artifact: ${artifact.name} · ${artifact.access} · ${artifact.count} · ${artifact.brief}`
-
-const stageWords = (project: Project, stage: Direction['stages'][number]): string =>
-  `Stage: ${stage.name} · role ${roleNameOf(project, stage.role)} · ${stage.brief} · ${whereWords(stage.where)}`
-
-const relationWords = (relation: Direction['relations'][number]): string =>
-  `Relation: ${relation.name} · ${relation.from} → ${relation.to} · ${relation.kind} · ` +
-  `${summaryWords(relation.summary)} · hands over: ${relation.handsOver} · expects back: ${relation.expectsBack}`
-
-const standardWords = (project: Project, standard: Direction['standards'][number]): string =>
-  `Standard: ${standard.name} · ${summaryWords(standard.summary)} · brief: ${standard.brief} · ` +
-  `scope: ${scopeWords(project, standard.scope)}`
-
 const diffDirection = (
   lines: PipelineDiffLine[], project: Project, beforeValue: ProposalValue | undefined, after: Direction,
 ): void => {
   const before = beforeValue?._tag === 'Direction' ? beforeValue : undefined
-  diffText(lines, 'Name', before === undefined ? undefined : String(before.name), String(after.name))
-  diffSummaryLines(lines, 'Summary', before?.summary, after.summary)
-  diffText(lines, 'Brief', before === undefined ? undefined : String(before.brief), String(after.brief))
+  diffText(lines, pipelineDiffLabels.name, before === undefined ? undefined : String(before.name), String(after.name))
+  diffSummaryLines(lines, pipelineDiffLabels.summary, before?.summary, after.summary)
+  diffText(lines, pipelineDiffLabels.brief, before === undefined ? undefined : String(before.brief), String(after.brief))
   if (before === undefined) {
-    addLine(lines, `Source: ${sourceWords(after.source)}`)
+    addLine(lines, pipelineDiffFieldWords(pipelineDiffLabels.source, pipelineSourceValueWords(after.source)))
   } else if (JSON.stringify(before.source) !== JSON.stringify(after.source)) {
-    removeLine(lines, `Source: ${sourceWords(before.source)}`)
-    addLine(lines, `Source: ${sourceWords(after.source)}`)
+    removeLine(lines, pipelineDiffFieldWords(pipelineDiffLabels.source, pipelineSourceValueWords(before.source)))
+    addLine(lines, pipelineDiffFieldWords(pipelineDiffLabels.source, pipelineSourceValueWords(after.source)))
   }
-  diffStrings(lines, 'Label', before?.labels ?? [], after.labels)
+  diffStrings(lines, pipelineDiffLabels.label, before?.labels ?? [], after.labels)
   diffKeyed(
     lines, before?.artifacts ?? [], after.artifacts,
-    (artifact) => String(artifact.name), artifactWords,
+    (artifact) => String(artifact.name), pipelineArtifactLineWords,
   )
   diffKeyed(
     lines, before?.stages ?? [], after.stages,
-    (stage) => String(stage.name), (stage) => stageWords(project, stage),
+    (stage) => String(stage.name), (stage) => pipelineStageLineWords(project, stage),
   )
   diffKeyed(
     lines, before?.relations ?? [], after.relations,
-    (relation) => `${relation.name}|${relation.from}|${relation.to}|${relation.kind}`, relationWords,
+    (relation) => `${relation.name}|${relation.from}|${relation.to}|${relation.kind}`, pipelineRelationLineWords,
   )
 
   const beforeStandards = new Map((before?.standards ?? []).map((standard) => [String(standard.name), standard]))
@@ -342,79 +295,44 @@ const diffDirection = (
     const name = String(old.name)
     const now = afterStandards.get(name)
     if (now === undefined) {
-      removeLine(lines, standardWords(project, old))
-      for (const rule of old.rules) removeLine(lines, ruleWords(name, rule))
+      removeLine(lines, pipelineStandardLineWords(project, old))
+      for (const rule of old.rules) removeLine(lines, pipelineRuleLineWords(name, rule))
       continue
     }
     if (JSON.stringify(old) === JSON.stringify(now)) continue
-    diffSummaryLines(lines, `Standard ${name} summary`, old.summary, now.summary)
-    diffText(lines, `Standard ${name} brief`, String(old.brief), String(now.brief))
+    diffSummaryLines(lines, pipelineStandardFieldLabelWords(name, 'summary'), old.summary, now.summary)
+    diffText(lines, pipelineStandardFieldLabelWords(name, 'brief'), String(old.brief), String(now.brief))
     if (JSON.stringify(old.scope) !== JSON.stringify(now.scope))
-      diffText(lines, `Standard ${name} scope`, scopeWords(project, old.scope), scopeWords(project, now.scope))
-    diffKeyed(lines, old.rules, now.rules, (rule) => String(rule.name), (rule) => ruleWords(name, rule))
+      diffText(lines, pipelineStandardFieldLabelWords(name, 'scope'),
+        pipelineScopeWords(project, old.scope), pipelineScopeWords(project, now.scope))
+    diffKeyed(lines, old.rules, now.rules, (rule) => String(rule.name), (rule) => pipelineRuleLineWords(name, rule))
   }
   for (const now of after.standards) {
     if (beforeStandards.has(String(now.name))) continue
-    addLine(lines, standardWords(project, now))
-    for (const rule of now.rules) addLine(lines, ruleWords(String(now.name), rule))
+    addLine(lines, pipelineStandardLineWords(project, now))
+    for (const rule of now.rules) addLine(lines, pipelineRuleLineWords(String(now.name), rule))
   }
 }
-
-const sourceWords = (source: Direction['source']): string =>
-  source._tag === 'Local'
-    ? 'Local'
-    : `Company · ${source.repository} · ${source.commit} · ${source.folder}`
 
 type RoleLike = Extract<ProposalValue, { readonly _tag: 'Role' | 'Responsibility' }>
 const roleLikeOf = (value: ProposalValue | undefined): RoleLike | undefined =>
   value?._tag === 'Role' || value?._tag === 'Responsibility' ? value : undefined
-const roleHeadingOf = (project: Project, value: RoleLike): string =>
-  value._tag === 'Role' ? String(value.name) : roleNameOf(project, value.role)
 
 const diffRole = (
   lines: PipelineDiffLine[], project: Project, beforeValue: ProposalValue | undefined, after: RoleLike,
 ): void => {
   const before = roleLikeOf(beforeValue)
-  diffText(lines, 'Role', before === undefined ? undefined : roleHeadingOf(project, before), roleHeadingOf(project, after))
-  diffText(lines, 'Icon', before?.icon, after.icon)
-  diffSummaryLines(lines, 'Summary', before?.summary, after.summary)
-  diffText(lines, 'Introduction', before?.introduction, after.introduction)
-  diffStrings(lines, 'Duty', before?.duties ?? [], after.duties)
+  diffText(lines, pipelineDiffLabels.role,
+    before === undefined ? undefined : pipelineRoleHeadingWords(project, before),
+    pipelineRoleHeadingWords(project, after))
+  diffText(lines, pipelineDiffLabels.icon, before?.icon, after.icon)
+  diffSummaryLines(lines, pipelineDiffLabels.summary, before?.summary, after.summary)
+  diffText(lines, pipelineDiffLabels.introduction, before?.introduction, after.introduction)
+  diffStrings(lines, pipelineDiffLabels.duty, before?.duties ?? [], after.duties)
 }
 
-const subscriptionLabel = (
-  plan: Pick<StaffingPlan, 'subscriptions'> | undefined, key: Of<typeof SubscriptionKey>,
-): string => {
-  const subscription = plan?.subscriptions.get(key)
-  return subscription === undefined ? String(key) : `${subscription.plan} · ${subscription.account}`
-}
-
-const subscriptionLine = (subscription: Subscription): string => {
-  const sessions = subscription.sessions._tag === 'Limited'
-    ? `${subscription.sessions.max} sessions`
-    : 'Unlimited sessions'
-  return `Subscription: ${subscription.key} · ${subscription.plan} · ${subscription.account} · ` +
-    `window ${subscription.usageWindow} minutes · ${sessions} · estimate ${estimateWords(subscription.estimate)}`
-}
-
-const staffAllLines = (
-  project: Project,
-  plan: Pick<StaffingPlan, 'subscriptions'>,
-  member: Staff,
-): readonly string[] => {
-  const label = (field: string) => `${field} (${member.name})`
-  return [
-    `Staff: ${member.name}`,
-    `${label('Model')}: ${member.model}`,
-    `${label('Roles')}: ${member.roles.map((role) => roleNameOf(project, role)).join(', ')}`,
-    `${label('Launch')}: ${member.launch}`,
-    `${label(staffInstructionLabel)}: ${staffInstructionWords(member)}`,
-    `${label('Subagents')}: ${subagentsWords(project, member)}`,
-    `${label('Subscription')}: ${subscriptionLabel(plan, member.subscription)}`,
-    `${label('Checks')}: ${member.checks.map((check) => check._tag).join(', ')}`,
-    `${label('Why')}: ${member.why}`,
-  ]
-}
+const subscriptionLine = (subscription: Subscription): Of<typeof Words> =>
+  pipelineSubscriptionLineWords(subscription, String(estimateWords(subscription.estimate)))
 
 const diffStaffing = (
   lines: PipelineDiffLine[], project: Project, beforeValue: ProposalValue | undefined,
@@ -423,38 +341,39 @@ const diffStaffing = (
   const before = beforeValue?._tag === 'Staffing' ? beforeValue : undefined
   if (before === undefined) {
     for (const member of after.staff.values())
-      for (const text of staffAllLines(project, after, member)) addLine(lines, text)
+      for (const text of pipelineStaffAllLines(project, after, member, subagentsWords(project, member))) addLine(lines, text)
     for (const subscription of after.subscriptions.values()) addLine(lines, subscriptionLine(subscription))
     return
   }
   for (const [key, old] of before.staff) {
     const now = after.staff.get(key)
     if (now === undefined) {
-      for (const text of staffAllLines(project, before, old)) removeLine(lines, text)
+      for (const text of pipelineStaffAllLines(project, before, old, subagentsWords(project, old)))
+        removeLine(lines, text)
       continue
     }
     if (JSON.stringify(old) === JSON.stringify(now)) continue
     const oldName = String(old.name)
     const newName = String(now.name)
-    const at = (field: string) => `${field} (${newName})`
-    if (oldName !== newName) diffText(lines, 'Staff name', oldName, newName)
-    diffText(lines, at('Model'), String(old.model), String(now.model))
-    diffText(lines, at('Roles'),
-      old.roles.map((role) => roleNameOf(project, role)).join(', '),
-      now.roles.map((role) => roleNameOf(project, role)).join(', '))
-    diffText(lines, at('Launch'), String(old.launch), String(now.launch))
+    const at = (field: string) => pipelineStaffFieldLabelWords(field, newName)
+    if (oldName !== newName) diffText(lines, pipelineDiffLabels.staffName, oldName, newName)
+    diffText(lines, at(pipelineDiffLabels.model), String(old.model), String(now.model))
+    diffText(lines, at(pipelineDiffLabels.roles),
+      pipelineRoleListWords(project, old.roles),
+      pipelineRoleListWords(project, now.roles))
+    diffText(lines, at(pipelineDiffLabels.launch), String(old.launch), String(now.launch))
     diffText(lines, at(staffInstructionLabel), staffInstructionWords(old), staffInstructionWords(now))
-    diffText(lines, at('Subagents'), subagentsWords(project, old), subagentsWords(project, now))
-    diffText(lines, at('Subscription'),
-      subscriptionLabel(before, old.subscription), subscriptionLabel(after, now.subscription))
-    diffText(lines, at('Checks'),
-      old.checks.map((check) => check._tag).join(', '),
-      now.checks.map((check) => check._tag).join(', '))
-    diffText(lines, at('Why'), String(old.why), String(now.why))
+    diffText(lines, at(pipelineDiffLabels.subagents), subagentsWords(project, old), subagentsWords(project, now))
+    diffText(lines, at(pipelineDiffLabels.subscription),
+      pipelineSubscriptionLabelWords(before, old.subscription),
+      pipelineSubscriptionLabelWords(after, now.subscription))
+    diffText(lines, at(pipelineDiffLabels.checks),
+      pipelineCheckListWords(old.checks), pipelineCheckListWords(now.checks))
+    diffText(lines, at(pipelineDiffLabels.why), String(old.why), String(now.why))
   }
   for (const [key, now] of after.staff) {
     if (before.staff.has(key)) continue
-    for (const text of staffAllLines(project, after, now)) addLine(lines, text)
+    for (const text of pipelineStaffAllLines(project, after, now, subagentsWords(project, now))) addLine(lines, text)
   }
   for (const [key, old] of before.subscriptions) {
     const now = after.subscriptions.get(key)
@@ -559,14 +478,16 @@ const cardNode = (
   card: PipelineCard,
   onOpen: (key: Proposal['key']) => void,
 ): ReturnType<typeof html> => {
-  const risk = card.risk === undefined ? undefined : riskWords(card.risk)
-  const label = `${card.kind} · ${card.title} · by ${card.author}${risk === undefined ? '' : ` · ${risk}`}`
+  const risk = card.risk === undefined ? undefined : pipelineRiskWords(card.risk)
+  const kindRisk = pipelineKindRiskParts(card.kind, risk)
+  const label = pipelineCardLabelWords(card.kind, String(card.title), String(card.author), risk)
   const className = `cc${card.stage === 'WaitingForOwner' ? ' you' : ''}`
-  const body = html`<span class="ck2">${card.kind}${risk === undefined ? null : html` · <b>${risk}</b>`}</span>
+  const body = html`<span class="ck2">${kindRisk.kind}${kindRisk.risk === undefined
+    ? null : html`${kindRisk.separator}<b>${kindRisk.risk}</b>`}</span>
     <b>${card.title}</b>
-    <small>by ${card.author}</small>`
+    <small>${pipelineByAuthorWords(String(card.author))}</small>`
   return canOpenDiff(card)
-    ? html`<button class=${className} type="button" aria-label=${`${label}. Open the change diff.`}
+    ? html`<button class=${className} type="button" aria-label=${pipelineOpenDiffWords(label)}
         title=${label} onClick=${() => onOpen(card.key)}>${body}</button>`
     : html`<div class=${className} aria-label=${label} title=${label}>${body}</div>`
 }
@@ -577,12 +498,14 @@ const stackNode = (
 ): ReturnType<typeof html> => {
   const cards = column.cards
   const first = cards[0]!
-  const label = `${cards.length} changes in ${column.label}`
-  const summary = cards.map((card) => `${card.title} · ${card.kind}, by ${card.author}`).join('\n')
+  const label = pipelineStackAriaWords(cards.length, column.label)
+  const summary = pipelineStackSummaryWords(cards.map((card) => ({
+    title: String(card.title), kind: card.kind, author: String(card.author),
+  })))
   return html`<div class="cstack" tabIndex=${0} aria-label=${label} title=${summary}>
     ${cardNode(first, onOpen)}
-    <span class="more">+${cards.length - 1} more</span>
-    <ul class="pipe-stack-list" role="list" aria-label=${`Changes in ${column.label}`}>
+    <span class="more">${pipelineMoreWords(cards.length - 1)}</span>
+    <ul class="pipe-stack-list" role="list" aria-label=${pipelineStackListAriaWords(column.label)}>
       ${cards.map((card, index) => html`<li key=${`${card.key}:${index}`}>${cardNode(card, onOpen)}</li>`)}
     </ul>
   </div>`
@@ -607,15 +530,15 @@ const diffModal = (
     headingAside: null,
     onClose,
     children: html`
-      ${risk === undefined ? null : html`<p class="decision"><span class="chip">${riskWords(risk)}</span></p>`}
+      ${risk === undefined ? null : html`<p class="decision"><span class="chip">${pipelineRiskWords(risk)}</span></p>`}
       ${summary === undefined ? null : html`<div>${summaryView({ summary })}</div>`}
-      ${why.length === 0 ? null : html`<section aria-label="Why"><h4>Why</h4>
+      ${why.length === 0 ? null : html`<section aria-label=${pipelineModalWhyWords}><h4>${pipelineModalWhyWords}</h4>
         ${why.map((words, index) => html`<p key=${index} class="muted">${words}</p>`)}</section>`}
-      <section aria-label="The change"><h4>The change</h4>
+      <section aria-label=${pipelineModalChangeWords}><h4>${pipelineModalChangeWords}</h4>
         ${diff.length === 0
-          ? html`<p class="muted">No change to the accepted guidance.</p>`
+          ? html`<p class="muted">${pipelineNoChangeWords}</p>`
           : html`<div class="diff">${diff.map((line, index) =>
-            html`<div key=${index} class=${line.kind === 'add' ? 'add' : 'del'}>${line.kind === 'add' ? '+ ' : '− '}${line.text}</div>`)}</div>`}
+            html`<div key=${index} class=${line.kind === 'add' ? 'add' : 'del'}>${pipelineDiffMarkedWords(line.kind, String(line.text))}</div>`)}</div>`}
       </section>
       <p class="muted tell-host">${tellHostWords('decide')}</p>
     `,
@@ -626,13 +549,13 @@ function WorkPipeline({ project, guidance }: WorkPipelineProps) {
   const [folded, setFolded] = useState(false)
   const [selected, setSelected] = useState<Proposal['key'] | null>(null)
   const selection = selectPipeline(project, guidance)
-  const header = pipelineHeaderWords(selection.cards.length, selection.waiting.length)
+  const header = pipelineHeaderParts(selection.cards.length, selection.waiting.length)
   const selectedProposal = selected === null ? undefined : project.proposals.get(selected)
   const open = (key: Proposal['key']) => setSelected(key)
-  return html`<section class=${`panel pipe${folded ? ' shut' : ''}`} aria-label="Pipeline">
+  return html`<section class=${`panel pipe${folded ? ' shut' : ''}`} aria-label=${pipelineHeadingWords}>
     <button class="pipet" type="button" aria-expanded=${!folded} aria-controls="pipeline-list"
-      aria-label=${header} onClick=${() => setFolded(!folded)}>
-      <span>Pipeline</span><span class="ro">${header.slice('Pipeline'.length)}</span>
+      aria-label=${header.words} onClick=${() => setFolded(!folded)}>
+      <span>${header.heading}</span><span class="ro">${header.detail}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
     </button>
     <div class="plw"><div class="pli">
@@ -643,7 +566,7 @@ function WorkPipeline({ project, guidance }: WorkPipelineProps) {
             <span class=${`cnt${column.stage === 'WaitingForOwner' && column.cards.length > 0 ? ' warm' : ''}`}>
               ${column.cards.length}</span></div>
           ${column.cards.length === 0
-            ? html`<p class="empty">Nothing here</p>`
+            ? html`<p class="empty">${pipelineEmptyStageWords}</p>`
             : column.cards.length === 1
               ? cardNode(column.cards[0]!, open)
               : stackNode(column, open)}

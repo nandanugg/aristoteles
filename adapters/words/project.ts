@@ -10,7 +10,7 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
@@ -1073,3 +1073,274 @@ export const connectionTimeWords = (at: number): string =>
   }).format(new Date(at))
 export const connectionNotUpdatingWords = (time: string): string =>
   `Not updating since ${time} · retrying`
+// ---- pipeline bar
+// The pipeline bar's owner-facing wording: stages, cards, header, diff labels and lines.
+// The page composes no shown string itself.
+type PipelineKindTag = 'Direction' | 'Role' | 'Responsibility' | 'Staffing'
+type PipelineStageTag = 'Drafting' | 'Reviewing' | 'WaitingForOwner'
+type PipelineRoleLike = Extract<ProposalValue, { readonly _tag: 'Role' | 'Responsibility' }>
+
+export const pipelineHeadingWords = 'Pipeline'
+
+export const pipelineStageWords = (stage: PipelineStageTag): string => {
+  switch (stage) {
+    case 'Drafting': return 'Drafting'
+    case 'Reviewing': return 'Reviewing'
+    case 'WaitingForOwner': return 'Waits for you'
+  }
+}
+
+export const pipelineKindWords = (kind: PipelineKindTag): string => {
+  switch (kind) {
+    case 'Direction': return 'Direction'
+    case 'Role': return 'Role'
+    case 'Responsibility': return 'Responsibility'
+    case 'Staffing': return 'Staffing'
+  }
+}
+
+export const pipelineHeaderParts = (changes: number, waits: number): {
+  readonly heading: string
+  readonly detail: string
+  readonly words: Of<typeof Words>
+} => {
+  const change = `${changes} change${changes === 1 ? '' : 's'}`
+  const wait = waits > 0 ? ` · ${waits} wait${waits === 1 ? '' : 's'} for you` : ''
+  const detail = ` · ${change}${wait}`
+  return { heading: pipelineHeadingWords, detail, words: Words.make(`${pipelineHeadingWords}${detail}`) }
+}
+export const pipelineHeaderWords = (changes: number, waits: number): Of<typeof Words> =>
+  pipelineHeaderParts(changes, waits).words
+
+export const pipelineAuthorYouWords = (): Of<typeof Words> => Words.make('you')
+
+export const pipelineRiskWords = (risk: Risk): string =>
+  risk._tag === 'Major' ? `Major — ${risk.why}` : 'Minor'
+
+export const pipelineKindRiskParts = (
+  kind: PipelineKindTag, risk: string | undefined,
+): { readonly kind: string; readonly separator: string; readonly risk: string | undefined } => ({
+  kind: pipelineKindWords(kind),
+  separator: risk === undefined ? '' : ' · ',
+  risk,
+})
+
+export const pipelineByAuthorWords = (author: string): string => `by ${author}`
+
+export const pipelineCardLabelWords = (
+  kind: PipelineKindTag, title: string, author: string, risk: string | undefined = undefined,
+): string => `${pipelineKindWords(kind)} · ${title} · ${pipelineByAuthorWords(author)}` +
+  (risk === undefined ? '' : ` · ${risk}`)
+
+export const pipelineOpenDiffWords = (label: string): string => `${label}. Open the change diff.`
+
+export const pipelineStackAriaWords = (count: number, column: string): string =>
+  `${count} changes in ${column}`
+export const pipelineStackListAriaWords = (column: string): string => `Changes in ${column}`
+export const pipelineStackSummaryWords = (
+  cards: readonly {
+    readonly title: string
+    readonly kind: PipelineKindTag
+    readonly author: string
+  }[],
+): string => cards.map((card) =>
+  `${card.title} · ${pipelineKindWords(card.kind)}, by ${card.author}`).join('\n')
+export const pipelineMoreWords = (count: number): string => `+${count} more`
+
+export const pipelineEmptyStageWords = 'Nothing here'
+export const pipelineModalWhyWords = 'Why'
+export const pipelineModalChangeWords = 'The change'
+export const pipelineNoChangeWords = 'No change to the accepted guidance.'
+export const pipelineDiffMarkedWords = (kind: 'add' | 'remove', text: string): string =>
+  kind === 'add' ? `+ ${text}` : `− ${text}`
+
+export const pipelineDiffLabels = {
+  name: 'Name',
+  summary: 'Summary',
+  brief: 'Brief',
+  source: 'Source',
+  label: 'Label',
+  role: 'Role',
+  icon: 'Icon',
+  introduction: 'Introduction',
+  duty: 'Duty',
+  staffName: 'Staff name',
+  staff: 'Staff',
+  model: 'Model',
+  roles: 'Roles',
+  launch: 'Launch',
+  subagents: 'Subagents',
+  subscription: 'Subscription',
+  checks: 'Checks',
+  why: 'Why',
+} as const
+
+export const pipelineDiffFieldWords = (label: string, value: string): Of<typeof Words> =>
+  Words.make(`${label}: ${value}`)
+export const pipelineDiffPointLabelWords = (label: string): string => `${label} point`
+export const pipelineDiffPointWords = (label: string, point: string): Of<typeof Words> =>
+  pipelineDiffFieldWords(pipelineDiffPointLabelWords(label), point)
+
+export const pipelineStandardFieldLabelWords = (
+  name: string, field: 'summary' | 'brief' | 'scope',
+): string => {
+  switch (field) {
+    case 'summary': return `Standard ${name} summary`
+    case 'brief': return `Standard ${name} brief`
+    case 'scope': return `Standard ${name} scope`
+  }
+}
+
+export const pipelineRoleNameWords = (project: Project, key: Of<typeof RoleKey>): string => {
+  const role = roleOf(project.roles, key)
+  return role === undefined ? String(key) : String(role.name)
+}
+
+export const pipelineRoleHeadingWords = (project: Project, value: PipelineRoleLike): string =>
+  value._tag === 'Role' ? String(value.name) : pipelineRoleNameWords(project, value.role)
+
+export const pipelineRoleListWords = (
+  project: Project, roles: readonly Of<typeof RoleKey>[],
+): string => roles.map((role) => pipelineRoleNameWords(project, role)).join(', ')
+
+export const pipelineScopeWords = (
+  project: Project, scope: Direction['standards'][number]['scope'],
+): string => scope._tag === 'Everywhere'
+  ? 'Everywhere'
+  : [
+    `role ${scope.role._tag === 'Anyone' ? 'anyone' : pipelineRoleNameWords(project, scope.role.key)}`,
+    ...scope.labels.map((label) => `${label.name}=${label.value}`),
+  ].join(' · ')
+
+export const pipelineWhereWords = (where: Direction['stages'][number]['where']): string =>
+  where._tag === 'Project'
+    ? 'in the project'
+    : where._tag === 'File'
+      ? String(where.file)
+      : `${where.file}:${where.lines.first}–${where.lines.last}`
+
+export const pipelineQuotePlaceWords = (quote: {
+  readonly file: unknown
+  readonly lines: { readonly first: unknown; readonly last: unknown }
+}): string => `${quote.file}:${quote.lines.first}–${quote.lines.last}`
+
+export const pipelineRuleLineWords = (
+  standardName: string, rule: Direction['standards'][number]['rules'][number],
+): Of<typeof Words> => {
+  const verification = rule.verification._tag === 'Command'
+    ? `command ${rule.verification.text}`
+    : `prompt ${rule.verification.question} (${pipelineQuotePlaceWords(rule.verification.source)}: ${rule.verification.source.text})`
+  const example = (item: Direction['standards'][number]['rules'][number]['examples']['holds'][number]): string =>
+    item._tag === 'Quote' ? `${pipelineQuotePlaceWords(item)} ${item.text}` : String(item.text)
+  const holds = rule.examples.holds.map(example).join(' | ')
+  const breaks = rule.examples.breaks.map(example).join(' | ')
+  const known = rule.knownBreaks.length === 0
+    ? ''
+    : ` · known breaks: ${rule.knownBreaks.map((quote) => `${pipelineQuotePlaceWords(quote)} ${quote.text}`).join(' | ')}`
+  return Words.make(`Rule: ${standardName} / ${rule.name} · ${rule.brief} · ${verification} · holds: ${holds} · breaks: ${breaks}${known}`)
+}
+
+export const pipelineArtifactLineWords = (artifact: Direction['artifacts'][number]): Of<typeof Words> =>
+  Words.make(`Artifact: ${artifact.name} · ${artifact.access} · ${artifact.count} · ${artifact.brief}`)
+
+export const pipelineStageLineWords = (
+  project: Project, stage: Direction['stages'][number],
+): Of<typeof Words> =>
+  Words.make(`Stage: ${stage.name} · role ${pipelineRoleNameWords(project, stage.role)} · ${stage.brief} · ${pipelineWhereWords(stage.where)}`)
+
+export const pipelineRelationLineWords = (relation: Direction['relations'][number]): Of<typeof Words> =>
+  Words.make(`Relation: ${relation.name} · ${relation.from} → ${relation.to} · ${relation.kind} · ` +
+    `${summaryWords(relation.summary)} · hands over: ${relation.handsOver} · expects back: ${relation.expectsBack}`)
+
+export const pipelineStandardLineWords = (
+  project: Project, standard: Direction['standards'][number],
+): Of<typeof Words> =>
+  Words.make(`Standard: ${standard.name} · ${summaryWords(standard.summary)} · brief: ${standard.brief} · ` +
+    `scope: ${pipelineScopeWords(project, standard.scope)}`)
+
+export const pipelineSourceValueWords = (source: Direction['source']): string =>
+  source._tag === 'Local'
+    ? 'Local'
+    : `Company · ${source.repository} · ${source.commit} · ${source.folder}`
+
+export const pipelineStaffFieldLabelWords = (field: string, name: string): string =>
+  `${field} (${name})`
+
+export const pipelineCheckListWords = (checks: readonly { readonly _tag: string }[]): string =>
+  checks.map((check) => check._tag).join(', ')
+
+export const pipelineSubscriptionLabelWords = (
+  plan: Pick<StaffingPlan, 'subscriptions'> | undefined, key: Subscription['key'],
+): string => {
+  const subscription = plan?.subscriptions.get(key)
+  return subscription === undefined ? String(key) : `${subscription.plan} · ${subscription.account}`
+}
+
+export const pipelineSubscriptionLineWords = (
+  subscription: Subscription, estimate: string,
+): Of<typeof Words> => {
+  const sessions = subscription.sessions._tag === 'Limited'
+    ? `${subscription.sessions.max} sessions`
+    : 'Unlimited sessions'
+  return Words.make(`${pipelineDiffLabels.subscription}: ${subscription.key} · ${subscription.plan} · ${subscription.account} · ` +
+    `window ${subscription.usageWindow} minutes · ${sessions} · estimate ${estimate}`)
+}
+
+export const pipelineStaffAllLines = (
+  project: Project,
+  plan: Pick<StaffingPlan, 'subscriptions'>,
+  member: Staff,
+  subagents: string,
+): readonly Of<typeof Words>[] => {
+  const label = (field: string) => pipelineStaffFieldLabelWords(field, String(member.name))
+  return [
+    pipelineDiffFieldWords(pipelineDiffLabels.staff, String(member.name)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.model), String(member.model)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.roles), pipelineRoleListWords(project, member.roles)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.launch), String(member.launch)),
+    pipelineDiffFieldWords(label(staffInstructionLabel), staffInstructionWords(member)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.subagents), subagents),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.subscription), pipelineSubscriptionLabelWords(plan, member.subscription)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.checks), pipelineCheckListWords(member.checks)),
+    pipelineDiffFieldWords(label(pipelineDiffLabels.why), String(member.why)),
+  ]
+}
+
+// ---- sidebar
+// The left sidebar's owner-facing wording: finished tasks and display settings.
+export const sidebarHeadingWords = 'Finished tasks and display'
+export const sidebarCloseWords = 'Close'
+export const sidebarFinishedHeadingWords = 'Finished tasks'
+export const sidebarFinishedEmptyWords = 'Nothing finished yet.'
+export const sidebarOlderWorkWords = 'Older work: ask the host'
+export const sidebarDisplayHeadingWords = 'Display'
+export const sidebarDisplayNoteWords = 'How this page looks and sounds in this browser only.'
+export const sidebarThemeLabelWords = 'Theme'
+export const sidebarAnimationLabelWords = 'Animation'
+export const sidebarAnimationNoteWords = 'Moving work, glowing warnings, fading cards.'
+export const sidebarSoundLabelWords = 'Sound on alerts'
+export const sidebarSoundNoteWords = 'Plays a chime for the events you pick below.'
+export const sidebarAlertEventsLegendWords = 'Which events chime'
+export const sidebarTestSoundWords = 'Play the alert sound'
+
+export const sidebarThemeOptions = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const satisfies readonly {
+  readonly value: 'system' | 'light' | 'dark'
+  readonly label: string
+}[]
+
+export const sidebarAlertEventWords = {
+  you: 'Something waits for you',
+  down: 'A staff member stops answering',
+  raise: 'A task is raised',
+  ticket: 'A ticket is finished',
+} as const satisfies Readonly<Record<'you' | 'down' | 'raise' | 'ticket', string>>
+
+export const finishedTimeWords = (at: number): string =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
+
+export const finishedTaskLineWords = (ticketTitle: string, at: number): string =>
+  `${ticketTitle} · ${finishedTimeWords(at)}`

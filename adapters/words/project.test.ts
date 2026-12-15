@@ -7,8 +7,11 @@ import { journalGuidance } from '../../core/services/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import {
-  actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, staffInstructionLabel,
-  staffInstructionWords, tellHostWords, withStaffBrief,
+  actMoveWords, finishedTaskLineWords, finishedTimeWords, pipelineCardLabelWords, pipelineDiffFieldWords,
+  pipelineDiffLabels, pipelineDiffMarkedWords, pipelineHeaderWords, pipelineRiskWords,
+  pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords,
+  relayedActWords, sidebarAlertEventWords, sidebarHeadingWords, sidebarThemeOptions,
+  staffInstructionLabel, staffInstructionWords, tellHostWords, withStaffBrief,
 } from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
@@ -102,4 +105,35 @@ test('relayed act words name every new move and state the applied event without 
   expect(words).toContain('Applied in event 4')
   expect(words).not.toContain('Risk')
   expect(words).not.toContain('Asked')
+})
+
+test('pipeline words cover stage labels, header plurals, cards, risk and diff lines', () => {
+  expect(pipelineStageWords('Drafting')).toBe('Drafting')
+  expect(pipelineStageWords('Reviewing')).toBe('Reviewing')
+  expect(pipelineStageWords('WaitingForOwner')).toBe('Waits for you')
+  expect(String(pipelineHeaderWords(0, 0))).toBe('Pipeline · 0 changes')
+  expect(String(pipelineHeaderWords(1, 0))).toBe('Pipeline · 1 change')
+  expect(String(pipelineHeaderWords(1, 1))).toBe('Pipeline · 1 change · 1 wait for you')
+  expect(String(pipelineHeaderWords(3, 2))).toBe('Pipeline · 3 changes · 2 waits for you')
+  expect(pipelineCardLabelWords('Direction', 'Delivery', 'Lead', 'Major — Reason.'))
+    .toBe('Direction · Delivery · by Lead · Major — Reason.')
+  expect(pipelineRiskWords({ _tag: 'Minor' })).toBe('Minor')
+  expect(pipelineRiskWords({ _tag: 'Major', why: Rationale.make('Reason.') })).toBe('Major — Reason.')
+  expect(pipelineStandardFieldLabelWords('Evidence', 'summary')).toBe('Standard Evidence summary')
+  expect(String(pipelineDiffFieldWords(pipelineDiffLabels.source, 'Local'))).toBe('Source: Local')
+  expect(pipelineDiffMarkedWords('remove', 'Old line')).toBe('− Old line')
+})
+
+test('sidebar words cover headings, theme labels, alert event words and finished lines', () => {
+  expect(sidebarHeadingWords).toBe('Finished tasks and display')
+  expect(sidebarThemeOptions.map(({ value, label }) => [value, label])).toEqual([
+    ['system', 'System'], ['light', 'Light'], ['dark', 'Dark'],
+  ])
+  expect(sidebarAlertEventWords).toEqual({
+    you: 'Something waits for you',
+    down: 'A staff member stops answering',
+    raise: 'A task is raised',
+    ticket: 'A ticket is finished',
+  })
+  expect(finishedTaskLineWords('Delivery', 0)).toBe(`Delivery · ${finishedTimeWords(0)}`)
 })
