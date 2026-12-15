@@ -181,6 +181,27 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   The maintainer runs a private-name check before every push.
 - **Pushing.** Agents never push. Commit one concern per commit; the maintainer pushes.
 
+## Test layers
+
+Each claim is proven once, in the cheapest layer that can prove it. Do not prove it again in
+another layer.
+
+| Layer | Proves | Where |
+| --- | --- | --- |
+| Types | An illegal state cannot be written down: unions, brands, required shapes. | the schemas; `bun run typecheck` |
+| Model | An illegal sequence cannot happen: ordering, two actors, stale reads, retries. One claim, one guard, one mutant. | `core/model/checks/` |
+| Bridge | The engine does what the model says: the model's own traces replayed through real moves. | `core/derived/project/replay/derivation-conformance.test.ts` and the trace replays |
+| Unit | One local mechanism works: a function, an adapter, a wording, a page control. | beside the code |
+| End to end | A screen or command runs through once, as a smoke test. One per flow. | `test/` |
+
+- Make a state illegal in the types before testing for it. A test that only checks that a bad value
+  is refused, where a type could make that value unwritable, is the wrong layer.
+- A sequence claim gets a model check, and the bridge replays its traces. Do not hand-build a
+  scenario replay of a sequence the model owns.
+- Do not name a test after a round or a bug. Name it after the claim it proves.
+- Before deleting a test, map its claim to the layer that now proves it. A claim with no other
+  owner gets a model check or a unit test first.
+
 ## Commands
 
 - `bun run typecheck`: the engine and page typechecks.
