@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test'
 import { dirname, join } from 'node:path'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { Direction, OptionIndex, taskCommandRules, type Project } from '../../core/schema/project.ts'
+import { Direction, OptionIndex, taskCommandRules, type CommandOutcome, type Project } from '../../core/schema/project.ts'
 import type { CommandRecord, Journal } from '../../core/services/project.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
 import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { open, staffInput, withJournal } from '../store/project.probe.ts'
 import { promptDirection, resultInput, taskKey, toWorking } from '../store/task.probe.ts'
-import { readCommandCapture } from './project-commands.ts'
+import { readCommandCapture, reserveCommandCapture, saveCommandCapture } from './project-commands.ts'
 
 const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
@@ -129,4 +129,28 @@ test('Killing a child process holding a reserveCommandCapture lock with SIGKILL 
       child.kill('SIGKILL')
       yield* Effect.promise(() => child.exited)
     }
+  })))), 30_000)
+
+test('Command captures persist in the journal store so deleting .work/command-receipts preserves a saved capture', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'output'), '7')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, mixedDirection("printf 'saved\\n' >> runs"))
+    yield* staffInput(journal, resultInput(working.state.read))
+    const [receipt] = receiptsFor(journal, yield* readOpenProject(journal))
+    if (!receipt || receipt.rule.verification._tag !== 'Command') throw new Error('Expected a command receipt')
+    const commands = liveTaskCommands(directory)
+    const reserved = yield* reserveCommandCapture(directory, receipt)
+    if (reserved._tag !== 'Reserved') throw new Error('Expected a fresh command reservation')
+    const observed = yield* commands.run(receipt.rule.verification)
+    const outcome: CommandOutcome = {
+      _tag: 'Holds',
+      evidence: { source: { _tag: 'None' }, observed },
+      criterion: receipt.rule,
+    }
+    yield* saveCommandCapture(directory, receipt, outcome).pipe(Effect.ensuring(reserved.release))
+    rmSync(join(directory, '.work', 'command-receipts'), { recursive: true, force: true })
+    expect(existsSync(join(directory, '.work', 'command-receipts'))).toBe(false)
+    expect(yield* readCommandCapture(directory, receipt)).toEqual({ _tag: 'Captured', outcome })
   })))), 30_000)
