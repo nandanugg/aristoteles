@@ -4,7 +4,9 @@ import { Proposal, Staff } from '../../core/schema/project.ts'
 import { journalGuidance } from '../../core/services/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { proposalStateWords, projectIntroductionWords } from './project.ts'
+import {
+  proposalStateWords, projectIntroductionWords, staffInstructionLabel, staffInstructionWords, withStaffBrief,
+} from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
 const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
@@ -27,6 +29,17 @@ const introduction = (member: Staff) => withJournal((path) => Effect.runPromise(
   if (live?._tag !== 'Live') throw new Error('Expected a live session')
   return String(projectIntroductionWords(project, journalGuidance(journal).snapshot(), live, project.read))
 }))))
+
+test('the custom instruction wording is one label with Present text or None', () => {
+  const text = 'Keep each answer under 200 lines.'
+  const present = Schema.decodeUnknownSync(Staff)({ ...staff, brief: { _tag: 'Present', text } })
+  const none = Schema.decodeUnknownSync(Staff)({ ...staff, brief: { _tag: 'None' } })
+  expect(staffInstructionLabel).toBe('Custom instruction')
+  expect(staffInstructionWords(present)).toBe(text)
+  expect(staffInstructionWords(none)).toBe('None')
+  expect(withStaffBrief('Prompt', present)).toBe(`Prompt\n\nCustom instruction: ${text}`)
+  expect(withStaffBrief('Prompt', none)).toBe('Prompt')
+})
 
 test('a Present staff brief prints its custom instruction in the session introduction', async () => {
   const text = 'Keep each answer under 200 lines.'

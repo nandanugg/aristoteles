@@ -6,6 +6,7 @@ import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
 import { Address, Name, type Of, type Staff as ProjectStaff } from '../../core/schema/project.ts'
 import { guideText } from '../../guides/registry.ts'
+import { withStaffBrief } from '../words/project.ts'
 
 export const NONCE_ENV = 'ARISTOTELES_LAUNCH_NONCE'
 export const PROJECT_ENV = 'ARISTOTELES_BOOTSTRAP_PROJECT'
@@ -173,8 +174,6 @@ export const stopRequestPane = (dir: string, launch: string, pane: string): 'Don
   return 'Unavailable'
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
-export const withStaffBrief = (prompt: string, staff: Pick<ProjectStaff, 'brief'>): string =>
-  staff.brief._tag === 'Present' ? `${prompt}\n\nCustom instruction: ${staff.brief.text}` : prompt
 const commandFor = (staff: Pick<ProjectStaff, 'launch' | 'model'>, launch: string, prompt: string) => {
   const values = { session: providerSessionLaunchUuid(launch), model: shellWord(staff.model), prompt: shellWord(prompt) }
   const command = withStopHook(staff.launch)

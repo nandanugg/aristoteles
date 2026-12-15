@@ -10,6 +10,7 @@ import { readOpenProject } from '../core/actions/staff-session.ts'
 import {
   Direction, OpeningRole, ProposalKey, ProposalValue, ReadPosition, Staff, StaffingPlan,
 } from '../core/schema/project.ts'
+import { staffInstructionLabel, staffInstructionWords } from '../adapters/words/project.ts'
 import {
   open, owner, ownerInput, session, staff, startFixtureSession, startTestServer, subscription,
   withJournal,
@@ -364,13 +365,21 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
         .toBe('Open checks: Answered, Watched, Stopped, Metered')
       expect(yield* Effect.promise(() => staffSection.getByText('0 of 5', { exact: false }).count())).toBe(0)
       expect(yield* Effect.promise(() => staffSection.getByText('Starts with', { exact: true }).count())).toBe(2)
-      expect(yield* Effect.promise(() => staffSection.getByText('Custom instruction', { exact: true }).count())).toBe(2)
-      expect(yield* Effect.promise(() => staffSection.getByText('None', { exact: true }).count())).toBe(1)
-      expect(yield* Effect.promise(() => hostCard.getByText('None', { exact: true }).count())).toBe(1)
-      expect(yield* Effect.promise(() => trialCard.getByText('Keep the answer brief.', { exact: true }).count())).toBe(1)
+      const noneWords = staffInstructionWords(hostStaff)
+      const presentWords = staffInstructionWords(trialStaff)
+      expect(noneWords).toBe('None')
+      expect(presentWords).toBe('Keep the answer brief.')
+      expect(yield* Effect.promise(() => staffSection.getByText(staffInstructionLabel, { exact: true }).count())).toBe(2)
+      expect(yield* Effect.promise(() => staffSection.getByText(noneWords, { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => hostCard.getByText(staffInstructionLabel, { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => hostCard.getByText(noneWords, { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => trialCard.getByText(staffInstructionLabel, { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => trialCard.getByText(presentWords, { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => trialCard.getByText(noneWords, { exact: true }).count())).toBe(0)
       const howToAdd = yield* Effect.promise(() => staffSection.locator('.howadd').innerText())
       expect(howToAdd).toContain('The host is your first staff member.')
       expect(howToAdd).toContain('tell the host')
+      expect(howToAdd).toContain(`${staffInstructionLabel}: keep each answer under 200 lines.`)
       expect(yield* Effect.promise(() => staffSection.locator('button, input, select, textarea, form').count())).toBe(0)
 
       // Draft the workflow: role cards, relation arrows and the staff sidebar, all read-only.
@@ -527,7 +536,7 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       const activationText = yield* Effect.promise(() => activation.innerText())
       for (const absent of [
         'Approved artifacts', 'Approved files', 'Review activation files', 'activation files',
-        'Settings', 'CLI', 'Custom instruction', 'AGENTS.md',
+        'Settings', 'CLI', staffInstructionLabel, 'AGENTS.md',
         'Read the approved project instructions.', privateText.artifact,
         privateText.directionBrief, privateText.standardLead,
       ]) expect(activationText).not.toContain(absent)

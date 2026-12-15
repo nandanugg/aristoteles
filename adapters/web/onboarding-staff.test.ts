@@ -3,6 +3,7 @@ import { Effect, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
 import { onboardingStaff } from './app/onboarding-staff.ts'
 import { projectStaff, ReadPosition, Staff, staffCheckOrder } from '../../core/schema/project.ts'
+import { staffInstructionLabel, staffInstructionWords } from '../words/project.ts'
 import { create, open, withJournal } from '../../src/store/project.probe.ts'
 
 const renderedText = (node: unknown): string => {
@@ -15,6 +16,33 @@ const renderedText = (node: unknown): string => {
     return renderedText(vnode.props?.children ?? '')
   }
   return ''
+}
+
+// One labelled .sf field's visible text on a staff card, or undefined when absent.
+const fieldText = (node: unknown, label: string): string | undefined => {
+  let found: string | undefined
+  const walk = (current: unknown): void => {
+    if (found !== undefined) return
+    if (Array.isArray(current)) { for (const item of current) walk(item); return }
+    if (current === null || typeof current !== 'object') return
+    const vnode = current as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      return
+    }
+    const props = vnode.props ?? {}
+    const classes = typeof props.class === 'string' ? props.class : ''
+    if (classes.split(/\s+/).includes('sf')) {
+      const children = toChildArray(props.children ?? [])
+      if (renderedText(children[0]).trim() === label) {
+        found = renderedText(children.slice(1)).trim()
+        return
+      }
+    }
+    walk(toChildArray(props.children ?? []))
+  }
+  walk(node)
+  return found
 }
 
 // The state pills an onboarding staff view draws: their classes, visible words and hover title.
@@ -91,16 +119,19 @@ test('onboarding staff cards show a Present custom instruction and None otherwis
     const member = projectStaff(project)[0]
     if (member === undefined) throw new Error('Expected the opening staff member')
     expect(member.brief).toEqual({ _tag: 'None' })
-    const noneText = renderedText(onboardingStaff({ project, events, staff: [member] }))
-    expect(noneText).toContain('Custom instruction')
-    expect(noneText).toContain('None')
+    const noneWords = staffInstructionWords(member)
+    expect(noneWords).toBe('None')
+    const noneView = onboardingStaff({ project, events, staff: [member] })
+    expect(fieldText(noneView, staffInstructionLabel)).toBe(noneWords)
+    expect(renderedText(noneView)).toContain(`${staffInstructionLabel}: keep each answer under 200 lines.`)
 
     const withBrief = Schema.decodeUnknownSync(Staff)({
       ...member,
       brief: { _tag: 'Present', text: 'Keep the answer brief.' },
     })
-    const presentText = renderedText(onboardingStaff({ project, events, staff: [withBrief] }))
-    expect(presentText).toContain('Custom instruction')
-    expect(presentText).toContain('Keep the answer brief.')
-    expect(presentText).not.toContain('None')
+    const presentWords = staffInstructionWords(withBrief)
+    expect(presentWords).toBe('Keep the answer brief.')
+    const presentView = onboardingStaff({ project, events, staff: [withBrief] })
+    expect(fieldText(presentView, staffInstructionLabel)).toBe(presentWords)
+    expect(renderedText(presentView)).not.toContain(noneWords)
   })))))

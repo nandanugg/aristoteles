@@ -17,7 +17,8 @@ import type { Committed, Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
-import { bootstrapPane, observeBootstrap, paneObserved, withStaffBrief } from './bootstrap.ts'
+import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
+import { withStaffBrief } from '../words/project.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
 import { recordSessionChecks, staffSessionOperations, type Sessions } from './staff-session.ts'
@@ -586,8 +587,9 @@ export const projectRuns = (
     try {
       const token = Schema.decodeUnknownSync(ProjectCredential)(
         'run.' + key + '.' + randomBytes(32).toString('hex'))
-      const prompt = LaunchText.make(
-        'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.')
+      const prompt = LaunchText.make(withStaffBrief(
+        'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.',
+        staff))
       // A thread launch writes its private launch file under the run area, which may not
       // exist yet on a fresh project. A trial writes no run record beside it.
       mkdirSync(area, { mode: 0o700, recursive: true })

@@ -422,6 +422,16 @@ const encodeDirection = Schema.encodeSync(DirectionVersion)
 const staffDirectionJson = (value: unknown): string =>
   JSON.stringify(value, (key, field) => key === 'summary' ? undefined : field, 2)
 
+// The one wording for a staff member's custom instruction across the page, session
+// introductions, session launches and the staff trial.
+export const staffInstructionLabel = 'Custom instruction'
+export const staffInstructionWords = (staff: Pick<Staff, 'brief'>): string =>
+  staff.brief._tag === 'Present' ? String(staff.brief.text) : 'None'
+export const withStaffBrief = (prompt: string, staff: Pick<Staff, 'brief'>): string =>
+  staff.brief._tag === 'Present'
+    ? `${prompt}\n\n${staffInstructionLabel}: ${staffInstructionWords(staff)}`
+    : prompt
+
 export const projectIntroductionWords = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   session: LiveSession, read: Of<typeof ReadPosition>,
@@ -439,7 +449,7 @@ export const projectIntroductionWords = (
   const directions = acceptedDirections(project, guidance)
   return Introduction.make([
     `Session introduction for ${staff.name}`,
-    ...(staff.brief._tag === 'Present' ? [`Custom instruction: ${staff.brief.text}`] : []),
+    ...(staff.brief._tag === 'Present' ? [`${staffInstructionLabel}: ${staffInstructionWords(staff)}`] : []),
     ...roles,
     ...(directions.length ? directions.flatMap((direction) => [
       `Accepted direction ${direction.value.name} (version ${direction.number})`,

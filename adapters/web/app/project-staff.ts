@@ -4,7 +4,7 @@ import { estimateWords, usageEstimate } from '../../../core/derived/project/usag
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { addressWords, capacityWords, roleKindWords, roleModel, rowRoleWords, sessionStatusClass, subagentsWords, threadHref } from './model.ts'
 import { roleIcon } from './role-icon.ts'
-import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, staffCheckStatusWords, summaryWords, threadNotStopped } from '../../words/project.ts'
+import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, staffCheckStatusWords, staffInstructionLabel, staffInstructionWords, summaryWords, threadNotStopped } from '../../words/project.ts'
 import {
   hostRole, roleOf, runnerId, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
@@ -160,8 +160,7 @@ function StaffRoleCard({ project, row, events }: {
         <div class="kv"><span class="k">Checks</span><span class="v">${staffCheckPill({ project, events, staff: row.staff })}</span></div>
         <div class="kv"><span class="k">Model</span><span class="v">${roleModel(row.staff, role.key)}</span></div>
         <div class="kv"><span class="k">Launch</span><span class="v" title=${row.staff.launch}>${row.staff.launch}</span></div>
-        <div class="kv"><span class="k">Custom instruction</span><span class="v">${row.staff.brief._tag === 'Present'
-          ? row.staff.brief.text : 'None'}</span></div>
+        <div class="kv"><span class="k">${staffInstructionLabel}</span><span class="v">${staffInstructionWords(row.staff)}</span></div>
         <div class="kv"><span class="k">Subagents</span><span class="v">${subagentsWords(project, row.staff)}</span></div>
         <div class="kv"><span class="k">Roles</span><span class="v" title=${rowRoleWords(project, row).join(', ')}>
           ${rowRoleWords(project, row).length ? rowRoleWords(project, row).join(', ') : '—'}</span></div>
