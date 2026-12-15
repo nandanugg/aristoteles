@@ -3,15 +3,16 @@ import { journalGuidance, type Journal } from '../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence as proposalEvidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence as proposalEvidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { maker } from '../../src/store/staff-session.probe.ts'
 import { activateTasks, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import { startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
-  ApprovedFiles, Artifact, Direction, EventNumber, Name, ProposalKey, ProposalValue, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey, acceptedVersion, taskReviewCriteria, type Project,
+  ApprovedFiles, Artifact, Direction, EventNumber, Name, ProposalKey, ProposalValue, Projection, ReadPosition, Staff, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey, acceptedVersion, taskReviewCriteria, type LiveSession, type Of, type Project,
 } from '../schema/project.ts'
 import { applyEvent, continueFolded, fold, foldWithHistory, readPosition, type Folded } from './project.ts'
 
@@ -299,4 +300,89 @@ test('Accepting a direction proposal that adds an artifact preserves previously 
     expect(accepted.state.phase.artifacts).toContain(Name.make('Source'))
     expect(accepted.state.phase.artifacts).toContain(Name.make('Report'))
     expect(accepted.state.phase.artifacts).toContain(Name.make('Ledger'))
+  })))))
+
+test('fold refuses a journal cut after the head event of a grouped review report', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const hostStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+    })
+    const queueStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+    })
+    const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+      subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+    })
+    const staged = Schema.decodeUnknownSync(Direction)({
+      ...promptDirection,
+      ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({
+        name: 'Stage ' + index, role: host.key, reviewer: maker.key,
+      }))),
+    })
+    const journal = yield* open(path)
+    const created = yield* create(journal, [maker], hostStaff)
+    const staffed = yield* acceptStaffing(journal, created.state, {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const started = yield* activateTasks(journal, staffed, staged)
+    const live = started.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+    const sa = TaskKey.make('task:cut-parent')
+    const ra1 = TaskKey.make('task:cut-ra1')
+    const ra2 = TaskKey.make('task:cut-ra2')
+    const { key: ignored, ...draft } = draftFor(started, sa, host, maker)
+    let state = (yield* ownerInput(journal, {
+      read: started.read, ...lineOf(sa), move: 'open',
+      input: {
+        ...draft, _tag: 'Partition',
+        partition: {
+          why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
+          parts: [ra1, ra2].map((task) => ({
+            task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+            brief: 'Complete the part.', reviewer: draft.reviewer, labels: [],
+            artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+            order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+          })),
+        },
+      },
+    })).state
+    const queue = (current: Project, key: Of<typeof TaskKey>, actor: LiveSession) => Effect.gen(function* () {
+      let next = (yield* staffInput(journal, { read: current.read, ...lineOf(key), move: 'next', input: {} }, actor)).state
+      next = (yield* staffInput(journal, { read: next.read, ...lineOf(key), move: 'next', input: {
+        attempt: 1, answer: 'Result',
+        files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+      } }, actor)).state
+      return (yield* recordTaskCommands(journal, key, next.read, [])).state
+    })
+    state = yield* queue(state, ra1, live)
+    state = yield* queue(state, ra2, live)
+    state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    const phase = state.tasks.get(ra1)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group assignment')
+    const factsFor = (key: Of<typeof TaskKey>) => {
+      const evidence = {
+        source: { _tag: 'None' as const },
+        observed: { _tag: 'Quote' as const, file: key + '.txt', lines: { first: 1, last: 1 }, text: '7' },
+      }
+      return {
+        outcomes: taskReviewCriteria(state, state.tasks.get(key)!).map((criterion) => ({
+          _tag: 'Holds' as const, criterion, evidence,
+        })),
+        findings: [],
+      }
+    }
+    const actor = { _tag: 'Review' as const, session: live, ...lineOf(ra1), queuedIn: phase.assignment.queuedIn }
+    const reported = (yield* submit(journal, {
+      read: state.read, ...lineOf(ra1), move: 'review',
+      input: { members: [{ task: ra1, facts: factsFor(ra1) }, { task: ra2, facts: factsFor(ra2) }] },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
+    const events = yield* journal.eventsAfter(initial)
+    const head = events.findIndex((event) => event.number > state.read && event.line === 'Task' &&
+      event.key === ra1 && event.from === 'Reviewing' && event.move === 'next')
+    expect(head).toBeGreaterThan(0)
+    const snapshot = journalGuidance(journal).snapshot()
+    expect(fold(events.slice(0, head + 1), null, snapshot)).toMatchObject({ _tag: 'Failure' })
+    expect(Result.getOrThrow(fold(events, null, snapshot))).toEqual(reported)
   })))))

@@ -6,18 +6,19 @@ import { waitOnProject, waitOnTaskReview } from '../../adapters/cli/commands/pro
 import { staffSessionOperations, type Sessions } from '../../adapters/live/staff-session.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
-import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import { acceptStaffing, cliProposal, direction, evidence, minorRisk, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
 import { activateTasks, artifactQuote, commandOutcomes, directionOutcome, draftFor, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
-import { CommandOutcome, ContractText, Direction, Evidence, ProposalKey, Rationale, RetryCount, Staff, StaffSessionKey, TaskKey, refuse, staffedIn, taskPromptCriteria, type Of, type Project } from '../schema/project.ts'
-import type { Journal } from '../services/project.ts'
+import { CommandOutcome, ContractText, Direction, Evidence, ProposalKey, Rationale, ReadPosition, RetryCount, Staff, StaffSessionKey, TaskKey, refuse, staffedIn, taskPromptCriteria, taskReviewCriteria, type LiveSession, type Of, type Project } from '../schema/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
 import { hostTaskGroups } from '../state/host-review.ts'
-import { readPosition } from '../state/project.ts'
+import { fold, readPosition } from '../state/project.ts'
 import { Authority, submit, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
-import { readOpenProject, startChild } from './staff-session.ts'
+import { observeSession, readOpenProject, startChild } from './staff-session.ts'
+import { assignTaskReview } from './task-review.ts'
 import { recordTaskCommands } from './task.ts'
 
 const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { actor: Effect.succeed(actor) })
@@ -414,4 +415,151 @@ test('when a superseding contract applies to one member of an assigned review gr
       head.key === recheckPeer && position === group.assignment.queuedIn &&
       members.map(({ key }) => key).join(',') === recheckPeer)).toBe(true)
     expect(committed.state.sessions.get(session.key)?._tag).toBe('Live')
+  })))))
+
+const stopGroupHostStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+})
+const stopGroupQueueStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+})
+const stopGroupPipelineStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+  subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+})
+const stopGroupDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({
+    name: 'Stage ' + index, role: host.key, reviewer: maker.key,
+  }))),
+})
+const stopLine = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
+
+const stopGroupPartition = (parts: readonly Of<typeof TaskKey>[], project: Project, parent: Of<typeof TaskKey>) => {
+  const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
+  return {
+    ...draft, _tag: 'Partition' as const,
+    partition: {
+      why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
+      parts: parts.map((task) => ({
+        task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+        brief: 'Complete the part.', reviewer: draft.reviewer, labels: [],
+        artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+        order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+      })),
+    },
+  }
+}
+
+const queueStopGroupTask = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession) =>
+  Effect.gen(function* () {
+    let state = (yield* staffInput(journal, { read: project.read, ...stopLine(key), move: 'next', input: {} }, live)).state
+    state = (yield* staffInput(journal, { read: state.read, ...stopLine(key), move: 'next', input: {
+      attempt: 1, answer: 'Result',
+      files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    } }, live)).state
+    return (yield* recordTaskCommands(journal, key, state.read, [])).state
+  })
+
+const stopGroupFacts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
+  const task = project.tasks.get(key)
+  if (!task) throw new Error('Missing reviewed task')
+  const evidence = {
+    source: { _tag: 'None' as const },
+    observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7' },
+  }
+  return {
+    outcomes: taskReviewCriteria(project, task).map((criterion) => ({
+      _tag: 'Holds' as const, criterion, evidence,
+    })),
+    findings: [],
+  }
+}
+
+const pendingGroupHeadStop = (path: string) => Effect.gen(function* () {
+  const journal = yield* open(path)
+  const created = yield* create(journal, [maker], stopGroupHostStaff)
+  const staffed = yield* acceptStaffing(journal, created.state, {
+    staff: new Map([
+      [stopGroupHostStaff.key, stopGroupHostStaff],
+      [stopGroupQueueStaff.key, stopGroupQueueStaff],
+      [stopGroupPipelineStaff.key, stopGroupPipelineStaff],
+    ]),
+    subscriptions: new Map([[subscription.key, subscription]]),
+  })
+  const base = yield* activateTasks(journal, staffed, stopGroupDirection)
+  const live = base.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+  const a = TaskKey.make('task:stop-a')
+  const b = TaskKey.make('task:stop-b')
+  const childA = TaskKey.make('task:stop-child-a')
+  const childB = TaskKey.make('task:stop-child-b')
+  const pa = yield* ownerInput(journal, { ...stopLine(a), read: base.read, move: 'open', input: stopGroupPartition([childA], base, a) })
+  const pb = yield* ownerInput(journal, { ...stopLine(b), read: pa.state.read, move: 'open', input: stopGroupPartition([childB], pa.state, b) })
+  let state = yield* queueStopGroupTask(journal, pb.state, childA, live)
+  state = yield* queueStopGroupTask(journal, state, childB, live)
+  state = (yield* startChild(journal, state, childA, live, 'Review')).state
+  const childHead = state.tasks.get(childA)?.phase
+  if (childHead?._tag !== 'Reviewing' || childHead.assignment._tag !== 'Assigned') throw new Error('Missing child group assignment')
+  state = (yield* submit(journal, {
+    read: state.read, ...stopLine(childA), move: 'review',
+    input: { members: [{ task: childA, facts: stopGroupFacts(state, childA) }, { task: childB, facts: stopGroupFacts(state, childB) }] },
+  }).pipe(auth({ _tag: 'Review', session: live, ...stopLine(childA), queuedIn: childHead.assignment.queuedIn }))).state
+  state = (yield* startChild(journal, state, a, live, 'Review')).state
+  const head = state.tasks.get(a)?.phase
+  if (head?._tag !== 'Reviewing' || head.assignment._tag !== 'Assigned') throw new Error('Expected the group head')
+  const token = head.assignment.queuedIn
+  const asked = yield* ownerInput(journal, {
+    ...stopLine(a), read: state.read, move: 'drop', input: { why: 'No longer needed.' },
+  })
+  return { journal, live, a, b, token, read: asked.state.read }
+})
+
+test('a staff session cannot confirm a review stop without the review credential', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, live, a, token, read } = yield* pendingGroupHeadStop(path)
+    const refusedStop = yield* Effect.result(submit(journal, {
+      ...stopLine(a), read, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: token, found: { _tag: 'None' } },
+    }).pipe(auth({ _tag: 'Staff', session: live })))
+    expect(refusedStop).toMatchObject(refused('RetiredSession'))
+    expect(yield* journal.eventsAfter(read)).toEqual([])
+  })))))
+
+test('the group head’s review credential confirms a review stop while releasing its peer to the queue', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, live, a, b, token, read } = yield* pendingGroupHeadStop(path)
+    const stopped = yield* submit(journal, {
+      ...stopLine(a), read, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: token, found: { _tag: 'None' } },
+    }).pipe(auth({ _tag: 'Review', session: live, ...stopLine(a), queuedIn: token }))
+    expect(stopped.state.tasks.get(a)?.phase._tag).toBe('Dropped')
+    expect(stopped.state.tasks.get(b)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: token },
+    })
+    expect([stopped.event, ...stopped.following].map((event) =>
+      [event.line, event.move, event.line === 'Task' ? event.key : undefined]))
+      .toEqual([['Task', 'stopped', a], ['Task', 'release', b]])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())))
+      .toEqual(stopped.state)
+  })))))
+
+test('a peer released by a group head stop can be assigned to a fresh review session', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, live, a, b, token, read } = yield* pendingGroupHeadStop(path)
+    const stopped = (yield* submit(journal, {
+      ...stopLine(a), read, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: token, found: { _tag: 'None' } },
+    }).pipe(auth({ _tag: 'Review', session: live, ...stopLine(a), queuedIn: token }))).state
+    const ended = (yield* observeSession(journal, stopped, live.key, 'Ended')).state
+    const replacement = { ...session, key: StaffSessionKey.make('session:stop-replacement') }
+    const started = (yield* startSession(journal, ended, {
+      key: replacement.key, staff: stopGroupHostStaff.key, address: replacement.address, staffedIn: staffedIn(stopped),
+    })).state
+    const current = started.sessions.get(replacement.key)
+    if (current?._tag !== 'Live') throw new Error('Missing replacement host session')
+    const assigned = (yield* assignTaskReview(journal, started, b, current)).state
+    expect(assigned.tasks.get(b)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { key: replacement.key } },
+    })
   })))))

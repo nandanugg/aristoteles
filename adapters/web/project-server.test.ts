@@ -3,21 +3,25 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
-import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
+import { Authority } from '../../core/actions/project.ts'
+import { observeSession, readOpenProject, startChild } from '../../core/actions/staff-session.ts'
+import { recordTaskCommands } from '../../core/actions/task.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
 import {
-  Direction, Name, Projection, ProposalValue, ReadPosition, StoredEvents, TaskKey,
-  type Of, type Project, type StoredEvent,
+  Direction, Name, Projection, ProposalValue, ReadPosition, Staff, StoredEvents, TaskKey, taskReviewCriteria,
+  type LiveSession, type Of, type Project, type StoredEvent,
 } from '../../core/schema/project.ts'
 import { digest, journalGuidance, type Journal } from '../../core/services/project.ts'
 import { fold, foldWithHistory } from '../../core/state/project.ts'
-import { host, open, openingStaff, owner, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
-import { artifactQuote, promptDirection, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { create, host, open, openingStaff, owner, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
+import { acceptStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { maker } from '../../src/store/staff-session.probe.ts'
+import { activateTasks, artifactQuote, draftFor, promptDirection, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runProjectCli } from '../cli/project.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import { openPageProject, receiveProjectPayload } from './app/project-state.ts'
-import { projectEvents, projectSnapshot } from './project.ts'
+import { projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 import { startProjectServer } from './project-server.ts'
 
 const work = resolve(import.meta.dir, '../../bin/work.js')
@@ -429,5 +433,88 @@ test('projectEvents serves a multi-line session-end batch that receiveProjectPay
     expect(page.current()).toEqual(ended.state)
     expect(page.events()).toEqual(events)
     expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
+  }))),
+))
+
+test('projectSubmission refuses a head-only group review report', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const hostStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+    })
+    const queueStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+    })
+    const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+      subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+    })
+    const staged = Schema.decodeUnknownSync(Direction)({
+      ...promptDirection,
+      ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({
+        name: 'Stage ' + index, role: host.key, reviewer: maker.key,
+      }))),
+    })
+    const journal = yield* open(path)
+    const created = yield* create(journal, [maker], hostStaff)
+    const staffed = yield* acceptStaffing(journal, created.state, {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const started = yield* activateTasks(journal, staffed, staged)
+    const live = started.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+    const sa = TaskKey.make('task:http-group-parent')
+    const ra1 = TaskKey.make('task:http-group-ra1')
+    const ra2 = TaskKey.make('task:http-group-ra2')
+    const { key: ignored, ...draft } = draftFor(started, sa, host, maker)
+    let state = (yield* ownerInput(journal, {
+      read: started.read, line: 'Task', key: sa, move: 'open',
+      input: {
+        ...draft, _tag: 'Partition',
+        partition: {
+          why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
+          parts: [ra1, ra2].map((task) => ({
+            task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+            brief: 'Complete the part.', reviewer: draft.reviewer, labels: [],
+            artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+            order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+          })),
+        },
+      },
+    })).state
+    const queue = (current: Project, key: Of<typeof TaskKey>, actor: LiveSession) => Effect.gen(function* () {
+      let next = (yield* staffInput(journal, { read: current.read, line: 'Task', key, move: 'next', input: {} }, actor)).state
+      next = (yield* staffInput(journal, { read: next.read, line: 'Task', key, move: 'next', input: {
+        attempt: 1, answer: 'Result',
+        files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+      } }, actor)).state
+      return (yield* recordTaskCommands(journal, key, next.read, [])).state
+    })
+    state = yield* queue(state, ra1, live)
+    state = yield* queue(state, ra2, live)
+    state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    const phase = state.tasks.get(ra1)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected assignment')
+    const evidence = {
+      source: { _tag: 'None' as const },
+      observed: { _tag: 'Quote' as const, file: ra1 + '.txt', lines: { first: 1, last: 1 }, text: '7' },
+    }
+    const headFacts = {
+      outcomes: taskReviewCriteria(state, state.tasks.get(ra1)!).map((criterion) => ({
+        _tag: 'Holds' as const, criterion, evidence,
+      })),
+      findings: [],
+    }
+    const actor = { _tag: 'Review' as const, session: live, line: 'Task' as const, key: ra1, queuedIn: phase.assignment.queuedIn }
+    const partial = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
+      method: 'POST',
+      body: JSON.stringify({
+        read: state.read, line: 'Task', key: ra1, move: 'review',
+        input: { members: [{ task: ra1, facts: headFacts }] },
+      }),
+    })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+    expect(partial.status).toBe(400)
+    expect(JSON.stringify(yield* Effect.promise(() => partial.json()))).toContain('one fact set for every member')
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
   }))),
 ))

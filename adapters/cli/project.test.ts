@@ -2,22 +2,26 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { dirname, join } from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, Rationale, Staff, TaskKey, type Of, type Project,
+  ContractText, Direction, EventNumber, ProposalKey, Rationale, ReadPosition, Staff, TaskKey, taskReviewCriteria,
+  type LiveSession, type Of, type Project,
 } from '../../core/schema/project.ts'
-import { digest, type Journal } from '../../core/services/project.ts'
+import { digest, journalGuidance, type Journal } from '../../core/services/project.ts'
+import { hostTaskGroups, nextHostReview } from '../../core/state/host-review.ts'
+import { fold } from '../../core/state/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import {
   acceptStaffing, cliProposal, direction, evidence, minorRisk, stagesAndRelations,
 } from '../../src/store/proposal.probe.ts'
+import { maker } from '../../src/store/staff-session.probe.ts'
 import {
   activateTasks, draftFor, promptDirection, resultInput, reviewAs, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
@@ -235,4 +239,244 @@ test('work wait with a review credential prints Recheck of Done for an assigned 
       expect(brief.status).toBe(0)
       expect(brief.printed).toContain('Recheck of Done')
     } finally { kill() }
+  })))), 60_000)
+
+const groupHostStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+})
+const groupQueueStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+})
+const groupPipelineStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+  subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+})
+const groupStagedDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({
+    name: 'Stage ' + index, role: host.key, reviewer: maker.key,
+  }))),
+})
+const taskLineOf = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
+
+const readyGroupProject = (path: string) => Effect.gen(function* () {
+  const journal = yield* open(path)
+  const created = yield* create(journal, [maker], groupHostStaff)
+  const staffed = yield* acceptStaffing(journal, created.state, {
+    staff: new Map([[groupHostStaff.key, groupHostStaff], [groupQueueStaff.key, groupQueueStaff], [groupPipelineStaff.key, groupPipelineStaff]]),
+    subscriptions: new Map([[subscription.key, subscription]]),
+  })
+  const started = yield* activateTasks(journal, staffed, groupStagedDirection)
+  const live = started.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+  return { journal, project: started, live }
+})
+
+const queueGroupTask = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession) =>
+  Effect.gen(function* () {
+    let state = (yield* staffInput(journal, { read: project.read, ...taskLineOf(key), move: 'next', input: {} }, live)).state
+    state = (yield* staffInput(journal, { read: state.read, ...taskLineOf(key), move: 'next', input: {
+      attempt: 1, answer: 'Result',
+      files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    } }, live)).state
+    return (yield* recordTaskCommands(journal, key, state.read, [])).state
+  })
+
+const groupFacts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
+  const task = project.tasks.get(key)
+  if (!task) throw new Error('Missing reviewed task')
+  const evidence = {
+    source: { _tag: 'None' as const },
+    observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' },
+  } as const
+  return {
+    outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
+      ? { _tag: 'Holds', criterion, evidence }
+      : criterion._tag === 'Standard' ? { _tag: 'Holds', criterion, evidence }
+        : { _tag: 'Holds', criterion, evidence }),
+    findings: [],
+  }
+}
+
+const groupPartition = (parts: readonly Of<typeof TaskKey>[], project: Project, parent: Of<typeof TaskKey>) => {
+  const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
+  return {
+    ...draft, _tag: 'Partition' as const,
+    partition: {
+      why: 'Place the work with the staff who do it.',
+      reviewFit: 'The result fits one review.',
+      parts: parts.map((task) => ({
+        task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+        brief: 'Complete the part.', reviewer: draft.reviewer, labels: [],
+        artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+        order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+      })),
+    },
+  }
+}
+
+const submitGroupReview = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession,
+  members: readonly { task: Of<typeof TaskKey>; facts: unknown }[],
+) => Effect.gen(function* () {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group assignment')
+  const actor = { _tag: 'Review', session: live, ...taskLineOf(key), queuedIn: phase.assignment.queuedIn } as const
+  return (yield* submit(journal, {
+    read: project.read, ...taskLineOf(key), move: 'review', input: { members },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
+})
+
+const assignedReviewGroup = (path: string) => Effect.gen(function* () {
+  const { journal, project: base, live } = yield* readyGroupProject(path)
+  const sa = TaskKey.make('task:group-parent')
+  const ra1 = TaskKey.make('task:group-ra1')
+  const ra2 = TaskKey.make('task:group-ra2')
+  let state = (yield* ownerInput(journal, {
+    read: base.read, ...taskLineOf(sa), move: 'open', input: groupPartition([ra1, ra2], base, sa),
+  })).state
+  state = yield* queueGroupTask(journal, state, ra1, live)
+  state = yield* queueGroupTask(journal, state, ra2, live)
+  state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+  const phase = state.tasks.get(ra1)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected assignment')
+  return { journal, live, state, ra1, ra2, token: phase.assignment.queuedIn }
+})
+
+const stoppingGroupHead = (path: string) => Effect.gen(function* () {
+  const { journal, project: base, live } = yield* readyGroupProject(path)
+  const a = TaskKey.make('task:stop-a')
+  const b = TaskKey.make('task:stop-b')
+  const childA = TaskKey.make('task:stop-child-a')
+  const childB = TaskKey.make('task:stop-child-b')
+  const pa = yield* ownerInput(journal, { ...taskLineOf(a), read: base.read, move: 'open', input: groupPartition([childA], base, a) })
+  const pb = yield* ownerInput(journal, { ...taskLineOf(b), read: pa.state.read, move: 'open', input: groupPartition([childB], pa.state, b) })
+  let state = yield* queueGroupTask(journal, pb.state, childA, live)
+  state = yield* queueGroupTask(journal, state, childB, live)
+  state = (yield* startChild(journal, state, childA, live, 'Review')).state
+  state = yield* submitGroupReview(journal, state, childA, live, [
+    { task: childA, facts: groupFacts(state, childA) }, { task: childB, facts: groupFacts(state, childB) },
+  ])
+  state = (yield* startChild(journal, state, a, live, 'Review')).state
+  const head = state.tasks.get(a)?.phase
+  if (head?._tag !== 'Reviewing' || head.assignment._tag !== 'Assigned') throw new Error('Expected the group head')
+  const token = head.assignment.queuedIn
+  const asked = yield* ownerInput(journal, {
+    ...taskLineOf(a), read: state.read, move: 'drop', input: { why: 'No longer needed.' },
+  })
+  return { journal, live, state: asked.state, a, b, token, read: asked.state.read }
+})
+
+const runCli = (dir: string, token: string, args: readonly string[]) => {
+  const out: string[] = []
+  const err: string[] = []
+  return runProjectCli(args, {
+    cwd: dir, isTTY: true,
+    env: { ...process.env, ARISTOTELES_TOKEN: token },
+    out: (text) => out.push(text), err: (text) => err.push(text),
+  }).then((status) => ({ status, out: out.join('\n'), err: err.join('\n') }))
+}
+
+const mountReviewRun = (dir: string, live: LiveSession, task: Of<typeof TaskKey>, queuedIn: Of<typeof EventNumber>) => {
+  const reviewKey = '2'.repeat(32)
+  const reviewToken = runToken(reviewKey)
+  const kill = writeRun(dir, reviewKey, {
+    _tag: 'Review', session: { _tag: 'Session', key: live.key },
+    verifier: digest(reviewToken), queuedIn,
+    line: { _tag: 'Task', key: task },
+  })
+  return { reviewToken, kill }
+}
+
+test('work wait with a group review credential lists every member of the assigned review group', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(dirname(path))
+    const { live, ra1, ra2, token } = yield* assignedReviewGroup(path)
+    const { reviewToken, kill } = mountReviewRun(dir, live, ra1, token)
+    try {
+      const wait = yield* Effect.promise(() => runCli(dir, reviewToken, ['wait']))
+      expect(wait.status).toBe(0)
+      expect(wait.out).toContain('members: ' + ra1 + ', ' + ra2)
+    } finally { kill() }
+  })))), 60_000)
+
+test('work review refuses a head-only facts file for an assigned review group', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(dirname(path))
+    const { journal, live, state, ra1, token } = yield* assignedReviewGroup(path)
+    writeFileSync(join(dir, 'head-only.yaml'), Bun.YAML.stringify(groupFacts(state, ra1)))
+    const { reviewToken, kill } = mountReviewRun(dir, live, ra1, token)
+    try {
+      const partial = yield* Effect.promise(() =>
+        runCli(dir, reviewToken, ['review', ra1, '--on=' + state.read, '--file=head-only.yaml']))
+      expect(partial.status).toBe(1)
+      expect(partial.err).toContain('one fact set for every member')
+      expect(yield* journal.eventsAfter(state.read)).toEqual([])
+    } finally { kill() }
+  })))), 60_000)
+
+test('work review with a full group file completes every member in one append', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(dirname(path))
+    const { journal, live, state, ra1, ra2, token } = yield* assignedReviewGroup(path)
+    writeFileSync(join(dir, 'full.yaml'), Bun.YAML.stringify({ members: [
+      { task: ra1, facts: groupFacts(state, ra1) }, { task: ra2, facts: groupFacts(state, ra2) },
+    ] }))
+    const { reviewToken, kill } = mountReviewRun(dir, live, ra1, token)
+    try {
+      const full = yield* Effect.promise(() =>
+        runCli(dir, reviewToken, ['review', ra1, '--on=' + state.read, '--file=full.yaml']))
+      expect(full.status).toBe(0)
+    } finally { kill() }
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const after = Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))!
+    expect(after.tasks.get(ra1)?.phase._tag).toBe('Done')
+    expect(after.tasks.get(ra2)?.phase._tag).toBe('Done')
+    const reports = events.filter((event) => event.number > state.read && event.line === 'Task' &&
+      event.from === 'Reviewing').slice(0, 2).map((event) => {
+      if (event.line !== 'Task') throw new Error('Expected a task report')
+      return [event.key, event.move] as const
+    })
+    expect(reports).toEqual([[ra1, 'next'], [ra2, 'next']])
+  })))), 60_000)
+
+test('work wait omits group review members when the group head has a pending stop', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(dirname(path))
+    const { live, a, token } = yield* stoppingGroupHead(path)
+    const { reviewToken, kill } = mountReviewRun(dir, live, a, token)
+    try {
+      const wait = yield* Effect.promise(() => runCli(dir, reviewToken, ['wait']))
+      expect(wait.status).toBe(0)
+      expect(wait.out).toContain('[guide live-work]')
+      expect(wait.out).not.toContain('members:')
+    } finally { kill() }
+  })))), 60_000)
+
+test('work stopped on a review group head returns the peer to the queue at the group’s place', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(dirname(path))
+    const { journal, live, state, a, b, token, read } = yield* stoppingGroupHead(path)
+    writeFileSync(join(dir, 'stopped.yaml'), Bun.YAML.stringify({
+      _tag: 'NotStarted',
+      evidence: [{ source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } }],
+    }))
+    const { reviewToken, kill } = mountReviewRun(dir, live, a, token)
+    try {
+      const stopped = yield* Effect.promise(() =>
+        runCli(dir, reviewToken, ['stopped', a, '--on=' + read, '--file=stopped.yaml']))
+      expect(stopped.status).toBe(0)
+    } finally { kill() }
+    const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))!
+    expect(after.tasks.get(a)?.phase._tag).toBe('Dropped')
+    expect(after.tasks.get(b)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: token },
+    })
+    expect(nextHostReview(after)?.key).toBe(b)
+    expect(hostTaskGroups(after).map(({ members }) => members.map(({ key }) => key))).toEqual([[b]])
+    const stoppedEvents = yield* journal.eventsAfter(state.read)
+    expect(stoppedEvents.slice(0, 2).map((event) => [event.line, event.move, event.line === 'Task' ? event.key : undefined]))
+      .toEqual([['Task', 'stopped', a], ['Task', 'release', b]])
+    expect(stoppedEvents[0]?.actor._tag).toBe('Session')
+    expect(stoppedEvents[1]?.actor).toEqual({ _tag: 'Human' })
   })))), 60_000)
