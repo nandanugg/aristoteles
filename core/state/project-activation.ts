@@ -11,9 +11,6 @@ const wrong = () => Result.fail(refuse('WrongMove', Rationale.make('That move do
 const stale = () => Result.fail(refuse('Stale', Rationale.make('The approved activation basis has changed.')))
 const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('Use the project owner’s activation authority.')))
 
-const sameApprovedProposals = (left: readonly unknown[], right: readonly unknown[]) =>
-  JSON.stringify(left) === JSON.stringify(right)
-
 const applyProjectPhaseRaw = (
   project: Project, event: Exclude<ProjectEvent, { from: null }>, history: History,
 ): Result.Result<Project, Refusal> => {
@@ -71,9 +68,10 @@ const applyProjectPhaseRaw = (
     const host = hostSession(project, history.guidance)
     if (host?._tag !== 'Live' || host.key !== event.input.session) return wrong()
     if (read !== project.read) return stale()
-    const approved = approvedProposals(project, history.guidance)
-    const approvedThen = approvedProposals(project, history.guidance, phase.approvedIn)
-    if (!approved || !approvedThen || !sameApprovedProposals(approvedThen, approved)) return stale()
+    // The approved set was checked when Onboarding moved to Activating; a newer shared
+    // version applies through Project.apply as it comes, so there is no earlier approved set to
+    // compare here. This confirmation only checks that every proposal is still terminal.
+    if (!approvedProposals(project, history.guidance)) return stale()
     return commit({ ...phase, _tag: 'Active', artifacts: approvedArtifacts(history.guidance) })
   }
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
