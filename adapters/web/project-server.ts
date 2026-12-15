@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { Cause, Effect, Exit, Result, Schema, type Scope } from 'effect'
+import { Cause, DateTime, Effect, Exit, Result, Schema, type Scope } from 'effect'
 import { Authority, CommitSubmission, syncGuidance, withStaffProbe } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
@@ -11,7 +11,7 @@ import { ProjectName, ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, 
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock } from '../../core/services/project.ts'
-import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, journalGuidance, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { briefedProjectBootstrap } from '../live/bootstrap.ts'
 import { projectRuns } from '../live/project-runs.ts'
@@ -19,6 +19,7 @@ import { withStaffBrief } from '../words/project.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import { folderProjectsResponse, listFolderProjects, openFolderProject } from './folder-projects.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
+import { observeLiveness, projectLiveness } from './project-liveness.ts'
 import { watchStopped } from './project-stop.ts'
 import { createUsageCache, encodeUsage, usageReport } from './project-usage.ts'
 import { terminalRequest } from './project-terminal.ts'
@@ -205,6 +206,7 @@ export const startProjectServer = async (
     guidanceProblem = Result.isFailure(synced)
       ? `${synced.failure.code} · ${synced.failure.why}`
       : synced.success.notices[0] === undefined ? undefined : String(synced.success.notices[0])
+    const guidance = journalGuidance(journal).snapshot()
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, journal, vars, undefined, withStaffBrief)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
@@ -218,6 +220,15 @@ export const startProjectServer = async (
       if (session._tag !== 'Ended' && !paused.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
     }
     yield* Effect.result(operations.review)
+    // Best-effort runner observations for live or paused staff sessions. The liveness record's
+    // cached observation throttles probes; failures are logged without request data or secrets.
+    const now = yield* DateTime.now
+    const liveness = yield* Effect.exit(Effect.sync(() =>
+      observeLiveness(dir, name, project, guidance, now, vars)))
+    if (Exit.isFailure(liveness)) {
+      const error = Cause.squash(liveness.cause)
+      console.error('The liveness watcher failed:', error instanceof Error ? error.message : 'Unknown error.')
+    }
   })
   const server = Bun.serve({
     // Every interface: `::` accepts both IPv4 and IPv6 on this platform (Bun's 0.0.0.0 is
@@ -281,6 +292,7 @@ export const startProjectServer = async (
             ]))
             return Effect.succeed(Response.json({ threads }, { headers: { 'cache-control': 'no-store' } }))
           })
+          case '/api/project/liveness': return yield* projectLiveness(journal, dir, name)
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
           case '/api/project/usage': return yield* Effect.flatMap(readProject(journal), (project) =>
             Effect.promise(async () => Response.json(encodeUsage(await usageReport(
