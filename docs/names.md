@@ -99,6 +99,7 @@ table above only.
 | Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `Availability` = tagged `Available | Used` for the budget meter and `Task.automaticRetry`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); `ActiveRunCount` = non-negative integer (`countFrom(0)`) count of current Working work items under a run root; each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Staff checks | `Staff.checks: NonEmptyArray(StaffCheck)` holds passed trial/opening facts and is unioned with Session `check` events of that staff's sessions; `StaffCheck` = `Started | Answered | Watched | Stopped | Metered` |
+| Staff brief | `Staff.brief: None | Present { text: Brief }`: the staff member's custom instruction, printed into every session brief of that staff (session start and child launches); staffing drafts carry it, and the page shows it under "Custom instruction" or `None` |
 | Runner | `Runner` = `Pane { id } | Thread { thread, environment }`: where a session runs, named by its address tag; `runnerId` returns the checked `Address.Runner` |
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |

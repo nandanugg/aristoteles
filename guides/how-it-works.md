@@ -84,8 +84,9 @@ Onboarding is made of proposals. Each draft has a subject and a value:
 
 - **Direction** — the result's purpose, ordered stages, its `relations` between those stages,
   standards, rules, examples, known breaks, and the label names and artifacts a task may use.
-- **Staffing** — subscriptions and every staff assignment, with each staff's `subagents` entry
-  or `None` and its subscription key.
+- **Staffing** — subscriptions and every staff assignment, with each staff's `brief` custom
+  instruction (`None` or `Present { text }`), `subagents` entry or `None`, and its subscription
+  key.
 - **Responsibility** — a role's icon, summary, introduction, and duties.
 - **Role** — a new work role with its icon.
 - **Settings** — project-wide retry limit and host wait.

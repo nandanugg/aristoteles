@@ -128,6 +128,7 @@ staff:
   key: staff:host
   name: Host staff
   roles: [role:host, role:pipeline, role:builder, role:reviewer]
+  brief: { _tag: None }
   subagents:
     _tag: Present
     count: 2
@@ -149,8 +150,11 @@ subscription:
 Put the Host role under `roles.host`, the Pipeline role under `roles.pipeline`, and any work
 roles in the `roles.work` list, using the same role shape without `_tag`. A work role may be
 listed at opening when it is already known. The initial staff has `_tag: Staff`, `key`, `name`,
-its list of assigned `roles` as role keys such as `role:host`, `subagents`, `model`, `launch`,
-`why`, and `subscription`. `subagents` is either
+its list of assigned `roles` as role keys such as `role:host`, `brief`, `subagents`, `model`,
+`launch`, `why`, and `subscription`. `brief` is either `{ _tag: None }` or
+`{ _tag: Present, text }`: the custom instruction printed into every session brief of that staff
+member, at session start and in child launches; it is `None` when absent. The page shows it
+under **Custom instruction** or **None**. `subagents` is either
 `{ _tag: None }` or `{ _tag: Present, count, model, roles }`: `count` is at least 1, and
 `subagents.roles` is a subset of the staff's own `roles`. A role listed in `subagents.roles` is
 worked by child sessions running `subagents.model`; every other role is worked by the staff

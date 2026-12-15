@@ -27,8 +27,11 @@ exactly once.
 
 The host staff is written in the opening file (work guide onboarding). Every assignment is
 AI staff: a key, name, its list of assigned roles as role keys such as `role:host`,
-`subagents`, `model`, `launch`, `why`, and a `subscription` key string such as
-`subscription:local`. `subagents` is either `{ _tag: None }` or
+`brief`, `subagents`, `model`, `launch`, `why`, and a `subscription` key string such as
+`subscription:local`. `brief` is either `{ _tag: None }` or `{ _tag: Present, text }`: the
+custom instruction printed into every session brief of that staff member, at session start and
+in child launches; it is `None` when absent. The page shows it under **Custom instruction** or
+**None**. `subagents` is either `{ _tag: None }` or
 `{ _tag: Present, count, model, roles }`: `count` is at least 1, and `subagents.roles` is a
 subset of the staff's own `roles`. A role in `subagents.roles` is worked by child sessions
 running `subagents.model`; every other role is worked by the staff itself. Capacity reads
@@ -141,6 +144,7 @@ input:
         key: staff:host
         name: Host staff
         roles: [role:host, role:pipeline, role:builder, role:reviewer]
+        brief: { _tag: None }
         subagents:
           _tag: Present
           count: 2
