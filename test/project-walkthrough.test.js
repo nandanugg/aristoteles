@@ -304,11 +304,10 @@ exec sleep 900
     await browser.step('W01 setup', async () => {
       await browser.read(1)
       await browser.visit('Onboarding', screen.onboarding)
-      await page.getByRole('heading', { name: /^Set up /u }).waitFor()
+      await page.getByRole('heading', { name: 'Onboarding', exact: true }).waitFor()
       await screen.onboarding.getByRole('heading', { name: '1. Directions', exact: true }).waitFor()
       const stepper = screen.onboarding.locator('.stepper button')
       expect(await stepper.count()).toBe(5)
-      await screen.onboarding.getByText('View only · changes go through the host', { exact: true }).waitFor()
       expect(await page.getByRole('button', { name: 'Open the project' }).count()).toBe(0)
       expect(await page.getByRole('button', { name: 'Add direction', exact: true }).count()).toBe(0)
       expect(await page.getByRole('tab').count()).toBe(0)

@@ -212,9 +212,10 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       yield* Effect.promise(() => browser.read(Number(project.read)))
       yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
 
-      yield* Effect.promise(() => page.getByRole('heading', { name: 'Set up test', exact: true }).waitFor())
-      yield* Effect.promise(() => page.getByText('View only · changes go through the host', { exact: true }).waitFor())
-      yield* Effect.promise(() => page.getByText('To change anything, tell the host.', { exact: true }).waitFor())
+      yield* Effect.promise(() => page.getByRole('heading', { name: 'Onboarding', exact: true }).waitFor())
+      yield* Effect.promise(() => page.locator('header.lean .crumb').waitFor())
+      expect(yield* Effect.promise(() => page.getByText('View only · changes go through the host', { exact: false }).count())).toBe(0)
+      expect(yield* Effect.promise(() => page.getByText('To change anything, tell the host.', { exact: false }).count())).toBe(0)
 
       // There is one stepper, never the old role=tab interface, and only the first step is open.
       const stepper = page.locator('ol.stepper')
