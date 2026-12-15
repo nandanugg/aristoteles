@@ -62,7 +62,10 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
     const acknowledge = (key: Of<typeof StaffSessionKey>) =>
       operations.acknowledge(key, answers.get(key) ?? LaunchNonce.make('0'.repeat(64)))
 
-    if (check !== 'activationCommit') yield* agree(journal, f.project, f.files)
+    let expectedProposals = f.project.proposals
+    if (check !== 'activationCommit') {
+      expectedProposals = (yield* agree(journal, f.project, f.files)).state.proposals
+    }
     if (check === 'activationHostBinding') {
       yield* operations.mark
       yield* operations.reserve(old)
@@ -76,7 +79,7 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
       const project = yield* readOpenProject(journal)
       const response = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => response.json())))).toEqual(project)
-      expect(project.proposals).toEqual(f.project.proposals)
+      expect(project.proposals).toEqual(expectedProposals)
       const phase = project.phase
       const contents = readFileSync(f.file, 'utf8')
       const session = hostSession(project)
@@ -142,7 +145,7 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
       let guarded = false
       switch (step.action) {
         case '': break
-        case 'approve': yield* agree(journal, f.project, f.files); break
+        case 'approve': expectedProposals = (yield* agree(journal, f.project, f.files)).state.proposals; break
         case 'markFile': yield* operations.mark; break
         case 'editFile': writeFileSync(f.file, newerText); break
         case 'startHost': yield* operations.reserve(hostKey(integer(picked(step.picks.launch)))); break

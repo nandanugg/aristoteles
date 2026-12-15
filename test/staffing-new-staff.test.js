@@ -5,12 +5,12 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { dirname } from 'node:path'
 import { readOpenProject } from '../core/actions/staff-session.ts'
-import { OpeningRole, Staff, validateStaffing } from '../core/schema/project.ts'
+import { OpeningRole, ProposalKey, Staff, StaffingPlan, validateStaffing } from '../core/schema/project.ts'
 import {
   create, open, owner, staff, startFixtureSession, startTestServer, subscription, withJournal,
 } from '../src/store/project.probe.ts'
-import { acceptStaffing } from '../src/store/proposal.probe.ts'
-import { acceptDirection, promptDirection } from '../src/store/task.probe.ts'
+import { cliProposal, proposeStaffing } from '../src/store/proposal.probe.ts'
+import { promptDirection } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const work = (key, name) => Schema.decodeUnknownSync(OpeningRole)({
@@ -37,19 +37,31 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
       staff: new Map([[trialHost.key, { ...trialHost, roles: [host.key, pipeline.key] }], [rani.key, rani]]),
       subscriptions: new Map([[subscription.key, subscription]]),
     }
-    const staffed = yield* acceptStaffing(journal, created.state, plan)
-    const directed = yield* acceptDirection(journal, staffed, promptDirection)
+    const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
+    const draftedStaffing = yield* proposeStaffing(journal, created.state, plan, staffingKey)
+    const staffed = (yield* cliProposal(journal, draftedStaffing.state, {
+      line: 'Proposal', key: staffingKey, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
+    const directionKey = ProposalKey.make('proposal:onboarding-direction')
+    const draftedDirection = yield* cliProposal(journal, staffed, {
+      line: 'Proposal', key: directionKey, move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, value: promptDirection, previous: { _tag: 'None' } },
+    })
+    const directed = (yield* cliProposal(journal, draftedDirection.state, {
+      line: 'Proposal', key: directionKey, move: 'submit', input: { value: promptDirection },
+    })).state
     const live = (yield* startFixtureSession(journal, directed)).state
     // The host sent the plan through the engine's staffing checker, and the new staff took the
     // roles the plan gives it. The page can no longer create staff; it shows the drafted plan.
     const project = yield* readOpenProject(journal)
-    const accepted = [...project.proposals.values()].findLast(({ phase, subject }) =>
-      phase._tag === 'Accepted' && subject.value._tag === 'Staffing' &&
+    const waiting = [...project.proposals.values()].findLast(({ phase, subject }) =>
+      phase._tag === 'WaitingForOwner' && subject.value._tag === 'Staffing' &&
       subject.value.staff.has('staff:rani'))
-    expect(accepted).toBeDefined()
-    if (accepted?.subject.value._tag !== 'Staffing') throw new Error('Not a staffing proposal')
-    expect(Result.isSuccess(validateStaffing(project, accepted.subject.value, 'submit'))).toBe(true)
-    expect(accepted.subject.value.staff.get('staff:rani')?.roles).toEqual([writer.key, checker.key])
+    expect(waiting).toBeDefined()
+    if (waiting?.subject.value._tag !== 'Staffing') throw new Error('Not a staffing proposal')
+    expect(Result.isSuccess(validateStaffing(project, waiting.subject.value, 'submit'))).toBe(true)
+    expect(waiting.subject.value.staff.get('staff:rani')?.roles).toEqual([writer.key, checker.key])
     Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))])
     Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name])
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))

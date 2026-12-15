@@ -270,9 +270,7 @@ fi
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' submit')
       const phase = (await events()).find(({ number }) => number === submitted.number)?.line
       expect(phase).toBe('Proposal')
-      const start = Date.now()
-      await acceptProposal(key)
-      measures.push([key + ' accept', Date.now() - start])
+      await browser.read(submitted.number)
     }
     await proposal('proposal:direction', drafted)
     await proposal('proposal:staffing', { _tag: 'Staffing', staff: [local, worker],

@@ -133,6 +133,8 @@ export const moveProblem = (
       // responsibility edit and a new role. A contract is a task promise, not an owner act.
       if (proposal.subject.value._tag === 'Contract')
         return invalid('A relayed accept applies only to guidance, staffing, a responsibility or a role.')
+      if (project.phase._tag === 'Onboarding' && proposal.subject._tag === 'Onboarding')
+        return invalid('Onboarding drafts are accepted together by Accept and activate.')
       if (proposal.phase._tag !== 'WaitingForOwner')
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
       return undefined

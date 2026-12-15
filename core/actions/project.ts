@@ -751,8 +751,11 @@ const moveFor = (
     }
     case 'accept': {
       // A Settings change is accepted from its own draft; every other accept waits for
-      // the owner after its review.
+      // the owner after its review. Onboarding drafts are accepted together by Accept and
+      // activate while the project is in Onboarding.
       const stage = project.proposals.get(request.key)
+      if (project.phase._tag === 'Onboarding' && stage?.subject._tag === 'Onboarding')
+        return Result.fail(refuse('WrongMove', Rationale.make('Onboarding drafts are accepted together by Accept and activate.')))
       const from = stage?.phase._tag === 'Drafting' && stage.subject.value._tag === 'Settings'
         ? 'Drafting' : 'WaitingForOwner'
       return moved({ ...request, from })

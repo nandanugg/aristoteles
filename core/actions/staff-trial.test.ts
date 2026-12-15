@@ -153,7 +153,7 @@ test('a stale-read or unauthorized staffing submission does not run the trial', 
 test('a staffing draft trials new staff, stores the ordered passed checks and trials again on Drafting submit', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const project = yield* sharedStaffing(journal)
+    const project = (yield* create(journal, [maker])).state
     const base = initialStaffing()
     const hostMember = base.staff.get(staff.key)!
     const trialMember = Schema.decodeUnknownSync(Staff)({
