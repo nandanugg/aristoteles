@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
 import { readProjectWithHistory, staffAuthority } from '../../../core/actions/staff-session.ts'
 import { nextStep } from '../../../core/derived/project/next-step.ts'
-import { reportWork, sendTask, taskBrief } from '../../../core/actions/task.ts'
+import { reportWork, sendTask, taskBrief, taskViewerModel } from '../../../core/actions/task.ts'
 import { runTaskCommands, type TaskCommands } from '../../../core/effects/project-commands.ts'
 import { estimateWords, usageOf } from '../../../core/derived/project/usage.ts'
 import { projectTaskWords } from '../../words/project.ts'
@@ -107,8 +107,8 @@ export const projectReviewCommand = (
 
 export const projectBriefCommand = (journal: Journal, key: string) => Effect.gen(function* () {
   const taskKey = yield* checkedTaskInput(TaskKey, key)
-  const { project, task, history, events } = yield* taskBrief(journal, taskKey)
-  return projectTaskWords(project, task, null, history, events)
+  const { project, task, history, events, viewerModel } = yield* taskBrief(journal, taskKey)
+  return projectTaskWords(project, task, null, history, events, viewerModel)
 })
 
 // The per-model usage derivation `work usage --model` prints. Every line comes from the one
@@ -189,7 +189,7 @@ export const waitOnTaskReview = (
         ? task.phase.work.assignment : undefined
     if (assigned && assigned.actor.key === session.key && actor.session.staff === session.staff &&
         assigned.queuedIn === actor.queuedIn) {
-      return { project, task: task!, history, events }
+      return { project, task: task!, history, events, viewerModel: taskViewerModel(project, task!, actor) }
     }
   }
   return yield* Effect.fail(projectRefuse('RetiredSession', Rationale.make('Use the current child assigned to review this task.')))

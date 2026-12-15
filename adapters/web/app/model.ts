@@ -3,7 +3,7 @@
 // the domain could have; a need the domain does not spell out is a function over the same
 // records, so the CLI and the page read one model.
 import {
-  capacity, Markdown, roleOf, taskRole,
+  capacity, Markdown, roleOf, staffModelForRole, taskRole,
   type Of, type Project, type Role, type Staff, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
@@ -29,8 +29,7 @@ export const roleKindWords = (project: Project, role: Role): 'Host' | 'Pipeline'
 // The model that works a role: a subagent's model when the role is in its subagent roles,
 // else the staff member's own model.
 export const roleModel = (staff: Staff, role: Role['key']): string =>
-  staff.subagents._tag === 'Present' && staff.subagents.roles.includes(role)
-    ? staff.subagents.model : staff.model
+  String(staffModelForRole(staff, role))
 
 export const subagentLimit = (staff: Staff): number =>
   staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0

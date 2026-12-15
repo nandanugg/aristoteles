@@ -7,8 +7,9 @@ import { sessionRead, sessionUpdates } from '../../core/derived/project/session-
 import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
+import { taskViewerModel } from '../../core/actions/task.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -84,6 +85,7 @@ export const reviewMembers = (head: Of<typeof TaskKey>, value: unknown) => Effec
 export const taskReviewWaitText = (
   view: Project, history: History, events: readonly StoredEvent[], group: readonly Task[], head: Of<typeof TaskKey>,
   read: Of<typeof ReadPosition>,
+  viewerModel?: (task: Task) => Of<typeof ModelName> | undefined,
 ): Of<typeof TaskBriefText> => {
   const stopping = group.filter((task) => taskDropRequest(task))
   const live = group.filter((task) => !taskDropRequest(task))
@@ -99,7 +101,7 @@ export const taskReviewWaitText = (
     const pinned = pinnedContracts(view, task)
     return [
       ...(group.length > 1 ? [`Member ${task.key}`] : []),
-      projectTaskWords(view, task, null, history, events),
+      projectTaskWords(view, task, null, history, events, viewerModel?.(task)),
       JSON.stringify(task.phase, null, 2),
       ...(recheck ? [
         `Recheck of Done under direction version ${recheck.direction.number}`,
@@ -119,7 +121,7 @@ export const taskReviewWaitText = (
   }
   const lines = stopping.length ? [
     ...stopping.flatMap((task) => [
-      projectTaskWords(view, task, null, history, events),
+      projectTaskWords(view, task, null, history, events, viewerModel?.(task)),
       guideText('pointer/ReviewStopped', { task: task.key, read }),
     ]),
     ...(reviewable ? [
@@ -669,7 +671,8 @@ const projectCommand = (
       ).map((event) => sessionUpdateWords(view, by.session, event))
       if (taskReview) {
         return [...updates,
-          taskReviewWaitText(view, history, events, group, taskReview.task.key, view.read),
+          taskReviewWaitText(view, history, events, group, taskReview.task.key, view.read,
+            (task) => taskViewerModel(view, task, by)),
           continuation(view.read),
         ]
       }
@@ -707,6 +710,8 @@ const projectCommand = (
     if (subject._tag === 'Act') return [...updates, relayedActWords(view, subject.act), follow]
     if (subject._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + subject.proposal.key + ' is due.', follow]
     const task = subject.task
+    const brief = (subject: Task) => projectTaskWords(view, subject, null, history, events,
+      taskViewerModel(view, subject, by))
     if (step.for === 'Assign') {
       const committed = yield* runs.sessions.child(by.session.key, task.key, 'Review', staffedIn(view))
       const changed = sessionUpdates(committed.state, session, yield* journal.eventsAfter(view.read), view.read)
@@ -717,24 +722,24 @@ const projectCommand = (
       // A requested stop is confirmed by the staff whose attempt runs; a dropped task's
       // missing finding is settled by its sender with the drop's own move.
       const settle = task.phase._tag === 'Dropped'
-      return [...updates, projectTaskWords(view, task, null, history, events),
+      return [...updates, brief(task),
         settle
           ? guideText('pointer/DropSettled', { task: task.key, read: view.read })
           : guideText('pointer/Stopped', { task: task.key, read: view.read }), follow]
     }
-    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Interference') return [...updates, brief(task),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
-    if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Split') return [...updates, brief(task),
       guideText('pointer/Split', { task: task.key, read: basis }), follow]
-    if (step.for === 'Assess') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Assess') return [...updates, brief(task),
       guideText('pointer/Assess', { task: task.key, read: basis }), follow]
-    if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'TryAgain') return [...updates, brief(task),
       guideText('pointer/TryAgain', { task: task.key, read: basis }), follow]
-    if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'DraftFix') return [...updates, brief(task),
       guideText('pointer/Fix', { read: basis }), follow]
-    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task, null, history, events),
+    if (step.for === 'Contract') return [...updates, brief(task),
       guideText('pointer/Contract', { read: basis }), follow]
-    return [...updates, projectTaskWords(view, task, null, history, events),
+    return [...updates, brief(task),
       guideText('pointer/Report', { task: task.key, read: basis }), follow]
   }
   if (command === 'brief' && act && !subject && known([]))
