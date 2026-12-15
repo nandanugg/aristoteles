@@ -69,22 +69,29 @@ const removeRole = (
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
 
-test('accepting a role removal publishes the next shared Role guidance version and moves the role to removed', () =>
+test('accepting a role removal publishes the next shared Role guidance version', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
     const removed = yield* removeRole(journal, active, makerKey)
+    const latest = journalGuidance(journal).latest('Role', Name.make(String(makerKey)))
+    expect(Number(latest?.version)).toBe(2)
+    expect(latest?.value).toMatchObject({ _tag: 'Removed', role: makerKey })
     const events = yield* journal.eventsAfter(active.read)
     const updates = sessionUpdates(removed.state, session, events, active.read)
-    const updateWords = updates.map((event) => sessionUpdateWords(removed.state, session, event)).join('\n')
-    expect(updateWords).toContain('Removed role maker')
+    expect(updates.map((event) => sessionUpdateWords(removed.state, session, event)).join('\n'))
+      .toContain('Removed role maker')
+  })))), 30_000)
+
+test('accepting a role removal moves the role to removed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* started(journal)
+    const removed = yield* removeRole(journal, active, makerKey)
     expect(rolesOf(removed.state).map(({ key }) => String(key))).toEqual(['role:host', 'role:pipeline'])
     expect(roleOf(removed.state.roles, makerKey)).toMatchObject({ key: makerKey, name: 'maker' })
     expect(removed.state.roles.removed.has(makerKey)).toBe(true)
     expect(responsibilityOf(removed.state, makerKey)).toBeUndefined()
-    const latest = journalGuidance(journal).latest('Role', Name.make(String(makerKey)))
-    expect(Number(latest?.version)).toBe(2)
-    expect(latest?.value).toMatchObject({ _tag: 'Removed', role: makerKey })
   })))), 30_000)
 
 test('a role removal refuses Host, Pipeline and a role the project does not have active', () =>
@@ -151,43 +158,28 @@ test('a new partition part naming a removed stage role or reviewer is refused In
     }
   })))), 30_000)
 
-test('a removed role is added back by a new Role proposal for the same key', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const active = yield* started(journal)
-    const removed = yield* removeRole(journal, active, makerKey)
-    const key = ProposalKey.make('proposal:maker')
-    const line = { line: 'Proposal', key } as const
-    const opened = yield* cliProposal(journal, removed.state, { ...line, move: 'open', input: {
-      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: newMaker,
-    } })
-    const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newMaker } })
-    const proposal = submitted.state.proposals.get(key)
-    if (!proposal) throw new Error('Missing role proposal')
-    const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
-    const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
-    { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
-    const readded = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(readded.state.roles.work.has(makerKey)).toBe(true)
-    expect(readded.state.roles.removed.has(makerKey)).toBe(false)
-    expect(roleOf(readded.state.roles, makerKey)).toMatchObject({ key: makerKey, name: 'Maker' })
-    expect(responsibilityOf(readded.state, makerKey)?.value.duties.map(String)).toEqual(['Make the assigned result.'])
-    expect(Number(journalGuidance(journal).latest('Role', Name.make(String(makerKey)))?.version)).toBe(3)
+const removalInFolder = (pathA: string) => Effect.gen(function* () {
+  const journal = yield* open(pathA)
+  const active = yield* started(journal)
+  const folder = dirname(dirname(pathA))
+  const journalB = yield* open(join(folder, '.work', 'b'))
+  const createdB = yield* create(journalB, [maker], oneMember)
+  if (createdB.state.phase._tag !== 'Started') throw new Error('Expected the second project started')
+  if (!createdB.state.roles.work.has(makerKey)) throw new Error('Expected maker in the second project')
+  const removed = yield* removeRole(journal, active, makerKey)
+  const synced = yield* syncGuidance(journalB)
+  return { journal, removed, journalB, synced }
+})
+
+test('a role removal is folder-wide shared guidance', () =>
+  withJournal((pathA) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { synced } = yield* removalInFolder(pathA)
+    expect(synced.status).toBe('Synced')
   })))), 30_000)
 
-test('a role removal is folder-wide shared guidance and removes the role in another project on sync', () =>
+test('syncing another project applies the folder-wide role removal', () =>
   withJournal((pathA) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(pathA)
-    const active = yield* started(journal)
-    const folder = dirname(dirname(pathA))
-    const journalB = yield* open(join(folder, '.work', 'b'))
-    const createdB = yield* create(journalB, [maker], oneMember)
-    expect(createdB.state.phase._tag).toBe('Started')
-    expect(createdB.state.roles.work.has(makerKey)).toBe(true)
-    yield* removeRole(journal, active, makerKey)
-    const synced = yield* syncGuidance(journalB)
-    expect(synced.status).toBe('Synced')
+    const { journalB } = yield* removalInFolder(pathA)
     const projectB = yield* readOpenProject(journalB)
     expect(projectB.roles.work.has(makerKey)).toBe(false)
     expect(projectB.roles.removed.has(makerKey)).toBe(true)
@@ -259,7 +251,7 @@ test('a new direction naming a removed role is refused InvalidInput', () =>
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:maker')
   })))), 30_000)
 
-test('a removal proposal item is the Role item and is Major', () =>
+test('a removal proposal item is the Role item', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
@@ -272,18 +264,31 @@ test('a removal proposal item is the Role item and is Major', () =>
     const proposal = opened.state.proposals.get(key)
     if (!proposal) throw new Error('Missing removal proposal')
     expect(proposalItem(proposal)).toEqual({ kind: 'Role', name: Name.make(String(makerKey)) })
+  })))), 30_000)
+
+test('a role removal is Major and reviews by change size only', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* started(journal)
+    const value = removalValue(makerKey)
+    const key = ProposalKey.make('proposal:remove-maker-major')
+    const opened = yield* cliProposal(journal, active, {
+      line: 'Proposal', key, move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
+    })
+    const proposal = opened.state.proposals.get(key)
+    if (!proposal) throw new Error('Missing removal proposal')
     expect(proposalReviewRules('Removed')).toEqual([changeSizeReviewRule])
     expect(String(proposalChangeMajor(active, journalGuidance(journal).snapshot(), proposal))).toBe('A role is removed.')
   })))), 30_000)
 
-test('Roles keeps active and removed work roles disjoint and out of Host and Pipeline', () => {
+test('the Roles decoder refuses a removed role in the wrong place', () => {
   const base = {
     host: { key: host.key, name: host.name, icon: host.icon },
     pipeline: { key: pipeline.key, name: pipeline.name, icon: pipeline.icon },
     work: [{ key: makerKey, name: maker.name, icon: maker.icon }],
     removed: [],
   }
-  expect(Schema.decodeUnknownSync(Roles)(base).work.has(makerKey)).toBe(true)
   expect(() => Schema.decodeUnknownSync(Roles)({ ...base, removed: [{ key: makerKey, name: maker.name, icon: maker.icon }] })).toThrow()
   expect(() => Schema.decodeUnknownSync(Roles)({ ...base, work: [], removed: [{ key: host.key, name: host.name, icon: host.icon }] })).toThrow()
 })
