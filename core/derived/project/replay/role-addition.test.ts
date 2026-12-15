@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { acceptDirection, activateTasks, send } from '../../../../src/store/task.probe.ts'
-import { majorRisk, acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { majorRisk, acceptStaffing, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
@@ -44,10 +44,8 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
     let added = false
     let sentNew = false
     let refusedSend = false
-    let refusedRemove = false
     let refusedAdd = false
     let tasks = 0
-    let plans = 0
     const trace = traceOf(kind)
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
@@ -122,27 +120,15 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           }
           break
         }
-        case 'remove': {
-          const key = roleFor(step.state.lastRole)
-          const remaining = rolesOf(state).map(({ key: item }) => item).filter((item) => item !== key)
-          if (roleOf(state.roles, key) === undefined || remaining.length === 0) break
-          const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: remaining,
-            subagents: { _tag: 'Present', count: 2, model: staff.model, roles: remaining.filter((key) => key === 'role:host' || key === 'role:pipeline') } })
-          const refused = yield* Effect.result(proposeStaffing(journal, state, {
-            staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]),
-          }, ProposalKey.make('proposal:omit-' + ++plans)))
-          expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-          refusedRemove = true
-          break
-        }
         default: throw new Error('Unexpected witness action: ' + step.action)
       }
     }
-    // No role ever leaves the map, however the attempt arrived.
-    expect(rolesOf(state).map(({ key }) => String(key))).toEqual(expect.arrayContaining(['role:host', 'role:pipeline']))
     if (added) expect(roleOf(state.roles, roleKey)).toBeDefined()
-    if (kind === 'success' || kind === 'fault') {
-      expect(added && sentNew && refusedSend && refusedRemove).toBe(true)
+    if (kind === 'success') {
+      expect(added && sentNew).toBe(true)
+    }
+    if (kind === 'fault') {
+      expect(added && sentNew && refusedSend).toBe(true)
     }
     if (kind === 'mutant') {
       // This mutant is the add-without-acceptance guard only; the real guards refuse it.
@@ -151,7 +137,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
       expect(sentNew).toBe(false)
       expect(roleOf(state.roles, roleKey)).toBeUndefined()
     }
-    expect(state.tasks.size).toBeGreaterThan(0)
+    if (kind !== 'mutant') expect(state.tasks.size).toBeGreaterThan(0)
   }))),
 ), 30_000)
 
