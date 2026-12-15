@@ -7,9 +7,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Effect, Schema } from 'effect'
+import { observeSession, readOpenProject } from '../core/actions/staff-session.ts'
+import { activateTasks } from '../src/store/task.probe.ts'
 import { EventNumber, HostWait, Name, RetryLimit, Timestamp } from '../src/domain/project/values.ts'
 import { openGuidanceStore } from '../src/store/guidance.ts'
-import { host, owner, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { host, open as openProbe, owner, pipeline, session, staff, subscription } from '../src/store/project.probe.ts'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
 watchPageServers()
@@ -26,6 +28,15 @@ const run = (dir, args, env = {}) => {
     out: result.stdout.toString().replaceAll('\r', ''),
     err: result.stderr.toString().replaceAll('\r', ''),
   }
+}
+// Complete onboarding for the first project so a second project may open.
+const activate = async (dir, name) => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* openProbe(join(dir, '.work', name))
+    const project = yield* readOpenProject(journal)
+    const active = yield* activateTasks(journal, project)
+    yield* observeSession(journal, active, session.key, 'Ended')
+  })))
 }
 const open = (dir, name) => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
@@ -78,6 +89,7 @@ test('two named projects keep separate journals and pages, and a bound host need
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
     open(dir, 'alpha')
+    await activate(dir, 'alpha')
     open(dir, 'beta')
     expect(existsSync(join(dir, '.work', 'alpha', 'journal.db'))).toBe(true)
     expect(existsSync(join(dir, '.work', 'beta', 'journal.db'))).toBe(true)
@@ -141,6 +153,7 @@ test('a named project page is tracked by its journal and stopped with its pid de
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
     open(dir, 'alpha')
+    await activate(dir, 'alpha')
     const started = run(dir, ['start', '--detach', '--project=alpha'])
     expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
     const record = trackPageServer(alphaDb, dir)

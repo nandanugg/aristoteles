@@ -7,7 +7,10 @@
 import { expect } from 'bun:test'
 import { Schema } from 'effect'
 import type { Plain } from './itf.probe.ts'
-import { Project, Task, TaskKey, type Of, type Project as ProjectType } from '../../../schema/project.ts'
+import {
+  Name, Project, Task, TaskKey, appliedInOfProject, guidanceKey, guidanceOfProject, latestGuidance, rememberProjectGuidance, roleProposal, staffing,
+  type Of, type Project as ProjectType,
+} from '../../../schema/project.ts'
 
 export type Facts = {
   readonly phase: string
@@ -244,21 +247,33 @@ export const fixtureFor = (project: ProjectType) => {
 
   const reviewRole = {
     key: 'role:review', name: 'Review', icon: 'https://example.test/roles/review.svg',
-    responsibility: { number: 1, acceptedIn: 1,
-      value: { summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
-        introduction: 'Check it', duties: ['Check output'] } },
   }
+  const reviewRoleValue = Schema.decodeUnknownSync(roleProposal)({
+    _tag: 'Role', name: 'Review', icon: reviewRole.icon,
+    summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
+    introduction: 'Check it', duties: ['Check output'],
+  })
   const reviewStaff = {
     _tag: 'Staff', key: 'staff:review', name: 'Reviewer', model: 'test-model',
     launch: 'agent', subagents: { _tag: 'None' }, roles: ['role:review'],
     subscription: 'subscription:local', why: 'Read the evidence',
   }
-  const addReviewStaff = (value: Encoded) => {
+  const baseGuidance = new Map(guidanceOfProject(project))
+  const addReviewStaff = (value: Encoded, guidance: Map<Of<typeof Name>, any>) => {
     value.roles.work.push(reviewRole)
-    const plans = [value.staffing, ...value.proposals
-      .filter(({ subject }: Encoded) => subject._tag === 'Onboarding' && subject.value._tag === 'Staffing')
-      .map(({ subject }: Encoded) => subject.value)]
-    for (const plan of plans) if (plan._tag === 'Staffing') plan.staff.push(reviewStaff)
+    for (const { subject } of value.proposals.filter(({ subject }: Encoded) =>
+      subject._tag === 'Onboarding' && subject.value._tag === 'Staffing'))
+      subject.value.staff.push(reviewStaff)
+    guidance.set(Name.make('Role/role:review@1'), reviewRoleValue)
+    const latest = latestGuidance(guidance as ReadonlyMap<Of<typeof Name>, any>, 'Staffing', Name.make('staffing'))
+    if (latest?.value._tag === 'Staffing') {
+      const plan = Schema.decodeUnknownSync(staffing)({
+        _tag: 'Staffing',
+        staff: [...latest.value.staff.values(), reviewStaff],
+        subscriptions: [...latest.value.subscriptions.values()],
+      })
+      guidance.set(guidanceKey({ kind: 'Staffing', name: Name.make('staffing'), number: latest.number }), plan)
+    }
   }
   const addContract = (value: Encoded) => {
     value.proposals.push({
@@ -282,6 +297,7 @@ export const fixtureFor = (project: ProjectType) => {
 
   return (facts: Facts): { readonly project: ProjectType; readonly task: Of<typeof Task>; readonly blocker: string } => {
     const value: Encoded = structuredClone(base)
+    const guidance = new Map(baseGuidance)
     const taskBase: Encoded = value.tasks.find(({ key }: { key: string }) => key === 'task:sample')
     const task = (key: string, value: Record<string, unknown>): Encoded =>
       ({ ...taskBase, key, questions: [], changedIn: 10,
@@ -293,7 +309,7 @@ export const fixtureFor = (project: ProjectType) => {
     const session = facts.phase === 'DReviewing' || (facts.phase === 'DRequested' && facts.work === 'WorkReview')
       ? facts.reviewerSession : facts.assigneeSession
     value.sessions = sessionValue(session)
-    if (facts.queue) addReviewStaff(value)
+    if (facts.queue) addReviewStaff(value, guidance)
     if (facts.contract) addContract(value)
     if (facts.fixPending) addFix(value)
 
@@ -388,6 +404,7 @@ export const fixtureFor = (project: ProjectType) => {
     else value.read = 200
     const built = Schema.decodeUnknownSync(Project)(value)
     expect(Schema.is(Project)(built)).toBe(true)
+    rememberProjectGuidance(built, guidance, appliedInOfProject(project))
     return { project: built, task: built.tasks.get(TaskKey.make(SUBJECT))!, blocker: BLOCKER }
   }
 }

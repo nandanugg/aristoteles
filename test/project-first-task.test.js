@@ -224,17 +224,22 @@ exec sleep 90
       const issued = Number(readFileSync(join(captures, suffix + '.issued'), 'utf8'))
       return { token: readFileSync(join(captures, suffix + '.token'), 'utf8'), started, issued, startup: started - issued }
     }
-    // The page opens one step at a time; Accept all accepts the waiting proposals of the step.
-    const acceptStep = async (tab) => {
-      const page = browser.page
-      await page.getByRole('tab', { name: tab, exact: true }).click()
-      await page.locator(`section[aria-label="${tab}"]`)
-        .getByRole('button', { name: 'Accept all', exact: true }).click()
-      const dialog = page.getByRole('dialog', { name: `Accept all ${tab.toLowerCase()}`, exact: true })
-      await dialog.getByRole('button', { name: 'Accept all', exact: true }).click()
-      await dialog.waitFor({ state: 'hidden' })
+    // An onboarding draft waits for the owner; the engine still records the exact acceptance.
+    const acceptProposal = async (key) => {
+      const current = await state()
+      const response = await submit({ read: current.read, line: 'Proposal', key, move: 'accept', input: {} })
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      await browser.read(body.events.at(-1).number)
+      let accepted
+      const deadline = Date.now() + 5000
+      do {
+        accepted = (await state()).proposals.find((candidate) => candidate.key === key)
+        if (accepted?.phase._tag === 'Accepted') break
+        await Bun.sleep(25)
+      } while (Date.now() < deadline)
+      expect(accepted.phase._tag).toBe('Accepted')
     }
-    // An onboarding draft waits for the owner directly; the page accepts it without a fresh child.
     const proposal = async (key, value) => {
       const line = { line: 'Proposal', key }
       put('draft.yaml', { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
@@ -244,10 +249,9 @@ exec sleep 90
       const phase = (await events()).find(({ number }) => number === submitted.number)?.line
       expect(phase).toBe('Proposal')
       const start = Date.now()
-      await acceptStep(value._tag === 'Staffing' ? 'Staffing' : 'Directions')
+      await acceptProposal(key)
       measures.push([key + ' accept', Date.now() - start])
     }
-    // The steps settle in order: the direction first, then the staffing.
     await proposal('proposal:direction', drafted)
     await proposal('proposal:staffing', { _tag: 'Staffing', staff: [local, worker],
       subscriptions: [subscription] })
@@ -319,9 +323,8 @@ exec sleep 90
 
     const button = (name) => browser.page.getByRole('button', { name, exact: true })
     await browser.page.getByRole('tab', { name: 'Activation', exact: true }).click()
-    await button('Review activation files').click()
     started = Date.now()
-    await button('Approve and activate').click()
+    await button('Accept and activate').click()
     await browser.page.getByText('Waiting for the host to acknowledge activation.').waitFor({ timeout: 1000 }).catch(() => {})
     await browser.page.locator('.board-page').waitFor({ timeout: 10000 })
     await browser.page.getByRole('button', { name: 'Onboarding', exact: true }).click()

@@ -2,22 +2,23 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, VersionNumber, hostSession, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, projectLine, staffing, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version, latestGuidance, latestGuidanceItems,
   type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
-  projectPicks, proposalItem, proposalVersion, guidanceKey } from '../schema/project.ts'
-import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, releaseLock, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
+  proposalVersion, guidanceKey } from '../schema/project.ts'
+import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, projectNames, releaseLock, sameGuidanceValue, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
 import { requiredFollowing, companionKind, budgetRaise, directionApplyMove, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
-import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
+import { applyEvent, continueFolded, foldWithHistory, historyAfterEvent, historyBeforeEvent, openingConfiguration, readPosition, withCompletion } from '../state/project.ts'
 import { relayingHostSession } from '../state/act.ts'
 import { addedBudget, runOpenedAt, runSpentTokens } from '../state/history.ts'
 import {
   appendAcceptedGuidance, appendOpeningGuidance, commitGuidance, discardGuidance, guidanceSource,
 } from './guidance.ts'
 import { guideText } from '../../guides/short.ts'
+import { settingsOf } from '../schema/project.ts'
 
 export type AuthenticatedActor =
   | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }> }
@@ -123,8 +124,9 @@ export const commitProjectMove = (
       if (!Schema.is(StoredEvent)(entry)) {
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
       }
-      return Result.flatMap(applyEvent(state, entry, history), (primary) => {
-        const nextHistory = withCompletion(history, primary, entry)
+      const beforeHistory = historyBeforeEvent(history, entry)
+      return Result.flatMap(applyEvent(state, entry, beforeHistory), (primary) => {
+        const nextHistory = withCompletion(historyAfterEvent(beforeHistory, entry, primary), primary, entry)
         const returning = returnedParts(primary, nextHistory, entry)
         if (Result.isFailure(returning)) return Result.fail(returning.failure)
         const moves: readonly MoveInput[] = returning.success.length
@@ -146,12 +148,15 @@ export const commitProjectMove = (
         const moveCompanions = (): Result.Result<readonly MoveInput[], Refusal> => {
           if (entry.line !== 'Act' || !following.length) return Result.succeed([])
           let simulated = primary
+          let stepHistory = nextHistory
           const extra: MoveInput[] = []
           for (const move of following) {
-            const applied = applyEvent(simulated, move, nextHistory)
+            const before = historyBeforeEvent(stepHistory, move)
+            const applied = applyEvent(simulated, move, before)
             if (Result.isFailure(applied)) return Result.fail(applied.failure)
             simulated = applied.success
-            extra.push(...(requiredFollowing(move, simulated, nextHistory) ?? []))
+            stepHistory = withCompletion(historyAfterEvent(before, move, simulated), simulated, move)
+            extra.push(...(requiredFollowing(move, simulated, stepHistory) ?? []))
           }
           return Result.succeed(extra)
         }
@@ -165,12 +170,15 @@ export const commitProjectMove = (
         const companionReturns = (): Result.Result<readonly MoveInput[], Refusal> => {
           if (!following.some(({ line, move }) => line === 'Task' && move === 'applyFix')) return Result.succeed([])
           let simulated = primary
+          let stepHistory = nextHistory
           const returns: MoveInput[] = []
           for (const item of following) {
-            const applied = applyEvent(simulated, item, nextHistory)
+            const before = historyBeforeEvent(stepHistory, item)
+            const applied = applyEvent(simulated, item, before)
             if (Result.isFailure(applied)) return Result.fail(applied.failure)
             simulated = applied.success
-            const returning = returnedParts(simulated, nextHistory, item)
+            stepHistory = withCompletion(historyAfterEvent(before, item, simulated), simulated, item)
+            const returning = returnedParts(simulated, stepHistory, item)
             if (Result.isFailure(returning)) return Result.fail(returning.failure)
             for (const part of returning.success)
               returns.push({ line: 'Task', key: part.key, from: 'Done', move: 'back', input: part.reason })
@@ -215,18 +223,21 @@ const planProjectMoves = (
     let simulated: Project = state
     let nextHistory = history
     const written: StoredEvent[] = []
+    const chained = chainReads
     const append = (move: MoveInput, before: Project, companion = false, chain = false): Result.Result<undefined, Refusal> => {
       const eventNumber = EventNumber.make(Math.min(number + written.length, Number.MAX_SAFE_INTEGER))
       const entry: StoredEvent = { ...move, number: eventNumber,
         actor: companion ? { _tag: 'Human' } : actor,
-        read: companion || (chainReads && written.length > 0)
+        read: companion || (chained && written.length > 0)
           ? ReadPosition.make(eventNumber - 1) : read, at }
       if (!Schema.is(StoredEvent)(entry))
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
       written.push(entry)
+      nextHistory = historyBeforeEvent(nextHistory, entry)
       const applied = applyEvent(simulated, entry, nextHistory)
       if (Result.isFailure(applied)) { return Result.fail(applied.failure) }
       simulated = applied.success
+      nextHistory = historyAfterEvent(nextHistory, entry, simulated)
       nextHistory = withCompletion(nextHistory, simulated, entry)
       const returning = returnedParts(simulated, nextHistory, entry)
       if (Result.isFailure(returning)) return Result.fail(returning.failure)
@@ -258,9 +269,9 @@ export const commitProjectMoves = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
   head?: Of<typeof TaskKey>,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = journalGuidance(journal).snapshot(),
-  chainReads = false,
+  chainReads = false, suppliedAt?: Of<typeof StoredEvent>['at'],
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
-  const at = yield* DateTime.now
+  const at = suppliedAt ?? (yield* DateTime.now)
   const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events, null, guidance), (journalFold) => {
     const { state, history } = journalFold
     return Result.flatMap(planProjectMoves(state!, events, history, number, actor, read, at, build, head, chainReads), (written) => {
@@ -282,9 +293,9 @@ export const previewProjectMoves = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
   head?: Of<typeof TaskKey>,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = journalGuidance(journal).snapshot(),
-  chainReads = false,
+  chainReads = false, suppliedAt?: Of<typeof StoredEvent>['at'],
 ): Effect.Effect<readonly StoredEvent[], Refusal> => Effect.gen(function* () {
-  const at = yield* DateTime.now
+  const at = suppliedAt ?? (yield* DateTime.now)
   const events = yield* journal.eventsAfter(ReadPosition.make(0))
   const journalFold = yield* Effect.fromResult(foldWithHistory(events, null, guidance))
   return yield* Effect.fromResult(planProjectMoves(
@@ -322,10 +333,36 @@ const moveFor = (
     return Result.succeed(move)
   }
   if (request.line === 'Project') {
-    if (request.move === 'open') return moved({ ...request, from: null })
-    if (request.move === 'next') return moved({ ...request, from: 'Onboarding' })
-    // Start is the only other Project submission, and it leaves Active.
-    return moved({ ...request, from: 'Active' })
+    const { _tag: _discard, ...projectMove } = request
+    if (projectMove.move === 'open') {
+      const folderReady = latestGuidanceItems(history.snapshot, 'Direction').length > 0 &&
+        latestGuidanceItems(history.snapshot, 'Staffing').length > 0
+      const open = { ...projectMove, from: null,
+        input: openingConfiguration(projectMove.input, folderReady ? 'Active' : 'Onboarding') }
+      if (!folderReady) return Result.succeed(open)
+      const latest = (['Direction', 'Role', 'Staffing', 'Settings'] as const).flatMap((kind) =>
+        latestGuidanceItems(history.snapshot, kind).map(({ name, number }) => ({ kind, name, number })))
+      return Result.succeed([open, ...latest.map((version) => ({
+        line: 'Project' as const, from: 'Active' as const, move: 'apply' as const,
+        input: { _tag: 'Version' as const, version },
+      }))])
+    }
+    if (projectMove.move === 'next') {
+      if (!project || project.phase._tag !== 'Onboarding')
+        return Result.succeed({ ...projectMove, from: 'Onboarding' })
+      const onboarding = [...project.proposals.values()].filter((proposal) => proposal.subject._tag === 'Onboarding')
+      if (onboarding.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing'))
+        return Result.fail(refuse('WrongMove', Rationale.make('Every onboarding draft must be submitted before activation.')))
+      if (onboarding.some(({ questions }) => [...questions.values()].some((question) => question.state._tag === 'Open')))
+        return Result.fail(refuse('InvalidInput', Rationale.make('Answer the onboarding questions before activation.')))
+      const accepts = onboarding.filter(({ phase }) => phase._tag === 'WaitingForOwner')
+        .sort((left, right) => Number(left.changedIn) - Number(right.changedIn) || String(left.key).localeCompare(String(right.key)))
+        .map((proposal) => ({
+          line: 'Proposal' as const, key: proposal.key, from: 'WaitingForOwner' as const, move: 'accept' as const, input: {},
+        }))
+      return Result.succeed([...accepts, { ...projectMove, from: 'Onboarding' as const }])
+    }
+    return Result.succeed({ ...projectMove, from: 'Active' })
   }
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {
@@ -486,10 +523,38 @@ const moveFor = (
     return moved({ ...request, from: 'Open' })
   }
   switch (request.move) {
-    case 'open': return moved({ ...request, from: null })
-    case 'submit': return Schema.is(proposalLine.null.moves.submit.input)(request.input)
-      ? moved({ ...request, input: request.input, from: null })
-      : moved({ ...request, input: request.input, from: 'Drafting' })
+    case 'open': {
+      if (request.input.subject._tag !== 'Onboarding' || request.input.previous._tag !== 'None')
+        return moved({ ...request, from: null })
+      const value = request.input.value
+      if (value._tag === 'Settings' && project) {
+        const current = settingsOf(project, history.guidance)
+        if (current.retryLimit === value.retryLimit && current.hostWait === value.hostWait)
+          return Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
+      }
+      const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
+        : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
+          : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
+            : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
+              : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + request.key.slice('proposal:'.length)) }
+                : undefined
+      const latest = item ? latestGuidance(history.guidance, item.kind, item.name) : undefined
+      const previous = latest && item
+        ? { _tag: 'Version' as const, version: { ...item, number: latest.number } }
+        : request.input.previous
+      return moved({ ...request, from: null, input: { ...request.input, previous } })
+    }
+    case 'submit': {
+      if (Schema.is(proposalLine.null.moves.submit.input)(request.input))
+        return moved({ ...request, input: request.input, from: null })
+      const submittedValue = request.input.value
+      if (submittedValue._tag === 'Settings' && project) {
+        const current = settingsOf(project, history.guidance)
+        if (current.retryLimit === submittedValue.retryLimit && current.hostWait === submittedValue.hostWait)
+          return Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
+      }
+      return moved({ ...request, input: request.input, from: 'Drafting' })
+    }
     case 'remove': {
       // The proposal's own record names its subject; a Drafting Onboarding draft is removed by
       // its proposer's owner, while a Fix or Contract draft keeps its linked-task rules.
@@ -571,25 +636,23 @@ const settlePendingRow = (
   store: GuidanceStore, row: GuidanceRow, events: readonly StoredEvent[],
 ): Effect.Effect<void, Refusal> => Effect.gen(function* () {
   const version = pendingVersion(row)
-  // The source journal's own apply of this version needs its value while the row is still
-  // Pending: read for this fold only, never published as guidance in force. A batch may have
-  // reserved several rows from the same project life, so seed all of that source's rows.
   const guidance = new Map(store.snapshot())
   for (const candidate of store.pending())
     if (candidate.source === row.source) guidance.set(guidanceKey(pendingVersion(candidate)), candidate.value)
   const folded = foldWithHistory(events, null, guidance)
   if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
   const project = folded.success.state
-  const opening = events.find((event) => event.line === 'Project' && event.from === 'Onboarding' && event.move === 'next')
-  const activated = opening?.line === 'Project' && opening.from === 'Onboarding' && opening.move === 'next' &&
-    opening.input.picks.some((pick) => pick.kind === version.kind && pick.name === version.name && pick.number === version.number)
   const proposal = project ? [...project.proposals.values()].find((candidate) => {
     const accepted = proposalVersion(candidate)
     return accepted !== undefined && accepted.kind === version.kind &&
       accepted.name === version.name && accepted.number === version.number
   }) : undefined
-  const acceptedIn = activated && opening ? opening.number
-    : proposal?.phase._tag === 'Accepted' ? proposal.phase.acceptedIn : undefined
+  const opening = events.find((event) => event.line === 'Project' && event.from === null)
+  const openingVersion = project && opening && (version.kind === 'Role' || version.kind === 'Staffing') &&
+    !proposal && (version.kind !== 'Role' || [...project.roles.work.values()].some((role) => String(role.key) === String(version.name)) ||
+      String(project.roles.host.key) === String(version.name) || String(project.roles.pipeline.key) === String(version.name))
+  const acceptedIn = proposal?.phase._tag === 'Accepted' ? proposal.phase.acceptedIn
+    : openingVersion ? opening.number : undefined
   if (acceptedIn === undefined) {
     yield* store.discard(row)
     return
@@ -707,25 +770,47 @@ const settlePendingGuidance = (
   }
 })
 
-// Every project follows the latest version of each item it picked. Before a submission's
-// read (and on the watcher/start hooks), a newer shared version lands as the same
-// Project.apply the owner would get from a local acceptance; a Direction change reopens
+// Every project follows the latest version of every item in the folder's shared store. Before
+// a submission's read (and on the watcher/start hooks), a newer shared version lands as the
+// same Project.apply the owner would get from a local acceptance; a Direction change reopens
 // current and Done work, other items recheck nothing.
 export const syncGuidance = (journal: Journal): Effect.Effect<GuidanceSync, Refusal> => Effect.gen(function* () {
   const notices: Of<typeof Rationale>[] = []
   const events = yield* journal.eventsAfter(ReadPosition.make(0))
   const source = guidanceSource(journal, events)
   yield* settlePendingGuidance(journal, source, notices)
-  const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
+  const snapshot = journalGuidance(journal).snapshot()
+  const folded = foldWithHistory(events, null, snapshot)
   if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
   const start = folded.success.state
   if (!start) return { status: 'Current', notices }
+  const applied = new Set<string>()
+  const addVersion = (version: Of<typeof Version>) => applied.add(guidanceKey(version))
+  for (const proposal of start.proposals.values())
+    if (proposal.phase._tag === 'Accepted') {
+      const version = proposalVersion(proposal)
+      if (version) addVersion(version)
+    }
+  for (const event of events)
+    if (event.line === 'Project' && event.move === 'apply' && event.input._tag === 'Version')
+      addVersion(event.input.version)
+  const opened = events.find((event) => event.line === 'Project' && event.from === null)
+  const sourceName = source === undefined ? undefined : String(source)
+  const rows = journalGuidance(journal).list()
+  const latest = new Map<string, GuidanceRow>()
+  for (const row of rows) {
+    const key = row.kind + '/' + row.name
+    const current = latest.get(key)
+    if (!current || row.version > current.version) latest.set(key, row)
+  }
   let current = start
   let changed = false
-  for (const pick of [...projectPicks(start).values()]) {
-    const latest = journalGuidance(journal).latest(pick.kind, pick.name)
-    if (!latest || latest.version <= pick.number) continue
-    const version: Of<typeof Version> = { kind: pick.kind, name: pick.name, number: latest.version }
+  for (const row of latest.values()) {
+    const version: Of<typeof Version> = { kind: row.kind, name: row.name, number: row.version }
+    if (applied.has(guidanceKey(version))) continue
+    if (sourceName !== undefined && String(row.source) === sourceName &&
+        row.acceptedIn !== undefined && events.some((event) => event.number === row.acceptedIn)) continue
+    if (opened !== undefined && row.acceptedAt.epochMilliseconds <= opened.at.epochMilliseconds) continue
     const move = { line: 'Project' as const, move: 'apply' as const, input: { _tag: 'Version' as const, version }, from: current.phase._tag }
     const committed = yield* commitProjectMove(journal, { _tag: 'Human' }, current.read, () => Result.succeed(move))
     current = committed.state
@@ -733,6 +818,34 @@ export const syncGuidance = (journal: Journal): Effect.Effect<GuidanceSync, Refu
   }
   return { status: changed ? 'Synced' : 'Current', notices }
 })
+
+// A later project takes the folder's workflow from the shared store: its opening input must
+// match the accepted roles and staffing, never bring a private copy.
+const openingDiffers = (
+  input: Of<typeof projectLine.null.moves.open.input>,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string | undefined => {
+  const roles = new Map<string, ProposalValue>()
+  for (const { name, value } of latestGuidanceItems(guidance, 'Role'))
+    roles.set(String(name), value)
+  const openingRoles = [input.roles.host, input.roles.pipeline, ...input.roles.work.values()]
+  if (openingRoles.length !== roles.size) return 'The opening roles differ from the folder guidance.'
+  for (const role of openingRoles) {
+    const value: ProposalValue = { _tag: 'Role', name: role.name, icon: role.icon,
+      ...role.responsibility.value }
+    const stored = roles.get(String(role.key))
+    if (!stored || !sameGuidanceValue(stored, value))
+      return 'The opening roles differ from the folder guidance.'
+  }
+  const plan = staffing.make({
+    staff: new Map([[input.staff.key, input.staff]]),
+    subscriptions: new Map([[input.subscription.key, input.subscription]]),
+  })
+  const stored = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
+  if (!stored || !sameGuidanceValue(stored.value, plan))
+    return 'The opening staff differs from the folder guidance.'
+  return undefined
+}
 
 export const submitChecked = (
   journal: Journal, request: Submission, options: { readonly settingsAtOnce?: boolean } = {},
@@ -770,81 +883,75 @@ export const submitChecked = (
       yield* waitForLock(commitLock, COMMIT, dir)
       const loaded = yield* load
       const source = guidanceSource(journal, loaded.events)
+      const isOpen = request.line === 'Project' && request.move === 'open' && loaded.state === null &&
+        Schema.is(projectLine.null.moves.open.input)(request.input)
+      const folderReadyForOpen = latestGuidanceItems(journalGuidance(journal).snapshot(), 'Direction').length > 0 &&
+        latestGuidanceItems(journalGuidance(journal).snapshot(), 'Staffing').length > 0
+      if (isOpen) {
+        for (const name of projectNames(dir)) {
+          if (name === journal.name) continue
+          const onboarding = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
+            const other = yield* openProjectJournal(journal.directory, name, 'Read')
+            const events = yield* other.eventsAfter(ReadPosition.make(0))
+            const folded = foldWithHistory(events, null, journalGuidance(other).snapshot())
+            return Result.isSuccess(folded) && folded.success.state?.phase._tag === 'Onboarding'
+          })))
+          if (Result.isSuccess(onboarding) && onboarding.success)
+            return yield* Effect.fail(refuse('WrongMove', Rationale.make(
+              `${dir} is onboarding in ${name}; open after it activates.`)))
+        }
+        if (folderReadyForOpen) {
+          const differs = openingDiffers(request.input as Of<typeof projectLine.null.moves.open.input>,
+            journalGuidance(journal).snapshot())
+          if (differs) return yield* Effect.fail(refuse('InvalidInput', Rationale.make(differs)))
+        }
+      }
+      const openedAt = isOpen ? yield* DateTime.now : undefined
+      const writeSource = source ?? (isOpen && openedAt ? Name.make(`${journal.name}@${openedAt.toString()}`) : undefined)
       if (loaded.state && source === undefined) return yield* Effect.fail(
         refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
-      // Activation records the opening roles and staffing as shared guidance versions and
-      // applies them in the same journal transaction.
-      const opening = request.line === 'Project' && request.move === 'next' && loaded.state?.phase._tag === 'Onboarding' && source
-        ? yield* appendOpeningGuidance(journal, loaded.state, source, (yield* DateTime.now))
+      const opening = isOpen && !folderReadyForOpen && writeSource !== undefined && openedAt !== undefined
+        ? yield* appendOpeningGuidance(journal, request.input as Of<typeof projectLine.null.moves.open.input>, writeSource, openedAt)
         : { versions: [], reserved: [] }
       const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
         Result.flatMap(moveFor(_project, request, authenticated, history), (move) => {
           const moves = Array.isArray(move) ? move : [move]
-          const [first, ...rest] = moves
-          const expanded = opening.versions.length && first?.line === 'Project' && first.move === 'next'
-            // The activation event records the opening picks; its roles and staffing are already
-            // the project's own opening values, so no value is copied into the work journal.
-            ? [{ ...first, input: { ...first.input, picks: opening.versions } }, ...rest]
-            : moves
           if (!settingsOpen || !_project ||
               (_project.phase._tag !== 'Active' && _project.phase._tag !== 'Started'))
-            return Result.succeed(expanded)
-          const open = expanded[0]
+            return Result.succeed(moves)
+          const open = moves[0]
           if (!open || open.line !== 'Proposal' || open.move !== 'open')
-            return Result.succeed(expanded)
+            return Result.succeed(moves)
           return Result.succeed([
             open,
             { line: 'Proposal', key: open.key, from: 'Drafting', move: 'accept', input: {} } as const,
-            ...expanded.slice(1),
+            ...moves.slice(1),
           ])
         })
-      // A sync is the engine's own read: a submission acts at the position it left. Without
-      // one, the caller's read is kept so stale submissions still refuse.
       const read = synced === 'Synced' ? loaded.state?.read ?? request.read : request.read
-      // The acceptance this submission plans resolves from its own request value while the
-      // store row is not yet reserved; a later read still resolves only from the snapshot.
       const plannedGuidance = new Map(journalGuidance(journal).snapshot())
-      if (loaded.state) {
-        const acting = (() => {
-          if (request.line === 'Proposal' && 'key' in request) return loaded.state.proposals.get(request.key)
-          if (request.line === 'Act' && 'key' in request) {
-            const act = loaded.state.acts.get(request.key)
-            return act?.move._tag === 'Accept' ? loaded.state.proposals.get(act.move.proposal) : undefined
-          }
-          return undefined
-        })()
-        if (acting && acting.phase._tag !== 'Accepted' && acting.phase._tag !== 'Removed' &&
-            acting.subject.value._tag !== 'Pick' && acting.subject.value._tag !== 'Contract') {
-          const item = proposalItem(acting)
-          const basis = acting.basis._tag === 'Version' ? acting.basis.version : undefined
-          if (item) {
-            const starts = basis !== undefined && (basis.kind !== item.kind || basis.name !== item.name)
-            const number = starts ? 1 : (basis?.number ?? 0) + 1
-            plannedGuidance.set(guidanceKey({ ...item, number: VersionNumber.make(number) }), acting.subject.value)
-          }
-        }
-      }
-      const preview = previewProjectMoves(journal, actor, read, build, head, plannedGuidance, settingsOpen)
+      for (const entry of opening.reserved) plannedGuidance.set(guidanceKey(entry.version), entry.row.value)
+      const chainBatch = settingsOpen || (request.line === 'Project' && request.move === 'next')
+      const preview = previewProjectMoves(journal, actor, read, build, head, plannedGuidance, chainBatch, openedAt)
         .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
       const commit = Effect.flatMap(preview, (planned) => {
         return Effect.flatMap(load, ({ state, history }) => {
-          if (!state || !source) {
-            return commitProjectMoves(journal, actor, read, build, head, undefined, settingsOpen)
-              .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
+          if (!state) {
+            if (openedAt === undefined) return Effect.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
+            return Effect.gen(function* () {
+              const committed = yield* commitProjectMoves(journal, actor, read, build, head, plannedGuidance, chainBatch, openedAt)
+                .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
+              yield* commitGuidance(journal, opening.reserved, committed)
+              return committed
+            })
           }
+          if (!source) return Effect.fail(refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
           return Effect.gen(function* () {
             const accepted = yield* appendAcceptedGuidance(journal, state, history, planned, source)
               .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
             const reserved = [...opening.reserved, ...accepted]
-            // The commit fold reads the versions this action just reserved: they are Pending in
-            // the store, but this journal's own acceptance and rechecks must resolve them.
-            const guidance = new Map(plannedGuidance)
-            for (const entry of reserved) guidance.set(guidanceKey(entry.version), entry.row.value)
-            const committed = yield* commitProjectMoves(journal, actor, read, build, head, guidance, settingsOpen)
+            const committed = yield* commitProjectMoves(journal, actor, read, build, head, plannedGuidance, chainBatch, openedAt)
               .pipe(Effect.tapError(() => discardGuidance(journal, reserved)))
-            // The journal is committed; a row the store could not mark stays Pending for the
-            // next sync to finish. commitGuidance reports each problem and never refuses this
-            // submission.
             yield* commitGuidance(journal, reserved, committed)
             return committed
           })

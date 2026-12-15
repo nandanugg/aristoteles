@@ -1,3 +1,4 @@
+import { copyProjectGuidance } from '../schema/project.ts'
 import { Result } from 'effect'
 import {
   ActMove, DirectionVersion, EventNumber, Name, ProposalKey, ProposalValue, Rationale, ReadPosition, acceptedVersion, budgetSpent, guidanceKey, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
@@ -420,14 +421,6 @@ const followingMovesFor = (
       (event.move === 'accept' || (event.from === 'Reviewing' && event.move === 'next'))) {
     const proposal = project.proposals.get(event.key)
     if (proposal?.phase._tag !== 'Accepted') return undefined
-    // A pick changes no value itself: its picked versions are projected by the same
-    // Project.apply the owner's local accept uses.
-    if (proposal.subject.value._tag === 'Pick') {
-      const from = project.phase._tag
-      return proposal.subject.value.picked.map((version) => ({
-        line: 'Project' as const, move: 'apply' as const, from, input: { _tag: 'Version', version },
-      }))
-    }
     const version = acceptedVersion(proposal)
     if (!version) return undefined
     const moves: MoveInput[] = []
@@ -495,7 +488,7 @@ const afterPlanned = (
     }
     if (entry.line !== 'Task' || entry.from === null) continue
     const applied = applyTaskMove(state, task, entry, history)
-    if (Result.isSuccess(applied)) state = { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) }
+    if (Result.isSuccess(applied)) state = copyProjectGuidance(state, { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) })
   }
   return state
 }

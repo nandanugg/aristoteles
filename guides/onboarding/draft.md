@@ -18,7 +18,7 @@ without writing the journal, and it fails while any `REPLACE` value remains, nam
 fields.
 
 The host runs setup from its own shell; no TTY is required. The host runs `work session start --project=<name>` in its own runner once. The owner's choices — proposals,
-staffing, activation, and the artifact set — are made on the page, or told to the host in the
+staffing and the one activation acceptance — are made on the page, or told to the host in the
 conversation and relayed as her checked act; there is no owner terminal and no copy-paste
 block. The owner never runs a setup or session command. The journal lives in `<project>/.work/<name>/journal.db`.
 
@@ -219,12 +219,14 @@ printed local page address with the owner.
 
 `work session start --project=<name>` in the pasted AI's own runner (a tmux pane or a T3 Code thread)
 reserves that address as the host session and
-prints its token; there is no second host launch. The host uses that token for setup. The owner reviews the
-instruction-file inventory and the artifact set the accepted directions declare, then approves
-activation from the page; the engine binds the host session already running in that pane. A task
-may write only an approved `Write` artifact. The owner never runs a setup or session command. Staff
-sessions are launched by the host; each launched agent runs its own `work session ack` and
-collects its own credential in its pane.
+prints its token; there is no second host launch. The host uses that token for setup. The
+owner's one control on the activation panel is **Accept and activate**: it accepts every
+waiting onboarding draft and activates in one transaction. The instruction files the host marks
+and every artifact the accepted directions declare are approved with it, never reviewed per
+step. The engine binds the host session already running in that pane. A task may write only a
+declared `Write` artifact. The owner never runs a setup or session command. Staff sessions are
+launched by the host; each launched agent runs its own `work session ack` and collects its own
+credential in its pane.
 
 The owner opens work with **Start work** once the host session is Live. `work activation
 resume`, `relaunch`, or `rollback` is a recovery path for the host when activation needs it.
@@ -395,14 +397,14 @@ When you need the owner's input, ask a Question about the proposal and its curre
 `work question owner` with `owner: { _tag: Proposal, key: ... }` in the input. The draft owns
 the Question. Wait for its answer before submitting.
 
-An onboarding proposal goes straight to the owner; there is no fresh child. Draft the
-direction first, with its roles and staffing alongside it. The owner reviews the direction,
-then the roles, then the staffing in that order, accepting or sending back each draft on the
-page or in the conversation. When the owner asks in conversation for a change to a draft
-waiting for her, that request is her send-back: relay `SendBack` with her words (work guide
-relay), revise the same proposal, and resubmit it as the next version. Never open a second
-proposal to replace the one she asked to change. A changed version returns to the owner the
-same way.
+An onboarding proposal goes straight to the owner and waits; there is no fresh child. Draft
+the direction first, with its roles and staffing alongside it. There is no per-step acceptance:
+the owner reviews the drafts and uses **Accept and activate** once, which accepts every
+waiting onboarding draft and activates in one transaction. When the owner asks in conversation
+for a change to a draft waiting for her, that request is her send-back: relay `SendBack` with
+her words (work guide relay), revise the same proposal, and resubmit it as the next version.
+Never open a second proposal to replace the one she asked to change. A changed version returns
+to the owner the same way.
 
 
 ## Start from the shared guidance store
@@ -414,6 +416,7 @@ work guidance list
 work guidance show Direction/<name>
 ```
 
-Pick the versions this project follows in one onboarding proposal (the owner accepts the
-choice). Only a missing item is drafted. An accepted change appends the next version for
-every project that picked the item.
+Every project in the folder uses all of the folder's guidance at its latest version.
+Onboarding runs once per folder; a later project in the same folder opens straight to Active
+on the store's latest versions. An accepted change appends the next version for every
+project in the folder.

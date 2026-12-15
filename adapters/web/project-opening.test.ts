@@ -30,14 +30,15 @@ test('the empty served page can open once for the owner', () => withJournal(asyn
     const opened = await (await fetch(snapshot)).json() as {
       project: {
         roles: { host: { key: string }, pipeline: { key: string }, work: ReadonlyArray<{ key: string }> }
-        staffing: { staff: ReadonlyArray<{ key: string, roles: ReadonlyArray<string> }> }
       }
+      guidance: ReadonlyArray<{ key: string, value: { _tag: string, staff?: ReadonlyArray<{ key: string, roles: ReadonlyArray<string> }> } }>
     }
     expect(opened.project.roles.host.key).toBe(host.key)
     expect(opened.project.roles.pipeline.key).toBe(pipeline.key)
     expect(opened.project.roles.work).toEqual([])
-    expect(opened.project.staffing.staff).toHaveLength(1)
-    expect(opened.project.staffing.staff[0]?.roles).toEqual([host.key, pipeline.key])
+    const plan = opened.guidance.find(({ key }) => key.startsWith('Staffing/staffing@'))!.value
+    expect(plan.staff).toHaveLength(1)
+    expect(plan.staff?.[0]?.roles).toEqual([host.key, pipeline.key])
   } finally {
     server.stop()
   }

@@ -1,6 +1,5 @@
-// The stepwise onboarding page: Directions -> Accept all -> Roles -> Accept all -> Staffing,
-// with the later tabs locked and one step shown at a time. The proposals are the engine's own
-// records; the page only groups them by the shared step function.
+// The onboarding page groups drafting steps in tabs, keeps every tab reachable, and offers a
+// single acceptance on the Activation tab. The proposals are the engine's own records.
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { basename, dirname } from 'node:path'
@@ -26,7 +25,7 @@ const waiting = (journal, project, key, value) => Effect.gen(function* () {
   return submitted.state
 })
 
-test('the owner walks Directions to Staffing through the locked steps', () =>
+test('the onboarding page walks Directions, Roles, Staffing and one activation acceptance', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* startFixtureSession(journal, (yield* create(journal)).state)
@@ -44,18 +43,18 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
       yield* Effect.promise(() => page.getByRole('heading', { name: 'Set up ' + name, exact: true }).waitFor())
       yield* Effect.promise(() => page.getByText(name + ' / Onboarding', { exact: true }).waitFor())
 
-      // One step at a time; the later tabs are locked.
+      // Every step tab is reachable from the start; there is no per-step acceptance.
       const tab = (name) => page.getByRole('tab', { name, exact: true })
       const section = (name) => page.locator(`section[aria-label="${name}"]`)
       yield* Effect.promise(() => section('Directions').waitFor())
-      expect(yield* Effect.promise(() => section('Roles').count())).toBe(0)
-      expect(yield* Effect.promise(() => section('Staffing').count())).toBe(0)
       expect(yield* Effect.promise(() => tab('Directions').getAttribute('aria-selected'))).toBe('true')
-      for (const name of ['Roles', 'Staffing', 'Activation'])
-        expect(yield* Effect.promise(() => tab(name).isDisabled())).toBe(true)
+      for (const name of ['Roles', 'Staffing', 'Activation']) {
+        expect(yield* Effect.promise(() => tab(name).isDisabled())).toBe(false)
+      }
+      expect(yield* Effect.promise(() => section('Directions').getByRole('button', { name: 'Accept all', exact: true }).count())).toBe(0)
 
-      // The direction card opens its modal with the standards and stages; Send back is the
-      // only edit there. The card chip names the review state.
+      // The direction card opens its modal with the standards and stages; onboarding drafts
+      // have no Accept or Send back control, and revisions go through the host.
       const card = page.locator('[id="proposal:direction"]')
       yield* Effect.promise(() => card.getByText('Ready', { exact: true }).waitFor())
       yield* Effect.promise(() => card.click())
@@ -64,54 +63,53 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
       yield* Effect.promise(() => dialog.getByRole('region', { name: 'Relations' }).waitFor())
       yield* Effect.promise(() => dialog.getByText('Write completion', { exact: true }).waitFor())
       yield* Effect.promise(() => dialog.getByRole('region', { name: 'Standards' }).waitFor())
-      yield* Effect.promise(() => dialog.getByRole('textbox', { name: 'What should change?', exact: true }).waitFor())
+      expect(yield* Effect.promise(() => dialog.getByRole('button', { name: 'Accept', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => dialog.getByRole('button', { name: 'Send back', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => dialog.getByRole('textbox', { name: 'What should change?', exact: true }).count())).toBe(0)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => dialog.waitFor({ state: 'hidden' }))
 
-      // Accept all directions, with its confirmation, opens the Roles step.
-      yield* Effect.promise(() => section('Directions').getByRole('button', { name: 'Accept all', exact: true }).click())
-      const confirm = page.getByRole('dialog', { name: 'Accept all directions', exact: true })
-      yield* Effect.promise(() => confirm.getByRole('button', { name: 'Accept all', exact: true }).click())
-      yield* Effect.promise(() => confirm.waitFor({ state: 'hidden' }))
+      // Roles shows the role record, its subagent allowance and the new role in progress.
+      yield* Effect.promise(() => tab('Roles').click())
       yield* Effect.promise(() => section('Roles').waitFor())
-      expect(yield* Effect.promise(() => section('Directions').count())).toBe(0)
-      expect(yield* Effect.promise(() => tab('Staffing').isDisabled())).toBe(true)
-
-      // The role cards keep the role record, its subagent allowance and the new role in progress.
       yield* Effect.promise(() => section('Roles').getByText(/Model · test-model · Allowed subagents · 2/u).first().waitFor())
       yield* Effect.promise(() => section('Roles').getByText('Pipeline role', { exact: true }).waitFor())
       yield* Effect.promise(() => page.locator('[id="proposal:checker"]').getByText('Checker', { exact: true }).waitFor())
-      // The onboarding modal card uses the old mapped chip too.
       yield* Effect.promise(() => page.locator('[id="proposal:checker"]').dispatchEvent('click'))
       const proposalModal = page.locator('.modal')
       yield* Effect.promise(() => proposalModal.getByText('Ready', { exact: true }).waitFor())
-      expect(yield* Effect.promise(() => proposalModal.getByText('Waiting for you', { exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => proposalModal.getByRole('button', { name: 'Accept', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => proposalModal.getByRole('button', { name: 'Send back', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => proposalModal.getByRole('textbox', { name: 'What should change?', exact: true }).count())).toBe(0)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => proposalModal.waitFor({ state: 'hidden' }))
       yield* Effect.promise(() => section('Roles').locator('button.review-card').first().click())
       const roleModal = page.locator('.modal')
       yield* Effect.promise(() => roleModal.getByText('Review work', { exact: true }).waitFor())
-      yield* Effect.promise(() => roleModal.getByRole('heading', { name: 'What should change?', exact: true }).waitFor())
-      yield* Effect.promise(() => roleModal.getByRole('button', { name: 'Revise', exact: true }).waitFor())
+      expect(yield* Effect.promise(() => roleModal.getByRole('heading', { name: 'What should change?', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => roleModal.getByRole('button', { name: 'Revise', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => roleModal.locator('form').count())).toBe(0)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => roleModal.waitFor({ state: 'hidden' }))
+      expect(yield* Effect.promise(() => section('Roles').getByRole('button', { name: 'Accept all', exact: true }).count())).toBe(0)
 
-      yield* Effect.promise(() => section('Roles').getByRole('button', { name: 'Accept all', exact: true }).click())
-      const rolesConfirm = page.getByRole('dialog', { name: 'Accept all roles', exact: true })
-      yield* Effect.promise(() => rolesConfirm.getByRole('button', { name: 'Accept all', exact: true }).click())
-      yield* Effect.promise(() => rolesConfirm.waitFor({ state: 'hidden' }))
-
-      // Staffing opens after the roles settle; its plan and editor are reachable.
+      // Staffing shows the folder's opening plan, already accepted from the guidance store.
+      yield* Effect.promise(() => tab('Staffing').click())
       yield* Effect.promise(() => section('Staffing').waitFor())
-      expect(yield* Effect.promise(() => section('Roles').count())).toBe(0)
-      yield* Effect.promise(() => section('Staffing').getByText('Host’s proposed arrangement', { exact: true }).waitFor())
       yield* Effect.promise(() => section('Staffing').getByRole('region', { name: 'Staffing arrangement' }).waitFor())
-      yield* Effect.promise(() => section('Staffing').getByText('The host proposes the staffing.', { exact: true }).waitFor())
+      yield* Effect.promise(() => section('Staffing').getByText('Staffing confirmed · the staffing plan is accepted', { exact: true }).waitFor())
       yield* Effect.promise(() => section('Staffing').getByText('Subagent model', { exact: true }).waitFor())
-      yield* Effect.promise(() => section('Staffing').getByText('test-model', { exact: true }).first().waitFor())
-      yield* Effect.promise(() => section('Staffing').getByText('host, pipeline', { exact: true }).waitFor())
-      expect(yield* Effect.promise(() => section('Staffing').getByRole('button', { name: 'Send the staffing for review', exact: true }).count())).toBe(0)
-      expect(yield* Effect.promise(() => tab('Activation').isDisabled())).toBe(true)
+      yield* Effect.promise(() => section('Staffing').getByText('Cost per one project', { exact: true }).waitFor())
+      expect(yield* Effect.promise(() => section('Staffing').getByLabel('Subagent model for Worker').inputValue())).toBe('test-model')
+      expect(yield* Effect.promise(() => section('Staffing').getByRole('button', { name: 'Accept all', exact: true }).count())).toBe(0)
+
+      // Activation shows counts and the one Accept and activate control; files and artifacts
+      // are approved with it rather than reviewed per step.
+      yield* Effect.promise(() => tab('Activation').click())
+      const activation = page.getByRole('region', { name: 'Activation', exact: true })
+      yield* Effect.promise(() => activation.getByRole('button', { name: 'Accept and activate', exact: true }).waitFor())
+      expect(yield* Effect.promise(() => activation.getByRole('button', { name: 'Review activation files', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => activation.locator('[aria-label="Approved artifacts"]').count())).toBe(0)
       expect(yield* Effect.promise(() => page.locator('.board-page').count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())

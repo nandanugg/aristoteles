@@ -13,13 +13,13 @@ test('the directions step stays open until a direction is accepted', () =>
     const created = yield* create(journal)
     expect(steps(created.state)).toEqual({
       steps: ['Direction', 'Role', 'Staffing', 'Activation'],
-      settled: ['Role'],
+      settled: ['Role', 'Staffing'],
       open: ['Direction'],
     })
     const accepted = yield* acceptDirection(journal, created.state, promptDirection)
     expect(steps(accepted)).toEqual({
       steps: ['Direction', 'Role', 'Staffing', 'Activation'],
-      settled: ['Direction', 'Role'],
-      open: ['Direction', 'Role', 'Staffing'],
+      settled: ['Direction', 'Role', 'Staffing'],
+      open: ['Direction', 'Role', 'Staffing', 'Activation'],
     })
   })))))

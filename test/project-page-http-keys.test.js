@@ -1,7 +1,8 @@
 // The page opened over plain http on a non-loopback address has no `crypto.randomUUID`: it
 // exists only in a secure context. Every new map key must come from `crypto.getRandomValues`
-// instead. This deletes randomUUID in the browser, then drives the three draft forms that mint
-// a key (staffing, a responsibility, settings) and checks each submission reached the journal.
+// instead. This deletes randomUUID in the browser, then drives the draft forms that mint a key
+// (staffing, settings), checks the onboarding role modal has no revision controls, and checks
+// each submission reached the journal through the page or its HTTP route.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
@@ -77,24 +78,49 @@ test('the page draws and submits without crypto.randomUUID', () =>
         .dispatchEvent('click'))
       yield* untilNew('Staffing', beforeStaffing)
 
-      // A role's responsibility change: open the role card, edit, send. A draft responsibility
-      // keeps the next step closed, so this comes after the staffing edit.
-      const beforeRole = proposals(yield* readOpenProject(journal), 'Responsibility')
+      // A role's responsibility change: onboarding revisions go through the host, so the role
+      // modal has no Revise form or button. A direct API submission still reaches the journal
+      // through the same owner HTTP route.
       yield* Effect.promise(() => page.getByRole('tab', { name: 'Roles', exact: true }).dispatchEvent('click'))
       const card = page.locator('section[aria-label="Roles"] button.review-card').first()
       yield* Effect.promise(() => card.dispatchEvent('click'))
-      yield* Effect.promise(() => page.locator('.modal input[name="icon"]').fill('https://example.test/icons/host-next.svg'))
-      yield* Effect.promise(() => page.locator('.modal input[name="lead"]').fill('The role after the http add'))
-      yield* Effect.promise(() => page.locator('.modal textarea[name="points"]').fill('The role owns its output.'))
-      yield* Effect.promise(() => page.locator('.modal').getByRole('button', { name: 'Revise', exact: true }).dispatchEvent('click'))
-      const responsibilityKey = yield* untilNew('Responsibility', beforeRole)
+      const roleModal = page.locator('.modal')
+      yield* Effect.promise(() => roleModal.waitFor())
+      expect(yield* Effect.promise(() => roleModal.getByRole('button', { name: 'Revise', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => roleModal.getByRole('heading', { name: 'What should change?', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => roleModal.locator('form').count())).toBe(0)
+      yield* Effect.promise(() => page.keyboard.press('Escape'))
+      yield* Effect.promise(() => roleModal.waitFor({ state: 'hidden' }))
+      const currentProject = yield* readOpenProject(journal)
+      const responsibility = {
+        _tag: 'Responsibility', role: currentProject.roles.host.key,
+        icon: 'https://example.test/icons/host-next.svg',
+        summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
+        introduction: 'The role owns its output.',
+        duties: ['Own the output.'],
+      }
+      const responsibilityKey = 'proposal:http-responsibility'
+      const post = (body) => fetch(new URL('api/project/submissions', server.url), {
+        method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const opened = yield* Effect.promise(() => post({
+        read: currentProject.read, line: 'Proposal', key: responsibilityKey, move: 'open',
+        input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: responsibility },
+      }))
+      expect(opened.status).toBe(200)
+      const submitted = yield* readOpenProject(journal)
+      const sent = yield* Effect.promise(() => post({
+        read: submitted.read, line: 'Proposal', key: responsibilityKey, move: 'submit',
+        input: { value: responsibility, risk: { _tag: 'None' } },
+      }))
+      expect(sent.status).toBe(200)
       const roleProposal = (yield* readOpenProject(journal)).proposals.get(responsibilityKey)
       expect(roleProposal?.subject.value).toMatchObject({
         _tag: 'Responsibility',
         icon: 'https://example.test/icons/host-next.svg',
         summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
       })
-      yield* Effect.promise(() => page.keyboard.press('Escape'))
 
       // A settings change from the gear: edit the retry limit and send.
       const beforeSettings = proposals(yield* readOpenProject(journal), 'Settings')

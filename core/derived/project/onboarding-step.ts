@@ -1,4 +1,4 @@
-import { staffingVersion, type Proposal, type Project, type ProposalValue } from '../../schema/project.ts'
+import { type Proposal, type Project, type ProposalValue } from '../../schema/project.ts'
 import type { WaitKind } from './wait-kind.ts'
 
 type Step = Extract<ProposalValue, { _tag: 'Direction' | 'Role' | 'Staffing' }>['_tag'] | Extract<WaitKind, 'Activation'>
@@ -18,30 +18,28 @@ const stepOf = (proposal: Proposal): ProposalStep | undefined => {
   }
 }
 
-const openQuestion = (proposal: Proposal) =>
-  [...proposal.questions.values()].some((question) => question.state._tag === 'Open')
-
 // Every proposal a step holds: its cards and its Accept all read this one list.
 export const onboardingProposals = (project: Project, step: ProposalStep): readonly Proposal[] =>
   [...project.proposals.values()].filter((proposal) => stepOf(proposal) === step)
 
-// A step is settled when every proposal it holds is accepted or removed and no question on
-// one is still open. Directions must exist before the next step opens: an empty draft is not
-// a settled one, and the owner cannot continue past it. The roles arrive with the project, so
-// an untouched Roles step is settled without proposals. The last step is the activation the
-// project line itself owns; it opens once the three proposal steps are settled.
+// A step is settled when its drafts have been submitted or accepted and no question on one is
+// still open. Directions and staffing need at least one live draft; untouched opening roles
+// already cover the Roles step.
 export const onboardingSteps = (project: Project): Readonly<{
   readonly steps: readonly Step[]
   readonly settled: readonly Step[]
   readonly open: readonly Step[]
 }> => {
+  const live = (step: ProposalStep) => onboardingProposals(project, step)
+    .filter(({ phase }) => phase._tag !== 'Removed')
   const isSettled = (step: ProposalStep): boolean => {
     const held = onboardingProposals(project, step)
-    if (step === 'Direction' && held.length === 0) return false
-    // Activation needs an accepted staffing version, not only the opening plan.
-    if (step === 'Staffing' && staffingVersion(project) === undefined) return false
-    return held.every((proposal) =>
-      (proposal.phase._tag === 'Accepted' || proposal.phase._tag === 'Removed') && !openQuestion(proposal))
+    const active = live(step)
+    if (step === 'Direction' && active.length === 0) return false
+    if (active.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')) return false
+    if (held.some((proposal) => [...proposal.questions.values()].some((question) => question.state._tag === 'Open')))
+      return false
+    return true
   }
   const steps: Step[] = []
   const settled: Step[] = []

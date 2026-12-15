@@ -80,12 +80,17 @@ export function scan(program: ts.Program, root: string, included = contracts,
       for (const property of type.getProperties()) collectMapKeys(memberType(property, node), node)
     }
   }
-  const records = program.getSourceFiles().find((file) => projectPath(root, file.fileName) === 'src/domain/project/records.ts')
-  const project = records && exportsOf(checker, records).find((symbol) => symbol.name === 'Project')?.valueDeclaration
-  if (project) {
-    const output = schemaOutput(checker.getTypeAtLocation(project))
-    if (output) collectMapKeys(memberType(output, project), project)
+  const collectSchemaMapKeys = (fileName: string, declaration: string) => {
+    const file = program.getSourceFiles().find((candidate) => projectPath(root, candidate.fileName) === fileName)
+    const schema = file && exportsOf(checker, file).find((symbol) => symbol.name === declaration)?.valueDeclaration
+    if (!schema) return
+    const output = schemaOutput(checker.getTypeAtLocation(schema))
+    if (output) collectMapKeys(memberType(output, schema), schema)
   }
+  // The Project record and the shared guidance values are the two homes of keyed records;
+  // staffing maps moved from the projection to ProposalValue, so both define record keys.
+  collectSchemaMapKeys('src/domain/project/records.ts', 'Project')
+  collectSchemaMapKeys('src/domain/project/proposal.ts', 'ProposalValue')
   // Follow the applied schema chain or the return of a local schema factory. A check in
   // an annotation, an unused variable, or a sibling expression cannot approve a brand.
   const usedFunctions = (expression: ts.Expression, chain = new Set<ts.Symbol>()): ReadonlySet<string> => {

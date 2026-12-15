@@ -1,6 +1,6 @@
 module activation {
   import lines.* from "./lines"
-  type ProjectPhase = Onboarding | Activating | Active | RollingBack
+  type ProjectPhase = Opening | Onboarding | Activating | Active | RollingBack
   type Mark = Approved | Marked | Newer
   type Record = {
     phase: ProjectPhase,
@@ -14,12 +14,16 @@ module activation {
     delivered: Set[int],
     retired: Set[int]
   }
+  // A project's opening follows the folder's guidance: the first project of a folder opens
+  // into Onboarding and a later project opens straight to Active.
   pure val initial: Record = {
     phase: Onboarding, file: Approved, reserved: 0, alive: Set(), acked: Set(),
     binding: 0, pending: 0, top: 0, delivered: Set(), retired: Set()
   }
-  type ProjectMove = ActivationNext | ActivationBack
+  pure val unopened: Record = { ...initial, phase: Opening }
+  type ProjectMove = Open | ActivationNext | ActivationBack
   pure val projectLine: Line[ProjectPhase, ProjectMove] = Map(
+    Opening -> { owes: Owner, moves: Set((Open, Onboarding), (Open, Active)) },
     Onboarding -> { owes: Owner, moves: Set((ActivationNext, Activating)) },
     Activating -> { owes: Engine, moves: Set((ActivationNext, Active), (ActivationBack, RollingBack)) },
     RollingBack -> { owes: Engine, moves: Set((ActivationBack, Onboarding)) },
@@ -27,6 +31,10 @@ module activation {
   )
   pure def move(record: Record, label: ProjectMove, nextPhase: ProjectPhase): Record =
     if (allows(projectLine, record.phase, label, nextPhase)) { ...record, phase: nextPhase }
+    else record
+  pure def open(record: Record, folderReady: bool): Record =
+    if (record.phase == Opening)
+      (if (folderReady) move(record, Open, Active) else move(record, Open, Onboarding))
     else record
   pure def authorize(record: Record, approved: bool): Record =
     if (approved and record.file == Approved) move(record, ActivationNext, Activating) else record

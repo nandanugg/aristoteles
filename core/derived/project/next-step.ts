@@ -143,6 +143,9 @@ export const availableSteps = (
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })
   }
   for (const proposal of project.proposals.values()) {
+    // Onboarding has one acceptance: the drafts wait behind the single Accept and activate
+    // step, never as per-proposal owner choices.
+    if (project.phase._tag === 'Onboarding' && proposal.subject._tag === 'Onboarding') continue
     const duty = proposalLine[proposal.phase._tag].owes
     // The owner owes every WaitingForOwner proposal. A Risky fix waits after its review; a
     // Direct fix only reaches here when its acceptance was refused and the owner must decide.

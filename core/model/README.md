@@ -14,6 +14,10 @@ the table.
 Settings draft after activation is admitted; another subject or an onboarding draft is refused.
 Its guard is `settingsAcceptGuard`.
 
+`onboardingAccept` covers Accept and activate: every waiting onboarding draft is accepted and
+the project leaves Onboarding in one append, never partial acceptance while the project stays
+Onboarding. Its guard is `acceptsTogether`; the mutant lets one draft be accepted alone.
+
 `fixJudgement` covers the Pipeline's judgement of a guidance fix: a Direct fix is accepted by
 its review hold, and a Risky fix goes to the owner. Once a fix has been Risky, or the owner
 sent it back, a later Direct resubmit is refused; the mutant allows that downgrade. The AI

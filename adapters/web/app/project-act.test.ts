@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  Address, Evidence, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
+  Address, Evidence, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, rememberProjectGuidance, roleProposal, staffing, type ProposalValue,
   Staff, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, Words,
   type ActMove, type Of,
 } from '../../../core/schema/project.ts'
@@ -111,14 +111,25 @@ const pipelineRole = Schema.decodeUnknownSync(Role)({
     value: { summary: { lead: 'Guide work.', points: ['Guide work.'] }, introduction: 'Read the evidence.', duties: ['Check output'] },
   },
 })
-const project = { ...Schema.decodeUnknownSync(Project)({
+const project = Schema.decodeUnknownSync(Project)({
   owner, roles: { host: hostRole, pipeline: pipelineRole, work: [] },
   openedIn: EventNumber.make(1),
-  staffing: { _tag: 'Staffing', staff: [worker], subscriptions: [subscription] },
-  picks: [],
   proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [],
   phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: ReadPosition.make(4),
-}) }
+})
+const roleValue = (role: Role, summary: string, introduction: string, duties: readonly string[]) =>
+  Schema.decodeUnknownSync(roleProposal)({
+    _tag: 'Role', name: role.name, icon: role.icon, summary: { lead: summary, points: [summary] },
+    introduction, duties,
+  })
+const guidance = new Map<Of<typeof Name>, ProposalValue>([
+  [Name.make('Role/role:host@1'), roleValue(hostRole, 'Review work.', 'Start with evidence.', ['Check output'])],
+  [Name.make('Role/role:pipeline@1'), roleValue(pipelineRole, 'Guide work.', 'Read the evidence.', ['Check output'])],
+  [Name.make('Staffing/staffing@1'), Schema.decodeUnknownSync(staffing)({
+    _tag: 'Staffing', staff: [worker], subscriptions: [subscription],
+  })],
+])
+rememberProjectGuidance(project, guidance)
 const declined = RelayedAct.make({
   key: RelayedActKey.make('act:drop'),
   move: {

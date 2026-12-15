@@ -154,7 +154,7 @@ export const proposalReviewRules = (
   kind: ProposalValue['_tag'], risk?: Risk,
 ): readonly typeof Rule.Type[] => {
   // A Settings change is the owner's own act, so it has no review rules.
-  if (kind === 'Pick' || kind === 'Settings') return []
+  if (kind === 'Settings') return []
   return risk?._tag === 'Direct'
     ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule]
     : proposalReviewDirection.rules[kind]

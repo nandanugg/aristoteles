@@ -143,7 +143,15 @@ exec sleep 900
     const webRecord = join(dir, '.work', 'test', 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
     trackPageServer(db, dir)
-    const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
+    const snapshot = async () => await (await fetch(new URL('api/project/snapshot', url))).json()
+    const state = async () => (await snapshot()).project
+    const staffing = async () => {
+      const rows = (await snapshot()).guidance.filter(({ key }) => String(key).startsWith('Staffing/staffing@'))
+      const latest = rows.sort((left, right) =>
+        Number(String(right.key).slice(String(right.key).lastIndexOf('@') + 1)) -
+        Number(String(left.key).slice(String(left.key).lastIndexOf('@') + 1)))[0]
+      return latest?.value
+    }
     const basis = async () => '--on=' + (await state()).read
     const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
     const fresh = async (before) => {
@@ -233,19 +241,21 @@ exec sleep 900
         .find((candidate) => candidate.getAttribute('aria-label') === wanted)
       return [...(card?.querySelectorAll('button') ?? [])].some((one) => one.textContent?.trim() === button)
     }, { wanted: name, button: text })
-    // The owner accepts the proposals waiting in one step: the footer's Accept all opens the
-    // old confirmation, and the accept move runs one proposal at a time.
+    // The fixture records an owner submission through the shipped owner submission route.
+    const submitOnPage = async (request) => {
+      const current = await state()
+      await browser.read(current.read)
+      const response = await fetch(new URL('api/project/submissions', url), {
+        method: 'POST', headers: { origin: url.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ read: current.read, ...request }),
+      })
+      expect(response.status).toBe(200)
+      const payload = await response.json()
+      await browser.read(payload.events.at(-1).number)
+      return payload
+    }
     const acceptOnPage = async (key) => {
-      await browser.read((await state()).read)
-      const proposal = (await state()).proposals.find((candidate) => candidate.key === key)
-      const tag = proposal.subject.value._tag
-      const tab = tag === 'Direction' ? 'Directions' : tag === 'Staffing' ? 'Staffing' : 'Roles'
-      await page.getByRole('tab', { name: tab, exact: true }).click()
-      const section = page.locator(`section[aria-label="${tab}"]`)
-      await section.getByRole('button', { name: 'Accept all', exact: true }).dispatchEvent('click')
-      const dialog = page.getByRole('dialog', { name: `Accept all ${tab.toLowerCase()}`, exact: true })
-      await dialog.getByRole('button', { name: 'Accept all', exact: true }).dispatchEvent('click')
-      await dialog.waitFor({ state: 'hidden' })
+      await submitOnPage({ line: 'Proposal', key, move: 'accept', input: {} })
       let accepted
       const deadline = Date.now() + 5000
       do {
@@ -294,10 +304,10 @@ exec sleep 900
       expect(await page.getByRole('button', { name: 'Add direction', exact: true }).count()).toBe(0)
     })
 
-    await browser.step('W02 steps-locked', async () => {
+    await browser.step('W02 steps-open', async () => {
       expect(await page.getByRole('tab', { name: 'Directions', exact: true }).getAttribute('aria-selected')).toBe('true')
       for (const name of ['Roles', 'Staffing', 'Activation'])
-        await expect(page.getByRole('tab', { name, exact: true }).isDisabled()).resolves.toBe(true)
+        await expect(page.getByRole('tab', { name, exact: true }).isDisabled()).resolves.toBe(false)
       await screen.onboarding.getByText('Analyzing your project directory…', { exact: true }).waitFor()
       expect(await screen.onboarding.locator('section[aria-label="Roles"]').count()).toBe(0)
       expect(await screen.onboarding.locator('section[aria-label="Staffing"]').count()).toBe(0)
@@ -308,14 +318,15 @@ exec sleep 900
       await screen.onboarding.getByRole('heading', { name: 'Review the directions', exact: true }).waitFor()
       expect(await screen.onboarding.getByRole('article', { name: /^Local|^Writer|^Stage/u }).count()).toBe(0)
       const project = await state()
-      openingStaff = project.staffing.staff[0]
+      const openingPlan = await staffing()
+      openingStaff = openingPlan.staff[0]
       expect(openingStaff.name).toBe('Mira')
       const roles = project.roles
       writer = roles.work.find((role) => role.name === 'Writer')
       pipeline = roles.pipeline
       expect(roles.host._tag).toBeUndefined()
       expect(openingStaff.roles).toEqual(expect.arrayContaining([writer.key, pipeline.key]))
-      expect(project.staffing.subscriptions.length).toBe(1)
+      expect(openingPlan.subscriptions.length).toBe(1)
     })
 
     await browser.step('W04 terminals-empty', async () => {
@@ -411,23 +422,23 @@ exec sleep 900
       await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Passing output', { exact: true }).first().waitFor()
       await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Failing output', { exact: true }).first().waitFor()
       await dialog.getByText('Known break', { exact: true }).waitFor()
-      await dialog.getByRole('button', { name: 'Accept', exact: true }).waitFor()
+      expect(await dialog.getByRole('button', { name: 'Accept', exact: true }).count()).toBe(0)
       await dialog.getByRole('button', { name: 'Remove', exact: true }).waitFor()
-      await dialog.getByRole('button', { name: 'Send back', exact: true }).waitFor()
+      expect(await dialog.getByRole('button', { name: 'Send back', exact: true }).count()).toBe(0)
+      expect(await dialog.getByRole('textbox', { name: 'What should change?', exact: true }).count()).toBe(0)
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
     }, { timeout: 15000 })
 
     await browser.step('W13 direction-send-back', async () => {
       const card = page.locator('[id="proposal:direction"]')
-      await card.click()
-      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
-      await dialog.getByRole('textbox', { name: 'What should change?', exact: true }).fill('Mention the local file.')
-      await dialog.getByRole('button', { name: 'Send back', exact: true }).click()
-      await dialog.waitFor({ state: 'hidden' })
+      // The page offers no Send back for an onboarding draft: the revision comes through the
+      // owner submission route as the host relays it.
+      const beforeSendBack = (await state()).read
+      await submitOnPage({ line: 'Proposal', key: 'proposal:direction', move: 'sendBack',
+        input: { why: 'Mention the local file.' } })
       await card.getByText('Revising', { exact: true }).waitFor()
-      const returnedRead = (await state()).read
-      const returned = await ok(['wait', '--on=' + (returnedRead - 1), '--noguide'], hostToken)
+      const returned = await ok(['wait', '--on=' + beforeSendBack, '--noguide'], hostToken)
       expect(returned).toContain('Proposal proposal:direction returned')
       expect(returned).toContain('Mention the local file.')
       const revised = { ...direction(), summary: { lead: 'Keep the local result short, checked and named.', points: ['Each result names the file and check that prove it.'] } }
@@ -514,13 +525,22 @@ exec sleep 900
       await pipelineCard.click()
       const roleDetails = page.locator('.modal')
       await roleDetails.getByText('Local evidence', { exact: true }).first().waitFor()
-      const form = roleDetails.locator('form')
-      await form.getByLabel('Icon URL').fill(icon('pipeline-updated'))
-      await form.getByLabel('Lead').fill('Turns project guidance into checked work and reviews.')
-      await form.getByLabel('Points').fill('Reads the direction first.\nChecks every result.')
-      await form.getByLabel('Introduction').fill('Read the direction, prepare work, and check every result.')
-      await form.getByLabel('Duties').fill('Prepare proposals\nCheck every result')
-      await form.getByRole('button', { name: 'Revise', exact: true }).click()
+      // Onboarding revisions go through the host; the page role modal has no edit control.
+      expect(await roleDetails.getByRole('button', { name: 'Revise', exact: true }).count()).toBe(0)
+      expect(await roleDetails.getByRole('heading', { name: 'What should change?', exact: true }).count()).toBe(0)
+      expect(await roleDetails.locator('form').count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await roleDetails.waitFor({ state: 'hidden' })
+      const responsibility = { _tag: 'Responsibility', role: pipelineRole.key, icon: icon('pipeline-updated'),
+        summary: { lead: 'Turns project guidance into checked work and reviews.',
+          points: ['Reads the direction first.', 'Checks every result.'] },
+        introduction: 'Read the direction, prepare work, and check every result.',
+        duties: ['Prepare proposals', 'Check every result'] }
+      // A Responsibility proposal opens as the owner, not the host session.
+      await submitOnPage({ line: 'Proposal', key: 'proposal:responsibility', move: 'open',
+        input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: responsibility } })
+      await submitOnPage({ line: 'Proposal', key: 'proposal:responsibility', move: 'submit',
+        input: { value: responsibility, risk: { _tag: 'None' } } })
       let proposal
       const proposalDeadline = Date.now() + 5000
       do {
@@ -530,10 +550,8 @@ exec sleep 900
       } while (Date.now() < proposalDeadline)
       expect(proposal.phase._tag).toBe('WaitingForOwner')
       expect(proposal.subject.value).toMatchObject({ _tag: 'Responsibility', icon: icon('pipeline-updated') })
-      await page.keyboard.press('Escape')
-      await browser.read((await state()).read)
       const { version } = await acceptOnPage(proposal.key)
-      expect(version).toBe(1)
+      expect(version).toBe(2)
       const updatedRoles = (await state()).roles
       expect(updatedRoles.pipeline).toMatchObject({ icon: icon('pipeline-updated') })
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
@@ -547,8 +565,7 @@ exec sleep 900
     }, { timeout: 15000 })
 
     const staffingPlan = async () => {
-      const project = await state()
-      const current = project.staffing
+      const current = await staffing()
       const first = current.staff.find((staff) => staff.key === openingStaff.key)
       const subscription = current.subscriptions[0]
       const secondKey = 'staff:checker'
@@ -600,8 +617,8 @@ exec sleep 900
       await staffingSection.locator('.staffing-role-box strong').filter({ hasText: 'Checker' }).first().waitFor()
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
-      expect(await waitsText()).toContain('proposal')
-      await screen.waits.getByText('Staffing', { exact: true }).first().waitFor()
+      expect(await waitsText()).toContain('Accept and activate the onboarding drafts.')
+      await screen.waits.getByRole('button', { name: 'Review everything', exact: true }).waitFor()
       await browser.go('onboarding', screen.onboarding)
     }, { timeout: 15000 })
 
@@ -651,8 +668,8 @@ exec sleep 900
       await browser.visit('Waits for you', screen.waits)
       const text = await waitsText()
       expect(text).toContain('activation')
-      expect(text).toContain('Review the activation files before starting work.')
-      await screen.waits.getByRole('button', { name: 'Review the activation files', exact: true }).waitFor()
+      expect(text).toContain('Accept and activate the onboarding drafts.')
+      await screen.waits.getByRole('button', { name: 'Review everything', exact: true }).waitFor()
       await browser.go('onboarding', screen.onboarding)
     })
 
@@ -679,14 +696,14 @@ exec sleep 900
       expect(files.some((file) => file.path === 'AGENTS.md')).toBe(true)
       await page.getByRole('tab', { name: 'Activation', exact: true }).click()
       expect(await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).count()).toBe(0)
-      await screen.onboarding.getByRole('button', { name: 'Review activation files', exact: true }).click()
-      const approved = screen.onboarding.locator('[aria-label="Approved files"]')
-      for (const file of files) {
-        await approved.getByText(file.path, { exact: true }).waitFor()
-        await approved.getByText(file.hash, { exact: true }).waitFor()
-        await approved.getByText(file.before, { exact: true }).waitFor()
-      }
-      await screen.onboarding.getByRole('button', { name: 'Approve and activate', exact: true }).click()
+      const counts = screen.onboarding.locator('[aria-label="Onboarding counts"]')
+      await counts.getByText('Directions', { exact: true }).waitFor()
+      await counts.getByText('Roles', { exact: true }).waitFor()
+      await counts.getByText('Staff', { exact: true }).waitFor()
+      await counts.getByText('Relations', { exact: true }).waitFor()
+      expect(await screen.onboarding.locator('[aria-label="Approved files"]').count()).toBe(0)
+      expect(await screen.onboarding.locator('[aria-label="Approved artifacts"]').count()).toBe(0)
+      await screen.onboarding.getByRole('button', { name: 'Accept and activate', exact: true }).click()
       await screen.onboarding.getByText('Waiting for the host to acknowledge activation.', { exact: false }).waitFor()
       // Active moves the page to the board; Start work stays on Set up.
       await page.locator('.board-page').waitFor({ timeout: 10000 })

@@ -3,8 +3,10 @@
 Aristoteles coordinates project work between an owner, a host, and assigned staff. The work is a
 deliverable produced against declared artifacts: a document region, a data set, a deployment, a
 ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
-journal. The owner accepts reviewed directions and staffing, approves activation and the artifact
-set, and opens work. A bound host sends a leaf task; the role of the task's stage works it,
+journal. The owner accepts reviewed directions, roles and staffing with one **Accept and
+activate**, which approves the instruction files and artifacts implicitly; onboarding runs once
+per folder, and a later project opens Active on the folder’s latest guidance. The owner opens
+work. A bound host sends a leaf task; the role of the task's stage works it,
 and the sender chooses the reviewer role stored on the task (any role, including its own for
 self-review), both from the same accepted versions.
 
@@ -18,9 +20,9 @@ paste this prompt into it. That session is the host: it installs Aristoteles, op
 project with its own staff card and the default Host and Pipeline roles, starts the page,
 and keeps the project moving. The host may run in a tmux pane or, on the VPS, in a T3 Code
 thread: `work session start` binds whichever runner it runs in. The owner's first page is
-Set up -> Directions. She accepts
-or sends back proposals, arranges staffing, and approves activation there; the host needs
-no owner terminal and no copy-paste blocks.
+Set up -> Directions. She reviews proposals, arranges staffing, and chooses **Accept and
+activate** there; revisions go through the host, and the host needs no owner terminal and no
+copy-paste blocks.
 
 ```text
 Use aristoteles in this folder.
@@ -47,8 +49,8 @@ already has its own skill file, the install keeps it and reports it. A link that
 still points at another Aristoteles checkout is replaced with this checkout's
 skill; a link to some other skill is reported with where it points and how to relink.
 When you activate the project, Aristoteles adds one marker line to each
-`CLAUDE.md` and `AGENTS.md` that your CLIs load, after you approve the list of
-files: a session whose first prompt is an Aristoteles launch ignores that file,
+`CLAUDE.md` and `AGENTS.md` that your CLIs load; **Accept and activate** approves those files
+implicitly: a session whose first prompt is an Aristoteles launch ignores that file,
 and every other session of the directory reads your files as before. Rolling back
 the activation restores the files.
 
@@ -74,7 +76,7 @@ Pipeline roles, starts the page, and points the owner to Set up -> Directions;
 during onboarding it prints the current step; on an active project it points to
 `work wait`. `work start` starts the page directly, and `work stop` stops it. The
 host runs every setup command itself; the owner's choices (proposals, staffing,
-activation, artifacts) are made on the page, with no owner terminal and no
+activation) are made on the page, with no owner terminal and no
 copy-paste blocks.
 
 `work onboard check --file=project.yaml` is optional: it reads an opening file
@@ -223,10 +225,13 @@ each have their own journal, page unit, port and folders.
    position. A direction declares its `labels` and artifacts, its stages, its required
    `relations` between stages, and its standards. `work status` and `work onboard status` show
    the read basis. A fresh review records facts before the owner can accept a proposal.
-2. Approve the instruction-file inventory and the artifact set on the page. The pasted AI runs `work` in
-   its own pane or T3 Code thread; that runner is the bound host session and activation
-   binds it. There is no second host launch. The owner never runs a setup or session
-   command. The owner chooses **Start work** once the host session is Live.
+2. Choose **Accept and activate** on the page: one acceptance accepts every waiting onboarding
+   draft and activates, approving the instruction files and artifacts implicitly. Onboarding
+   runs once per folder; a later project opens Active on the folder’s latest guidance without
+   onboarding. The pasted AI runs `work` in its own pane or T3 Code thread; that runner is the
+   bound host session and activation binds it. There is no second host launch. The owner never
+   runs a setup or session command. The owner chooses **Start work** once the host session is
+   Live.
 3. Send a leaf task naming one `stage` of a pinned accepted direction; the stage's role works
    it, and the sender chooses its `reviewer` role (any role, including self-review). A task
    carries its `labels`, its explicit `artifact`, and its `run` (`None` or

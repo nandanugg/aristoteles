@@ -1,6 +1,6 @@
 import { DateTime, Result, Schema } from 'effect'
 import {
-  Name, Projection, ProposalValue, Refusal, type Of, StoredEvents, Rationale, refuse, type StoredEvent,
+  Name, Projection, ProposalValue, Refusal, rememberProjectGuidance, type Of, StoredEvents, Rationale, refuse, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { continueFolded, continueFoldedWithGuidance, continuingBatch, foldWithHistory, readPosition, type Folded } from '../../../core/state/project.ts'
@@ -70,6 +70,11 @@ export const openPageProject = (
   if (!initial) return Result.fail(invalidPayload())
   let folded = initial
   let seen = eventsFrom.get(initial) ?? []
+  const shownState = (): Projection => {
+    const copy = view(folded.state)
+    if (copy) rememberProjectGuidance(copy, folded.history.guidance, folded.history.appliedIn)
+    return copy
+  }
   const replace = (fresh: Folded): Result.Result<Projection, Refusal> => {
     if (!snapshotBases.has(fresh)) return Result.fail(invalidPayload())
     const state = folded.state
@@ -79,9 +84,9 @@ export const openPageProject = (
     if (!state || (fresh.state && fresh.state.read >= state.read)) {
       folded = fresh
       seen = eventsFrom.get(fresh) ?? seen
-      changed(view(folded.state))
+      changed(shownState())
     }
-    return Result.succeed(view(folded.state))
+    return Result.succeed(shownState())
   }
   const receive = (
     events: readonly StoredEvent[], guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
@@ -89,18 +94,18 @@ export const openPageProject = (
     const after = readPosition(folded.state)
     const fresh = continuingBatch(after, events)
     if (Result.isFailure(fresh)) return Result.fail(fresh.failure)
-    if (fresh.success.length === 0) return Result.succeed(view(folded.state))
+    if (fresh.success.length === 0) return Result.succeed(shownState())
     const next = guidance ? continueFoldedWithGuidance(fresh.success, folded, guidance)
       : continueFolded(fresh.success, folded)
     if (Result.isSuccess(next)) {
       folded = next.success
       seen = [...seen, ...fresh.success]
-      changed(view(folded.state))
+      changed(shownState())
     }
     return Result.map(next, ({ state }) => view(state))
   }
   return Result.succeed({
-    current: () => view(folded.state), history: () => folded.history, events: () => seen, receive, replace,
+    current: () => shownState(), history: () => folded.history, events: () => seen, receive, replace,
   })
 }
 

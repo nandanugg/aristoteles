@@ -1,4 +1,4 @@
-// The activation panel approves the artifact set the owner chooses, not every declared artifact.
+// The activation panel shows only the counts and Accept and activate approves every declared artifact and the instruction files implicitly.
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { dirname } from 'node:path'
@@ -18,7 +18,7 @@ const declared = Schema.decodeUnknownSync(Direction)({
   ],
 })
 
-test('the owner approves a subset of declared artifacts on the activation panel', () =>
+test('the activation panel shows counts and Accept and activate approves the declared artifacts implicitly', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyActivation(path, declared)
     expect(Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))]).exitCode).toBe(0)
@@ -35,21 +35,22 @@ test('the owner approves a subset of declared artifacts on the activation panel'
         await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
       }))
       const panel = browser.page.getByRole('region', { name: 'Activation' })
-      yield* Effect.promise(() => panel.getByRole('button', { name: 'Review activation files', exact: true }).click())
-      const artifacts = panel.locator('[aria-label="Approved artifacts"]')
-      yield* Effect.promise(() => artifacts.locator('input[type=checkbox]').first().waitFor())
-      const labels = yield* Effect.promise(() => artifacts.locator('label').allInnerTexts())
-      expect(labels.join('\n')).toContain('Report')
-      expect(labels.join('\n')).toContain('Source')
-      expect(labels.join('\n')).toContain('Write')
-      expect(labels.join('\n')).toContain('Read')
-      expect(yield* Effect.promise(() => artifacts.locator('input[type=checkbox]').first().isChecked())).toBe(true)
-      yield* Effect.promise(() => artifacts.locator('input[type=checkbox]').nth(1).uncheck())
-      yield* Effect.promise(() => panel.getByRole('button', { name: 'Approve and activate', exact: true }).click())
+      const counts = panel.locator('[aria-label="Onboarding counts"]')
+      yield* Effect.promise(() => counts.waitFor())
+      const words = yield* Effect.promise(() => counts.innerText())
+      expect(words).toContain('Directions')
+      expect(words).toContain('Roles')
+      expect(words).toContain('Staff')
+      expect(words).toContain('Relations')
+      expect(yield* Effect.promise(() => panel.locator('[aria-label="Approved artifacts"]').count())).toBe(0)
+      expect(yield* Effect.promise(() => panel.locator('[aria-label="Approved files"]').count())).toBe(0)
+      expect(yield* Effect.promise(() => panel.getByRole('button', { name: 'Review activation files', exact: true }).count())).toBe(0)
+      yield* Effect.promise(() => panel.getByRole('button', { name: 'Accept and activate', exact: true }).click())
       const deadline = Date.now() + 5000
       while (sent === undefined && Date.now() < deadline) yield* Effect.promise(() => Bun.sleep(25))
       expect(sent).toMatchObject({ line: 'Project', move: 'next' })
-      expect(sent.input.artifacts).toEqual(['Report'])
+      expect(sent.input).toMatchObject({ files: expect.any(Array) })
+      expect(sent.input).not.toHaveProperty('artifacts')
     } finally {
       if (browser) {
         yield* Effect.promise(() => browser.page.unroute('**/api/project/submissions').catch(() => {}))

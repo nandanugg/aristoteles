@@ -5,8 +5,8 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
-  type EventNumber, type Of, type Project, type Proposal as ProjectProposal,
+  Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, projectStaffing, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
+  type Of, type Project, type Proposal as ProjectProposal, type VersionNumber,
   type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
@@ -81,7 +81,8 @@ function Roles({ project }: {
   return html`<section class="gear-section" aria-label="Roles">
     <h3 class="section-title">${icon(icons.bot, 14)} Roles</h3>
     <ul class="gear-list">${rolesOf(project).map((role) => {
-      const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
+      const responsibility = responsibilityOf(project, role.key)
+      if (!responsibility) return null
       return html`<li class="gear-item" key=${role.key}>
       <div class="gear-item-head">${roleIcon({ icon: role.icon, name: role.name })}
         <strong>${role.name}</strong><span class="chip">${roleKindWords(project, role)}</span>
@@ -103,11 +104,11 @@ function Subscriptions({ project, events }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
 }) {
-  const plan = project.staffing
+  const plan = projectStaffing(project)
   const inUse = new Set(subscriptionsInUse(project).map(({ key }) => key))
   return html`<section class="gear-section" aria-label="Subscriptions">
     <h3 class="section-title">Subscriptions</h3>
-    <ul class="gear-list">${[...plan.subscriptions.values()].map((subscription) => html`<li class="gear-item" key=${subscription.key}>
+    <ul class="gear-list">${[...(plan?.subscriptions.values() ?? [])].map((subscription) => html`<li class="gear-item" key=${subscription.key}>
       <div class="gear-item-head"><strong>${subscription.plan} · ${subscription.account}</strong>
         ${inUse.has(subscription.key) ? html`<span class="chip">In use</span>` : null}</div>
       <div class="kv"><span class="k">Window</span><span class="v">${subscription.usageWindow} minutes</span></div>
@@ -311,9 +312,15 @@ function Settings({ project, guidance, submit }: {
 export const gearSettings = (props: Parameters<typeof Settings>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${Settings} ...${props} key=${key} />`
 
-const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
-  [...project.proposals.values()].find(({ phase }) =>
-    phase._tag === 'Accepted' && phase.acceptedIn === acceptedIn)
+const proposalAt = (
+  project: Project, version: { readonly value: ProposalValue; readonly number: Of<typeof VersionNumber> },
+) => {
+  const value = version.value
+  if (value._tag !== 'Direction') return undefined
+  return [...project.proposals.values()].find((proposal) =>
+    proposal.phase._tag === 'Accepted' && proposal.subject.value._tag === 'Direction' &&
+    proposal.subject.value.name === value.name && proposal.phase.number === version.number)
+}
 
 function Directions({ project, guidance, openDirection }: {
   readonly project: Project
@@ -324,8 +331,8 @@ function Directions({ project, guidance, openDirection }: {
   return html`<section class="gear-section" aria-label="Current directions">
     <h3 class="section-title">${icon(icons.review, 14)} Directions</h3>
     ${directions.length ? html`<ul class="gear-list">${directions.map((version) => {
-      const proposal = proposalAt(project, version.acceptedIn)
-      return html`<li class="gear-item" key=${version.acceptedIn}>
+      const proposal = proposalAt(project, version)
+      return html`<li class="gear-item" key=${version.value.name + ':' + version.number}>
         <div class="gear-item-head"><strong>${version.value.name}</strong>
           <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span></div>
         <div class="gear-text">${summaryView({ summary: version.value.summary })}</div>

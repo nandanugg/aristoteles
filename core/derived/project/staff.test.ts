@@ -87,6 +87,6 @@ test('Roles holds host and pipeline beside a map of work roles, and lookup finds
     expect(rolesOf(project).map(({ key }) => key)).toEqual([project.roles.host.key, project.roles.pipeline.key, maker.key])
     expect(hostRole(project)).toBe(project.roles.host)
     expect(roleOf(project.roles, project.roles.pipeline.key)).toBe(project.roles.pipeline)
-    expect(roleOf(project.roles, maker.key)).toEqual(maker)
+    expect(roleOf(project.roles, maker.key)).toEqual({ key: maker.key, name: maker.name, icon: maker.icon })
     expect(roleOf(project.roles, 'role:missing' as typeof maker.key)).toBeUndefined()
   })))), 10_000)

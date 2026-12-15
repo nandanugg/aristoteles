@@ -60,18 +60,20 @@ export type OwnerWait = Readonly<{
   readonly changedIn: Of<typeof EventNumber>
 }>
 
-// Activation becomes due when the last gating proposal was accepted, not when the project line
-// last changed: the row keeps the engine's oldest-first order against an older question or act.
-// Activation is owed when every onboarding proposal is terminal and the project picked both
-// a direction and a staffing arrangement. Its due instant is the latest of those picks.
+// The onboarding acceptance becomes due when every onboarding draft has been submitted and
+// waits for the owner; no draft is still with its proposer and no question is open. Its due
+// instant is the latest of those drafts.
 const activationDueIn = (project: Project): Of<typeof EventNumber> | undefined => {
   if (project.phase._tag !== 'Onboarding') return undefined
-  if ([...project.proposals.values()].some(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed'))
+  const drafts = [...project.proposals.values()].filter(({ subject }) => subject._tag === 'Onboarding')
+  if (drafts.length === 0) return undefined
+  if (drafts.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')) return undefined
+  if (drafts.some(({ questions }) => [...questions.values()].some((question) => question.state._tag === 'Open')))
     return undefined
-  const needed = project.picks.filter((pick) => pick.kind === 'Direction' || pick.kind === 'Staffing')
-  if (!needed.some((pick) => pick.kind === 'Direction') || !needed.some((pick) => pick.kind === 'Staffing'))
-    return undefined
-  return needed.reduce((latest, pick) => pick.acceptedIn > latest ? pick.acceptedIn : latest, needed[0]!.acceptedIn)
+  const live = drafts.filter(({ phase }) => phase._tag !== 'Removed')
+  if (!live.some(({ subject }) => subject.value._tag === 'Direction')) return undefined
+  return drafts.reduce((latest, proposal) => proposal.changedIn > latest ? proposal.changedIn : latest,
+    drafts[0]!.changedIn)
 }
 
 export const ownerWaits = (
@@ -79,7 +81,7 @@ export const ownerWaits = (
   events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>, history?: History,
 ): readonly OwnerWait[] => {
   // Activation is the one project move the due-step list does not carry; it is read from the
-  // phase and the project's own picks.
+  // phase and the folder's guided drafts.
   const dueIn = activationDueIn(project)
   const activation: readonly OwnerWait[] = dueIn === undefined
     ? [] : [{ subject: { _tag: 'Project' }, for: 'Choose', changedIn: dueIn }]

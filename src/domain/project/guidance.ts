@@ -1,10 +1,9 @@
 import { DirectionVersion as DirectionVersionSchema, type Artifact } from './direction.ts'
 import { proposalItem, proposalVersion, type Proposal, type ProposalValue } from './proposal.ts'
-import { pickOf } from './project-maps.ts'
 import type { Project } from './records.ts'
 import type { ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, taskStandards, type Task, type TaskOutcome } from './task.ts'
-import { Version, guidanceKey } from './version.ts'
+import { Version, guidanceKey, latestGuidance, latestGuidanceItems } from './version.ts'
 import { Name, ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 
 type DirectionVersion = Of<typeof DirectionVersionSchema>
@@ -29,17 +28,15 @@ export type GuidanceDiff = Readonly<{
   rewritten: readonly RewrittenCriterion[]
 }>
 
-// Follow the project's pick for the direction item forward from the pinned version. The
-// shared store's latest value reaches the fold as the guidance snapshot.
+// Follow the direction item forward to its latest shared version. The shared store's latest
+// value reaches the fold as the guidance snapshot.
 export const latestDirection = (
-  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  _project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   version: DirectionVersion, _excluded?: ProposalKey,
 ): DirectionVersion => {
-  const item = { kind: 'Direction' as const, name: version.value.name }
-  const pick = pickOf(project, item)
-  if (!pick || pick.number <= version.number) return version
-  const value = guidance.get(guidanceKey(pick))
-  return value?._tag === 'Direction' ? { number: pick.number, value } : version
+  const latest = latestGuidance(guidance, 'Direction', version.value.name)
+  return latest && latest.number > version.number && latest.value._tag === 'Direction'
+    ? { number: latest.number, value: latest.value } : version
 }
 
 // A pinned version is in the accepted lineage when it names the same direction item and its
@@ -140,6 +137,18 @@ export const newApprovedArtifacts = (
   return proposalArtifactDiff(project, guidance, proposal).added
     .map(({ name }) => name)
     .filter((name) => !phase.artifacts.includes(name))
+}
+
+// Every artifact declared by a latest accepted direction is approved implicitly when the
+// project is active; the owner never chooses a subset.
+export const approvedArtifacts = (
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): readonly Artifact['name'][] => {
+  const names: Artifact['name'][] = []
+  for (const { value } of latestGuidanceItems(guidance, 'Direction'))
+    if (value._tag === 'Direction') for (const artifact of value.artifacts)
+      if (!names.includes(artifact.name)) names.push(artifact.name)
+  return names
 }
 
 const withDirection = (task: Task, direction: DirectionVersion): Task => ({ ...task, direction })

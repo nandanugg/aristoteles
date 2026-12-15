@@ -19,8 +19,8 @@ export const newerText = 'The owner edited the instructions.\n'
 export const hostKey = (number: number) => StaffSessionKey.make('session:' + number.toString(16).padStart(32, '0'))
 
 export const agree = (
-  journal: Journal, project: Project, files: Of<typeof ApprovedFiles>, artifacts: readonly Of<typeof Name>[] = [],
-) => ownerInput(journal, { read: project.read, line: 'Project', move: 'next', input: { files, artifacts } })
+  journal: Journal, project: Project, files: Of<typeof ApprovedFiles>, _artifacts: readonly Of<typeof Name>[] = [],
+) => ownerInput(journal, { read: project.read, line: 'Project', move: 'next', input: { files } })
 
 export const startWork = (journal: Journal, project: Project) => ownerInput(journal, { read: project.read, line: 'Project', move: 'start', input: {} })
 

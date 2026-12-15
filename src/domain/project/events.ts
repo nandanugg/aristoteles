@@ -1,10 +1,10 @@
 import { Effect, Schema } from 'effect'
-import { ApprovedArtifacts, ApprovedFiles } from './activation.ts'
+import { ApprovedFiles } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
 import { ContractSubject, ContractValue } from './contract.ts'
 import {
-  FixKind, OnboardingKind, Pick, ProposalBasis, ProjectProposal, ProposalValue,
+  FixKind, OnboardingKind, ProposalBasis, ProjectProposal, ProposalValue,
 } from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
@@ -12,15 +12,25 @@ import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason,
 import { PartResult, Evidence } from './evidence.ts'
 import { Budget, Label, Named, Run } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
-import { Version } from './version.ts'
+import { Version, versionOf } from './version.ts'
 import { actLine } from './act.ts'
-import { Owner, Roles, Runner, Staff, Subscription, Usage } from './staff.ts'
+import { Owner, Responsibility, Runner, Staff, Subscription, Usage } from './staff.ts'
 import {
-  AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary,
+  Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, recordsByKey,
   RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
-const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, subscription: Subscription })
+export const OpeningRole = Schema.Struct({
+  key: RoleKey, name: Name, icon: Address.Web, responsibility: versionOf(Responsibility),
+})
+export const OpeningRoles = Schema.Struct({
+  host: OpeningRole,
+  pipeline: OpeningRole,
+  work: recordsByKey(OpeningRole, RoleKey),
+}).check(Schema.makeFilter(({ host, pipeline, work }) =>
+  host.key !== pipeline.key && !work.has(host.key) && !work.has(pipeline.key)))
+const configuration = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: Staff, subscription: Subscription,
+  phase: Schema.Literals(['Onboarding', 'Active']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('Onboarding'))) })
 export const TaskDraft = Schema.Struct({
   name: Name, summary: Summary, brief: Brief, stage: Name,
   reviewer: RoleKey.pipe(Schema.annotate({ description: 'The role the sender chooses to review this task.' })),
@@ -77,15 +87,12 @@ const why = Schema.Struct({ why: Rationale })
 // that proves it; that finding settles it.
 const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
 export const activationFiles = Schema.Struct({
-  files: ApprovedFiles, artifacts: ApprovedArtifacts,
-  // The store versions the opening roles and staffing were written as; the project picks
-  // them at activation without copying their values into the work journal.
-  picks: Schema.Array(Version).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  files: ApprovedFiles,
 })
 // A project proposal names the project or the task it fixes; a contract proposal names
 // its parent. Each subject arm is paired with its allowed value type in one disjoint union.
 const proposalOpening = Schema.Union([
-  Schema.Struct({ subject: OnboardingKind, previous: ProposalBasis, value: Schema.Union([ProjectProposal, Pick]) }),
+  Schema.Struct({ subject: OnboardingKind, previous: ProposalBasis, value: ProjectProposal }),
   Schema.Struct({ subject: ContractSubject, previous: ProposalBasis, value: ContractValue }),
 ])
 const DraftRisk = Schema.Union([Risk, Schema.TaggedStruct('None', {})])
@@ -135,7 +142,7 @@ export type ReturnReason = Of<typeof ReturnReason>
 const doneBack = ReturnReason
 
 export const projectLine = line({
-  null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding'], input: configuration, submission: { move: 'open', input: configuration } } } },
+  null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding', 'Active'], input: configuration, submission: { move: 'open', input: configuration } } } },
   Onboarding: { from: Schema.Literal('Onboarding'), owes: 'Owner', moves: {
     next: { to: ['Activating'], input: activationFiles, submission: { move: 'next', input: activationFiles } },
     apply: { to: ['Onboarding'], input: acceptedProposal, owes: 'Engine' },

@@ -2,9 +2,9 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractSubject, ContractValue, Direction, EventNumber, Name, ProjectProposal, type AcceptedContract, Proposal, ProposalKey, ProposalValue, Rationale, RoleKey, Standard, Version, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, proposalItem, proposalVersion, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskRole, taskStandards, versionKey,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, type Of, type Staff, type Task, type Project, type ProposalEvent, type Refusal,
-  guidanceKey, pickOf, projectPicks, withPick } from '../schema/project.ts'
+  ContractSubject, ContractValue, Direction, EventNumber, Name, ProjectProposal, type AcceptedContract, Proposal, ProposalKey, ProposalValue, Rationale, Standard, Version, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, proposalItem, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, staffOf, subagentCapacity, taskDepth, taskRole, taskStandards,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, latestGuidance, type Of, type Staff, type Task, type Project, type ProposalEvent, type Refusal,
+  guidanceKey, appliedInOfProject, guidanceOfProject, rememberProjectGuidance } from '../schema/project.ts'
 import { noHistory, type History } from './history.ts'
 
 const subagentRoom = (project: Project, staff: Staff): boolean => {
@@ -29,9 +29,14 @@ const itemForValue = (value: ProposalValue): { readonly kind: Version['kind']; r
   }
 }
 
-// The version this project follows for an item.
-const currentVersion = (project: Project, item: { readonly kind: Version['kind']; readonly name: Version['name'] }): Version | undefined =>
-  pickOf(project, item)
+// The latest shared version for an item. Every project follows every store item.
+const currentVersion = (
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  item: { readonly kind: Version['kind']; readonly name: Version['name'] },
+): Version | undefined => {
+  const latest = latestGuidance(guidance, item.kind, item.name)
+  return latest ? { kind: item.kind, name: item.name, number: latest.number } : undefined
+}
 
 // The value a shared version names. The snapshot holds every committed version, so an older
 // reference resolves; a proposal value is never a second copy.
@@ -39,16 +44,20 @@ const valueOfVersion = (
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, version: Version,
 ): ProposalValue | undefined => guidance.get(guidanceKey(version))
 
-const effectiveVersion = (project: Project, value: ProposalValue): Version | undefined => {
+const effectiveVersion = (
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, value: ProposalValue,
+): Version | undefined => {
   const item = itemForValue(value)
-  return item ? currentVersion(project, item) : undefined
+  return item ? currentVersion(guidance, item) : undefined
 }
 
-// A picked item's value comes from the shared snapshot; a proposal accepted in this journal
+// A shared item's value comes from the shared snapshot; a proposal accepted in this journal
 // still resolves its own value before the store has a row. A basis is current when the
 // project follows exactly that item version.
-const currentBasis = (project: Project, basis: Version): boolean => {
-  const current = currentVersion(project, basis)
+const currentBasis = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, basis: Version,
+): boolean => {
+  const current = currentVersion(guidance, basis)
   if (current && !Schema.toEquivalence(Version)(current, basis)) return false
   // An accepted direction founded on this version superseded it, even when the next
   // direction carries a new name: that is the onboarding lineage the project records.
@@ -64,9 +73,8 @@ const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: Pro
     ? Rationale.make('Choose a proposal key whose role key is not already in the project.')
     : undefined
 
-const latestDirectionVersion = (project: Project, previous: Version) => currentBasis(project, previous)
+const latestDirectionVersion = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, previous: Version) => currentBasis(project, guidance, previous)
 
-const sameSettings = Schema.toEquivalence(settings)
 
 function validateValue(
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
@@ -84,25 +92,14 @@ function validateValue(
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   value: ProposalValue, move: 'open' | 'submit' | 'accept',
 ): Result.Result<ProposalValue, Refusal> {
-  if (value._tag === 'Settings')
-    return sameSettings(settingsOf(project, guidance), value)
-      ? Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
-      : Result.succeed(value)
-  if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move), (plan) => ({ ...plan, _tag: 'Staffing' }))
+  if (value._tag === 'Settings') return Result.succeed(value)
+  if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move, guidance), (plan) => ({ ...plan, _tag: 'Staffing' }))
   if (value._tag === 'Responsibility') {
     const role = roleOf(project.roles, value.role)
     return role ? Result.succeed(value) : wrongMove()
   }
   if (value._tag === 'Contract') return Result.succeed(value)
   if (value._tag === 'Role') return Result.succeed(value)
-  if (value._tag === 'Pick') {
-    const items = value.picked.map(versionKey)
-    if (new Set(items).size !== items.length)
-      return Result.fail(refuse('InvalidInput', Rationale.make('Pick each guidance item once.')))
-    const unknown = value.picked.find((version) => guidance.get(guidanceKey(version)) === undefined)
-    return unknown === undefined ? Result.succeed(value)
-      : Result.fail(refuse('Stale', Rationale.make(`The guidance item ${unknown.kind}/${unknown.name} is not in the shared store.`)))
-  }
   const unknown = value.stages.map(({ role }) => role)
     .find((key) => admittedRole(project, key) === undefined)
   return unknown === undefined ? Result.succeed(value)
@@ -136,21 +133,24 @@ const samePromises = (left: ContractValue, right: ContractValue) =>
 
 // A contract is written by the staff serving the parent's role, or by the pipeline
 // when the parent is raised for ContractWrong.
-const writesContract = (project: Project, parent: Task, actor: Of<typeof ProposalEvent>['actor']) => {
+const writesContract = (
+  project: Project, parent: Task, actor: Of<typeof ProposalEvent>['actor'],
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
   const acting = actorFor(project, actor)
   if (acting?._tag !== 'Staff') return false
-  if (pipelineStaff(project)?.key === acting.key && parent.phase._tag === 'Raised') return true
-  return staffOf(project, taskRole(parent))?.key === acting.key
+  if (pipelineStaff(project, guidance)?.key === acting.key && parent.phase._tag === 'Raised') return true
+  return staffOf(project, taskRole(parent), guidance)?.key === acting.key
 }
 
 const directionRef = (task: Task): Version =>
   ({ kind: 'Direction', name: task.direction.value.name, number: task.direction.number })
 
 // The direction the project follows for the task's item, or the task's own pin when no
-// newer shared version was picked.
-const directionBasis = (project: Project, task: Task): Version => {
+// newer shared version applies.
+const directionBasis = (_project: Project, task: Task, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>): Version => {
   const pinned = directionRef(task)
-  return currentVersion(project, pinned) ?? pinned
+  return currentVersion(guidance, pinned) ?? pinned
 }
 
 const sameDirection = Schema.toEquivalence(Direction)
@@ -228,7 +228,7 @@ const validFix = (
   const reference = 'kind' in basis ? basis : undefined
   if (value._tag === 'Direction') {
     const before = reference && basisValue(guidance, reference)
-    if (!reference || !before || before._tag !== 'Direction' || !latestDirectionVersion(project, reference)) return stale()
+    if (!reference || !before || before._tag !== 'Direction' || !latestDirectionVersion(project, guidance, reference)) return stale()
     if (!directionChange(project, task, before, value))
       return Result.fail(refuse('InvalidInput', Rationale.make(
         'A leaf changes one rule; a segment changes one standard’s brief or rules; the whole rewrites the direction brief and may include its affected standard.')))
@@ -236,13 +236,13 @@ const validFix = (
   if (value._tag === 'Staffing') {
     const before = reference && basisValue(guidance, reference)
     if (!reference || !before || before._tag !== 'Staffing' ||
-        !Schema.toEquivalence(Version)(effectiveVersion(project, value) ?? reference, reference)) return stale()
+        !Schema.toEquivalence(Version)(effectiveVersion(guidance, value) ?? reference, reference)) return stale()
     const staff = staffForFix(task, value)
     const prior = staffForFix(task, before)
     if (!staff || !prior || staff.model === prior.model)
       return Result.fail(refuse('InvalidInput', Rationale.make('Propose a stronger model for the role that performed the task.')))
     const session = latestSession(project, staff)
-    if (move === 'accept' && session && session._tag !== 'Ended' && staffOfSession(project, session)?.model !== staff.model)
+    if (move === 'accept' && session && session._tag !== 'Ended' && staffOfSession(project, session, guidance)?.model !== staff.model)
       return Result.fail(refuse('InvalidInput', Rationale.make('End the staff’s previous-model session before accepting the staffing fix.')))
   }
   if (value._tag === 'Contract') {
@@ -257,28 +257,6 @@ const validFix = (
   return validateValue(project, guidance, value, move)
 }
 
-// A picked version projects onto the project's own roles and staffing. The pick records the
-// local event that adopted it; the value comes from the proposal's own acceptance or the
-// shared snapshot, never a stored copy.
-const applyPickedValue = (
-  project: Project, version: Version, value: ProposalValue, acceptedIn: Of<typeof EventNumber>,
-): Project => {
-  const picked = withPick(project, version, acceptedIn)
-  if (value._tag === 'Staffing') return { ...picked, staffing: value }
-  if (value._tag !== 'Role') return picked
-  const key = RoleKey.make(String(version.name))
-  const role = {
-    key, name: value.name, icon: value.icon,
-    responsibility: { number: version.number, acceptedIn,
-      value: { summary: value.summary, introduction: value.introduction, duties: value.duties } },
-  }
-  if (project.roles.host.key === key)
-    return { ...picked, roles: { ...project.roles, host: role } }
-  if (project.roles.pipeline.key === key)
-    return { ...picked, roles: { ...project.roles, pipeline: role } }
-  return { ...picked, roles: { ...project.roles, work: new Map(project.roles.work).set(key, role) } }
-}
-
 // A proposed responsibility edit carries no role name; the Role item it versions does.
 const roleValueOf = (project: Project, value: ProposalValue): ProposalValue => {
   if (value._tag !== 'Responsibility') return value
@@ -287,26 +265,17 @@ const roleValueOf = (project: Project, value: ProposalValue): ProposalValue => {
     summary: value.summary, introduction: value.introduction, duties: value.duties } : value
 }
 
-// The proposal's acceptance writes only picks. Roles, staffing and settings are projected by
-// the following Project.apply, so the work journal records the change on the project line.
-const withAcceptedPicks = (
-  project: Project, proposal: Proposal,
-): Result.Result<Project, Refusal> => {
-  const ref = proposalVersion(proposal)
-  if (proposal.phase._tag !== 'Accepted') return Result.succeed(project)
-  if (ref) return Result.succeed(withPick(project, ref, proposal.phase.acceptedIn))
-  if (proposal.subject.value._tag !== 'Pick') return Result.succeed(project)
-  let next = project
-  for (const version of proposal.subject.value.picked)
-    next = withPick(next, version, proposal.phase.acceptedIn)
-  return Result.succeed(next)
+
+// The guidance row a proposal's acceptance publishes: a Responsibility edit stores the whole
+// Role value; every other guidance item stores its own value.
+export const acceptedGuidanceValue = (project: Project, proposal: Proposal): ProposalValue | undefined => {
+  if (proposal.phase._tag !== 'Accepted') return undefined
+  const value = proposal.subject.value
+  if (value._tag === 'Contract') return undefined
+  return roleValueOf(project, value)
 }
 
-export const applyProposalValue = (project: Project, proposal: Proposal): Project => {
-  const ref = proposalVersion(proposal)
-  if (!ref || proposal.phase._tag !== 'Accepted') return project
-  return applyPickedValue(project, ref, roleValueOf(project, proposal.subject.value), proposal.phase.acceptedIn)
-}
+export const applyProposalValue = (project: Project, _proposal: Proposal): Project => project
 
 export const applySharedVersion = (
   project: Project, version: Version, appliedIn: Of<typeof EventNumber>,
@@ -314,23 +283,20 @@ export const applySharedVersion = (
 ): Result.Result<Project, Refusal> => {
   const value = guidance.get(guidanceKey(version))
   if (!value) return Result.fail(refuse('Stale', Rationale.make('The shared guidance version is not in the store snapshot.')))
-  if (value._tag === 'Contract' || value._tag === 'Pick')
+  if (value._tag === 'Contract')
     return Result.fail(refuse('InvalidInput', Rationale.make('Only a guidance item version can be applied.')))
-  return Result.succeed({ ...applyPickedValue(project, version, value, appliedIn), changedIn: appliedIn })
+  return Result.succeed({ ...project, changedIn: appliedIn })
 }
 
-export const applyProposalMove = (
-  project: Project, event: ProposalEvent, history: History = noHistory,
+const applyProposalMoveRaw = (
+  project: Project, event: ProposalEvent, history: History,
 ): Result.Result<Project, Refusal> => {
   const { key, actor, read, number } = event
   const stage = project.proposals.get(key)
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   const acting = actorFor(project, actor)
-  const store = (proposal: Proposal): Result.Result<Project, Refusal> => {
-    const stored = { ...project, proposals: new Map(project.proposals).set(key, proposal) }
-    return proposal.phase._tag === 'Accepted'
-      ? withAcceptedPicks(stored, proposal) : Result.succeed(stored)
-  }
+  const store = (proposal: Proposal): Result.Result<Project, Refusal> =>
+    Result.succeed({ ...project, proposals: new Map(project.proposals).set(key, proposal) })
   if (event.from === null) {
     if (stage) return stale()
     if (event.move === 'submit') {
@@ -339,7 +305,7 @@ export const applyProposalMove = (
         if (value._tag !== 'Contract') return wrongMove()
         const parent = project.tasks.get(subject.parent)
         if (!parent || parent.work._tag !== 'Parent') return wrongMove()
-        if (!writesContract(project, parent, actor)) return wrongActor()
+        if (!writesContract(project, parent, actor, history.guidance)) return wrongActor()
         if (!activeWork(project) || parent.phase._tag !== 'Raised' || parent.phase.fix._tag !== 'Assessed' ||
             pendingFix(project, parent.key)) return wrongMove()
         if (parent.changedIn > read || (session && session.startedIn > read)) return stale()
@@ -360,13 +326,13 @@ export const applyProposalMove = (
       if (value._tag === 'Contract') return wrongMove()
       if (risk._tag === 'None')
         return Result.fail(refuse('InvalidInput', Rationale.make('Judge the guidance fix Direct or Risky when you submit it.')))
-      if (!session || session.staff !== pipelineStaff(project)?.key) return wrongActor()
+      if (!session || session.staff !== pipelineStaff(project, history.guidance)?.key) return wrongActor()
       const task = project.tasks.get(subject.task)
       if (!activeWork(project) || task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' ||
           pendingFix(project, task.key)) return wrongMove()
       if (task.changedIn > read || (session && session.startedIn > read)) return stale()
-      const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
-      if (!version || (projectPicks(project).get(versionKey(version)) === undefined && value._tag !== 'Direction')) return stale()
+      const version = value._tag === 'Direction' ? directionBasis(project, task, history.guidance) : effectiveVersion(history.guidance, value)
+      if (!version) return stale()
       return Result.flatMap(validFix(project, history.guidance, task, value, version, 'submit'), (checked) =>
         store({
           key, subject: { ...subject, value: checked as Of<typeof ProjectProposal>, risk }, basis: { _tag: 'Version', version }, questions: new Map(),
@@ -381,7 +347,7 @@ export const applyProposalMove = (
       const previous = event.input.previous._tag === 'Present' ? event.input.previous.version : undefined
       const parent = project.tasks.get(subject.parent)
       if (!parent || parent.work._tag !== 'Parent' || parent.phase._tag !== 'Split') return wrongMove()
-      if (!writesContract(project, parent, actor)) return wrongActor()
+      if (!writesContract(project, parent, actor, history.guidance)) return wrongActor()
       if (parent.changedIn > read) return stale()
       const current = contractVersion(project, subject.parent)
       if (previous && (previous.value._tag !== 'Contract' || current?.acceptedIn !== previous.acceptedIn)) return stale()
@@ -402,16 +368,11 @@ export const applyProposalMove = (
     if (event.input.subject._tag !== 'Onboarding') return wrongMove()
     const { subject } = event.input
     const value = event.input.value
-    if (value._tag === 'Contract') return wrongMove()
     const previous = event.input.previous._tag === 'Version' ? event.input.previous.version : undefined
-    if (previous && (value._tag === 'Pick' ||
-        !latestDirectionVersion(project, previous))) return stale()
     const collision = roleCollision(project, key, value)
     if (collision) return Result.fail(refuse('InvalidInput', collision))
     return Result.flatMap(validateValue(project, history.guidance, value, event.move), (checked) => {
-      const version = previous ?? effectiveVersion(project, checked)
-      if (value._tag === 'Pick' && version !== undefined) return stale()
-      if (checked._tag === 'Contract') return wrongMove()
+      const version = previous ?? effectiveVersion(history.guidance, checked)
       const stored = proposalSubjectWithValue(subject, checked)
       return stored ? store({
         key, subject: stored, basis: version ? { _tag: 'Version', version } : { _tag: 'None' },
@@ -441,27 +402,27 @@ export const applyProposalMove = (
     const previous = stage.basis._tag === 'Version' ? stage.basis.version
       : stage.basis._tag === 'Present' ? stage.basis.version : undefined
     const value = stage.subject.value
-    const item = value._tag === 'Contract' || value._tag === 'Pick' ? undefined : proposalItem(stage)
+    const item = value._tag === 'Contract' ? undefined : proposalItem(stage)
     const basisRef = stage.basis._tag === 'Version' ? stage.basis.version : undefined
     const startsItem = item !== undefined && basisRef !== undefined &&
       (basisRef.kind !== item.kind || basisRef.name !== item.name)
-    if (value._tag === 'Pick') {
-      if (stage.basis._tag !== 'None') return stale()
-    } else if (value._tag === 'Contract') {
+    const versionNumber = startsItem ? 1 : (previous?.number ?? 0) + 1
+    if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
+    if (value._tag === 'Contract') {
       if (stage.basis._tag === 'Present' && stage.subject._tag === 'Contract' &&
           acceptedContract(project, stage.subject.parent)?.acceptedIn !== stage.basis.version.acceptedIn) return stale()
     } else {
       if (!item) return wrongMove()
-      if (basisRef && !latestDirectionVersion(project, basisRef)) return stale()
-      const current = currentVersion(project, item)
-      // The action layer appends the new store version before this fold, so the snapshot
-      // holds it already; a gap is a proposal with no current pick. A direction founded on
-      // another direction starts a new item at version one.
-      if (basisRef && !startsItem ? (!current || !Schema.toEquivalence(Version)(current, basisRef))
-        : current !== undefined) return stale()
+      const current = currentVersion(history.guidance, item)
+      const normalized = roleValueOf(project, value)
+      const ownValue = history.guidance.get(guidanceKey({ ...item, number: VersionNumber.make(versionNumber) }))
+      const ownRow = ownValue !== undefined && Schema.toEquivalence(ProposalValue)(ownValue, normalized)
+      const matchesBasis = basisRef !== undefined && current !== undefined && Schema.toEquivalence(Version)(current, basisRef)
+      if (basisRef && !latestDirectionVersion(project, history.guidance, basisRef) && !ownRow) return stale()
+      if (basisRef && !startsItem) {
+        if (!ownRow && current !== undefined && !matchesBasis) return stale()
+      } else if (current !== undefined && !ownRow) return stale()
     }
-    const versionNumber = startsItem ? 1 : (previous?.number ?? 0) + 1
-    if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
     if (task && (task.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' || pendingFix(project, task.key)?.key !== key))
       return wrongMove()
     if (task && task.changedIn > read) return stale()
@@ -473,6 +434,8 @@ export const applyProposalMove = (
         move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
     }
     const basis = stage.basis._tag === 'Version' ? stage.basis.version : undefined
+    if (value._tag === 'Settings')
+      return move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number })
     const accepted = task && basis ? validFix(project, history.guidance, task, value, basis, 'accept')
       : validateValue(project, history.guidance, value, 'accept')
     return Result.flatMap(accepted, () =>
@@ -508,7 +471,7 @@ export const applyProposalMove = (
   if (event.from === 'Drafting') {
     const proposer = actorFor(project, stage.proposer)
     if (stage.subject._tag === 'Fix') {
-      if (!session || session.staff !== pipelineStaff(project)?.key || session.startedIn > read) return wrongActor()
+      if (!session || session.staff !== pipelineStaff(project, history.guidance)?.key || session.startedIn > read) return wrongActor()
       if (task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' || pendingFix(project, task.key)?.key !== key) return wrongMove()
       if (task.changedIn > read || (phase._tag === 'Drafting' && phase.feedback._tag === 'Owner' && task.changedIn <= stage.changedIn))
         return stale()
@@ -523,7 +486,7 @@ export const applyProposalMove = (
       const subject = stage.subject
       const parent = project.tasks.get(subject.parent)
       if (!parent || parent.work._tag !== 'Parent') return wrongMove()
-      if (!writesContract(project, parent, actor)) return wrongActor()
+      if (!writesContract(project, parent, actor, history.guidance)) return wrongActor()
       if (parent.changedIn > read) return stale()
       const version = contractVersion(project, subject.parent)
       const basis = stage.basis._tag === 'Present' ? stage.basis.version : undefined
@@ -545,7 +508,7 @@ export const applyProposalMove = (
     }
     const value = event.input.value
     const subject = stage.subject
-    if (value._tag === 'Contract' || subject.value._tag !== value._tag ||
+    if (subject.value._tag !== value._tag ||
         (subject.value._tag === 'Responsibility' &&
           (value._tag !== 'Responsibility' || subject.value.role !== value.role))) return wrongMove()
     const risk = event.input.risk
@@ -558,8 +521,8 @@ export const applyProposalMove = (
           (subject.risk._tag === 'Risky' || (phase._tag === 'Drafting' && phase.feedback._tag === 'Owner')))
         return Result.fail(refuse('InvalidInput', Rationale.make(
           'This fix was Risky or the owner sent it back; resubmit it as Risky.')))
-      const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
-      if (!version || (projectPicks(project).get(versionKey(version)) === undefined && value._tag !== 'Direction')) return stale()
+      const version = value._tag === 'Direction' ? directionBasis(project, task, history.guidance) : effectiveVersion(history.guidance, value)
+      if (!version) return stale()
       return Result.flatMap(validFix(project, history.guidance, task, value, version, 'submit'), (checked) =>
         move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, {
           subject: { ...subject, value: checked as Of<typeof ProjectProposal>, risk }, basis: { _tag: 'Version', version },
@@ -574,15 +537,14 @@ export const applyProposalMove = (
     // A Settings draft carries a complete value. Submitting it again re-bases it on the current
     // accepted settings, so an edited draft still applies after another version was accepted; an
     // equal value is still refused below. Other drafts keep the basis they were opened with.
-    const settingsBasis = value._tag === 'Settings' ? effectiveVersion(project, value) : undefined
+    const settingsBasis = value._tag === 'Settings' ? (stage.basis._tag === 'Version' ? stage.basis.version : undefined) : undefined
     // Onboarding drafts go straight to the owner: the host and the owner settle the whole set
     // at activation, so no fresh reviewer serves them. Any other draft keeps its review.
     const submitted = project.phase._tag === 'Onboarding'
       ? { _tag: 'WaitingForOwner' as const, queuedIn: number, review: { _tag: 'None' as const } }
       : { _tag: 'Reviewing' as const, assignment: { _tag: 'Waiting' as const, queuedIn: number } }
     return Result.flatMap(validateValue(project, history.guidance, value, event.move), (checked) => {
-      if (checked._tag === 'Contract') return wrongMove()
-      return move(submitted,
+        return move(submitted,
         value._tag === 'Settings'
           ? { subject: { ...subject, value: checked },
               basis: settingsBasis ? { _tag: 'Version', version: settingsBasis } : { _tag: 'None' } }
@@ -602,7 +564,7 @@ export const applyProposalMove = (
       }
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: phase.assignment.queuedIn } })
     }
-    const reviewer = staffOf(project, hostRole(project).key)
+    const reviewer = staffOf(project, hostRole(project).key, history.guidance)
     if (!session || actor._tag !== 'Session' || !reviewer || reviewer.key !== session.staff)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the assigned host’s live session.')))
     if (event.move === 'assign') {
@@ -665,3 +627,11 @@ export const applyProposalMove = (
   if (event.move !== 'accept') return wrongMove()
   return acceptStage()
 }
+
+export const applyProposalMove = (
+  project: Project, event: ProposalEvent, history: History = noHistory,
+): Result.Result<Project, Refusal> =>
+  Result.map(applyProposalMoveRaw(project, event, history), (next) =>
+    rememberProjectGuidance(next,
+      history.guidance.size > 0 ? history.guidance : guidanceOfProject(project),
+      history.appliedIn.size > 0 ? history.appliedIn : appliedInOfProject(project)))

@@ -6,6 +6,7 @@ import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
 import type { Task } from './task.ts'
 import { AttemptNumber, Brief, Name, Rationale, ReadPosition, RoleKey, StaffKey, Summary, TaskKey, type Of } from './values.ts'
+import type { ProposalValue } from './proposal.ts'
 
 // Why a task waits: the admission gate plus the queue, capacity, session and attempt facts the
 // engine checks, in the engine's own order. The admission answers are a subset of these tags:
@@ -201,10 +202,12 @@ export const taskMembership = (project: Project, task: Task): 'Current' | 'Repla
   }
 }
 
-export const senderOf = (project: Project, task: Task): QuestionRecipient | undefined => {
+export const senderOf = (
+  project: Project, task: Task, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): QuestionRecipient | undefined => {
   const parent = parentOf(project, task.key)
   if (!parent) return { _tag: 'Human' }
-  const sender = staffOf(project, taskRole(parent))
+  const sender = staffOf(project, taskRole(parent), guidance)
   return sender ? { _tag: 'Staff', key: sender.key } : undefined
 }
 

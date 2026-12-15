@@ -531,7 +531,9 @@ export const taskCommandRules = (project: Project, task: Task) =>
   taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Rule')
 
 // The AI staff a review runs in.
-export const taskReviewStaff = (project: Project, task: Task) => {
-  const reviewer = staffOf(project, taskReviewer(task))
-  return reviewer?.subagents._tag === 'None' ? staffOf(project, hostRole(project).key) : reviewer
+export const taskReviewStaff = (
+  project: Project, task: Task, guidance?: ReadonlyMap<Of<typeof Name>, import('./proposal.ts').ProposalValue>,
+) => {
+  const reviewer = staffOf(project, taskReviewer(task), guidance)
+  return reviewer?.subagents._tag === 'None' ? staffOf(project, hostRole(project).key, guidance) : reviewer
 }

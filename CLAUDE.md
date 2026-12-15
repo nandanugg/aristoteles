@@ -60,18 +60,24 @@ proposal's Reviewing `next` as `review`.
 | Proposal | Drafting, Reviewing, WaitingForOwner, Accepted, Removed | `open`, `submit`, `assign`, `release`, `next`, `sendBack`, `accept`, `remove` |
 
 The Proposal line's `accept` leaves `Drafting` directly only for a Settings change after
-activation; every other accept leaves `WaitingForOwner`.
+activation; every other accept leaves `WaitingForOwner`. Onboarding runs once per folder:
+`open` goes to `Onboarding` for the first project and straight to `Active` for a later project
+on the folder's latest guidance; `Onboarding.next` accepts every waiting onboarding draft and
+enters `Activating` in one transaction.
 
 ### The flows to reuse
 
 - **Approval.** A proposal (Direction, Staffing, Role, Settings, Contract or Fix) is drafted and
-  submitted. During onboarding the owner reviews it directly on the page; after activation a
-  fresh reviewer reports facts, except for a Settings change, which is the owner's own `accept`
-  of its draft with no submit or review. The owner accepts it, sends it back, or removes it.
-  Acceptance appends `Project.apply` in the same transaction.
+  submitted. Onboarding drafts wait for the owner; the page's one control, **Accept and
+  activate**, accepts every waiting onboarding draft and activates in one transaction, with
+  artifacts and instruction files approved implicitly. After activation a fresh reviewer
+  reports facts, except for a Settings change, which is the owner's own `accept` of its draft
+  with no submit or review. The owner accepts, sends back, or removes it. Acceptance appends
+  `Project.apply` in the same transaction.
 - **A version change.** A new direction version is judged by its difference from the version
-  before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Accepted
-  artifacts are added, never replaced. Work that depends on a changed rule or a removed artifact is
+  before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Every
+  project follows the folder's latest versions: the active artifact set is those declared by
+  the latest accepted directions. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
 - **A person confirming.** This is a proposal waiting for the owner: the owner reviews guidance,
   never Task results. A task names its stage for its worker role and stores the reviewer role
@@ -124,8 +130,9 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   `run-checks.sh`). See `core/model/README.md`.
 - `src/store/`: the SQLite journal, locks, the shared guidance store (`guidance.ts`,
   `.aristoteles/guidance.db`, `GUIDANCE_FORMAT`) and the journal format (`schema.ts`).
-  `src/domain/project/version.ts` is the reference-only `Version`; Project picks and the
-  store snapshot live beside the projection, never in the journal as copies.
+  `src/domain/project/version.ts` is the reference-only `Version`; the shared guidance
+  snapshot lives beside the projection, never in the journal as copies, and roles/staffing are
+  read through it.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
   (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
   sessions and T3 Code threads, launches, markers and usage reading.
@@ -174,8 +181,9 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   checks and mutants; a check over its expected seconds fails the run.
 - `bun run spec:conformance`: the model witnesses replayed against the journal.
 - `work guidance list` and `work guidance show <kind>/<name>`: read the shared guidance store.
-  A project picks versions in onboarding; an accepted change appends the next store version
-  and a sync before a submission read follows the latest.
+  Onboarding runs once per folder; a later project opens Active on the latest versions. An
+  accepted change appends the next store version and a sync before a submission read follows
+  the latest.
 
 ## Keep this guide current
 

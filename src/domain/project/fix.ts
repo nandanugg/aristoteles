@@ -4,7 +4,8 @@ import { staffOf } from './staff.ts'
 import { parentOf } from './task-tree.ts'
 import type { RaisedCause, Task, TaskPhase } from './task.ts'
 import type { Project } from './records.ts'
-import { Rationale, TaskKey, type Of } from './values.ts'
+import { Rationale, TaskKey, type Name, type Of } from './values.ts'
+import type { ProposalValue } from './proposal.ts'
 
 export const Assessment = Schema.Struct({
   missed: Schema.Literals(['Staff', 'Guidance', 'MovingArtifact']), why: Rationale,
@@ -16,9 +17,11 @@ export const Fix = Schema.Union([
 ])
 export type Fix = Of<typeof Fix>
 
-export const pipelineStaff = (project: Project) => {
+export const pipelineStaff = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
   const role = project.roles.pipeline
-  return staffOf(project, role.key)
+  return staffOf(project, role.key, guidance)
 }
 
 const staffFixReason = (reason: Extract<RaisedCause, { _tag: 'Work' }>['reason']): boolean =>

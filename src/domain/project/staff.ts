@@ -1,8 +1,7 @@
 import { Result, Schema } from 'effect'
 import { admittedRoles, roleOf, type AdmittedRoles } from './roles.ts'
-import { versionKey, versionOf } from './version.ts'
+import { latestGuidance, type Version } from './version.ts'
 import type { ProposalValue } from './proposal.ts'
-import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 import {
   AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
@@ -19,7 +18,7 @@ export const Responsibility = Schema.Struct({
 export type Responsibility = Of<typeof Responsibility>
 export const Role = Schema.Struct({
   key: RoleKey, name: Name,
-  icon: Address.Web, responsibility: versionOf(Responsibility),
+  icon: Address.Web,
 })
 export type Role = Of<typeof Role>
 export const Roles = Schema.Struct({
@@ -111,56 +110,134 @@ export const StaffingPlan = Schema.Struct({
 })
 export type StaffingPlan = Of<typeof StaffingPlan>
 
-
-// The staffing version this project follows: its pick plus the plan the pick projected onto
-// the project. The local pick event is the session's staffing basis.
-export const staffingVersion = (project: Project): Readonly<{
-  number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: ProposalValue
-}> | undefined => {
-  const pick = projectPicks(project).get(versionKey({ kind: 'Staffing', name: Name.make('staffing') }))
-  return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: project.staffing } : undefined
+// The shared guidance snapshot and adoption instants that produced a folded projection.
+// They are context for the projection (the same values the fold read), never a copy of the
+// guidance values; the shared store snapshot remains the only source of roles'
+// responsibilities and staffing, and the adopted event is the journal's own fact.
+type ProjectContext = Readonly<{
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
+  appliedIn: ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>>
+}>
+const projectContexts = new WeakMap<object, ProjectContext>()
+const noSnapshot: ReadonlyMap<Of<typeof Name>, ProposalValue> = new Map()
+const noAppliedIn: ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>> = new Map()
+export const rememberProjectGuidance = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  appliedIn?: ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>>,
+): Project => {
+  const prior = projectContexts.get(project)
+  projectContexts.set(project, { guidance, appliedIn: appliedIn ?? prior?.appliedIn ?? noAppliedIn })
+  return project
+}
+export const guidanceOfProject = (project: Project): ReadonlyMap<Of<typeof Name>, ProposalValue> =>
+  projectContexts.get(project)?.guidance ?? noSnapshot
+export const appliedInOfProject = (project: Project): ReadonlyMap<Of<typeof Name>, Of<typeof EventNumber>> =>
+  projectContexts.get(project)?.appliedIn ?? noAppliedIn
+export const adoptedInOfProject = (
+  project: Project, kind: Version['kind'], name: Of<typeof Name>,
+): Of<typeof EventNumber> | undefined =>
+  appliedInOfProject(project).get(Name.make(kind + '/' + name))
+export const copyProjectGuidance = (from: Project, to: Project): Project => {
+  const context = projectContexts.get(from)
+  if (context) projectContexts.set(to, context)
+  return to
+}
+const snapshotFor = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  const fromProject = guidanceOfProject(project)
+  return guidance && (guidance.size > 0 || fromProject.size === 0) ? guidance : fromProject
 }
 
-export const staffedIn = (project: Project): Of<typeof EventNumber> =>
-  staffingVersion(project)?.acceptedIn ?? project.openedIn
+// The staffing plan in force from the folder's shared guidance snapshot. It is never copied
+// onto the project record; every read resolves it from the same snapshot.
+export const staffingPlanOf = (
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Extract<ProposalValue, { _tag: 'Staffing' }> | undefined => {
+  const latest = latestGuidance(guidance, 'Staffing', Name.make('staffing'))
+  return latest?.value._tag === 'Staffing' ? latest.value : undefined
+}
 
-// The AI staff the staffing rows, capacity, launch and usage read. The project keeps only the
-// plan in force: a staffing change ends every running session first, so each session's staff
-// and subscription resolve from the same projected plan.
-export const projectStaff = (project: Project): readonly Staff[] =>
-  [...project.staffing.staff.values()]
+// The staffing plan in force for a project, resolved from its fold's guidance snapshot.
+export const projectStaffing = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Extract<ProposalValue, { _tag: 'Staffing' }> | undefined =>
+  staffingPlanOf(snapshotFor(project, guidance))
 
-export const staffByKey = (project: Project, key: Of<typeof StaffKey>): Staff | undefined =>
-  project.staffing.staff.get(key)
+// The staffing version this project follows. The plan mirrors the guidance snapshot; a local
+// accepted Staffing proposal supplies the latest version's local adoption instant.
+export const staffingVersion = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Readonly<{
+  number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: ProposalValue
+}> | undefined => {
+  const latest = latestGuidance(snapshotFor(project, guidance), 'Staffing', Name.make('staffing'))
+  const accepted = [...project.proposals.values()].filter((proposal) =>
+    proposal.phase._tag === 'Accepted' && proposal.subject.value._tag === 'Staffing').sort((left, right) =>
+      Number(left.phase._tag === 'Accepted' ? left.phase.number : 0) -
+      Number(right.phase._tag === 'Accepted' ? right.phase.number : 0)).at(-1)
+  const source = latest?.value._tag === 'Staffing' ? latest : undefined
+  const fallback = accepted?.phase._tag === 'Accepted' && accepted.subject.value._tag === 'Staffing'
+    ? { number: accepted.phase.number, value: accepted.subject.value } : undefined
+  const chosen = source ?? fallback
+  if (!chosen) return undefined
+  const adopted = adoptedInOfProject(project, 'Staffing', Name.make('staffing'))
+  const acceptedIn = adopted ?? (accepted?.phase._tag === 'Accepted' && accepted.phase.number === chosen.number
+    ? accepted.phase.acceptedIn : project.openedIn)
+  return { number: chosen.number, acceptedIn, value: chosen.value }
+}
 
-export const subscriptionOf = (project: Project, staff: Staff): Subscription | undefined =>
-  project.staffing.subscriptions.get(staff.subscription)
+export const staffedIn = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Of<typeof EventNumber> =>
+  staffingVersion(project, guidance)?.acceptedIn ?? project.openedIn
 
-export const staffOf = (project: Project, role: Of<typeof RoleKey>): Staff | undefined =>
-  projectStaff(project).find((staff) => staff.roles.includes(role))
+// The AI staff the staffing rows, capacity, launch and usage read, resolved from the shared
+// guidance snapshot. A staffing change ends every running session first, so each session's
+// staff and subscription resolve from the same plan.
+export const projectStaff = (
+  project: Project, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): readonly Staff[] => [...(staffingPlanOf(snapshotFor(project, guidance))?.staff.values() ?? [])]
+
+export const staffByKey = (
+  project: Project, key: Of<typeof StaffKey>, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Staff | undefined => staffingPlanOf(snapshotFor(project, guidance))?.staff.get(key)
+
+export const subscriptionOf = (
+  project: Project, staff: Staff, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Subscription | undefined => staffingPlanOf(snapshotFor(project, guidance))?.subscriptions.get(staff.subscription)
+
+export const staffOf = (
+  project: Project, role: Of<typeof RoleKey>, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Staff | undefined => projectStaff(project, guidance).find((staff) => staff.roles.includes(role))
 
 // The staff record and subscription a session ran under, resolved by key from the plan in
 // force. A staffing change ends every running session before it lands; an ended session keeps
 // its own staff key, and a staff removed from the plan no longer resolves.
-export const staffOfSession = (project: Project, session: StaffSession): Staff | undefined =>
-  project.staffing.staff.get(session.staff)
+export const staffOfSession = (
+  project: Project, session: StaffSession, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Staff | undefined => staffingPlanOf(snapshotFor(project, guidance))?.staff.get(session.staff)
 
-export const subscriptionOfSession = (project: Project, session: StaffSession): Subscription | undefined => {
-  const plan = project.staffing
-  const staff = plan.staff.get(session.staff)
-  return staff && plan.subscriptions.get(staff.subscription)
+export const subscriptionOfSession = (
+  project: Project, session: StaffSession, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Subscription | undefined => {
+  const plan = staffingPlanOf(snapshotFor(project, guidance))
+  const staff = plan?.staff.get(session.staff)
+  return staff && plan ? plan.subscriptions.get(staff.subscription) : undefined
 }
 
-// The responsibility a role currently carries: the role item version it picked, or the
-// version the role was created with. A responsibility edit is a new Role item version.
-export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Readonly<{
-  number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Responsibility
-}> | undefined => {
-  const role = roleOf(project.roles, key)
-  if (!role) return undefined
-  const pick = projectPicks(project).get(versionKey({ kind: 'Role', name: Name.make(String(key)) }))
-  return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: role.responsibility.value }
-    : role.responsibility
+// The responsibility a role currently carries, from the latest Role item in the shared
+// guidance snapshot. A responsibility edit is a new Role item version.
+export const responsibilityOf = (
+  project: Project, key: Of<typeof RoleKey>, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Readonly<{ number: Of<typeof VersionNumber>; value: Responsibility }> | undefined => {
+  if (!roleOf(project.roles, key)) return undefined
+  const latest = latestGuidance(snapshotFor(project, guidance), 'Role', Name.make(String(key)))
+  if (latest?.value._tag !== 'Role') return undefined
+  const value = latest.value
+  return { number: latest.number, value: {
+    summary: value.summary, introduction: value.introduction, duties: value.duties,
+  } }
 }
 
 export const liveSession = (project: Project, key: Of<typeof StaffSessionKey>): LiveSession | undefined => {
@@ -179,16 +256,20 @@ export const latestSessionOf = (project: Project, staff: Of<typeof StaffKey>): S
 export const latestSession = (project: Project, staff: Staff): StaffSession | undefined =>
   latestSessionOf(project, staff.key)
 
-export const providerCapacity = (project: Project, subscription: Subscription) => ({
+export const providerCapacity = (
+  project: Project, subscription: Subscription, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => ({
   liveSessions: SubagentCount.make([...project.sessions.values()].filter((session) =>
-    session._tag === 'Live' && subscriptionOfSession(project, session)?.key === subscription.key,
+    session._tag === 'Live' && subscriptionOfSession(project, session, guidance)?.key === subscription.key,
   ).length),
   sessionLimit: subscription.sessions,
 })
 
-const occupiedProviderSlots = (project: Project, subscription: Subscription) => SubagentCount.make(
+const occupiedProviderSlots = (
+  project: Project, subscription: Subscription, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => SubagentCount.make(
   [...project.sessions.values()].filter((session) =>
-    session._tag !== 'Ended' && subscriptionOfSession(project, session)?.key === subscription.key,
+    session._tag !== 'Ended' && subscriptionOfSession(project, session, guidance)?.key === subscription.key,
   ).length,
 )
 
@@ -214,9 +295,11 @@ export const subagentCapacity = (project: Project, staff: Staff) => {
   return { usedSubagents: SubagentCount.make(occupied) }
 }
 
-export const capacity = (project: Project, staff: Staff) => {
-  const subscription = subscriptionOf(project, staff)
-  return subscription ? { ...providerCapacity(project, subscription), ...subagentCapacity(project, staff) } : null
+export const capacity = (
+  project: Project, staff: Staff, guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  const subscription = subscriptionOf(project, staff, guidance)
+  return subscription ? { ...providerCapacity(project, subscription, guidance), ...subagentCapacity(project, staff) } : null
 }
 
 // The plan's role coverage and minimum staff: the same checks the opening and every staffing
@@ -255,7 +338,9 @@ export const validateOpening = (
 
 export const validateStaffing = (
   project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
+  guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Result.Result<StaffingPlan, Refusal> => {
+  const snapshot = snapshotFor(project, guidance)
   const checked = validatePlanRoles(admittedRoles(project), plan)
   if (Result.isFailure(checked)) return checked
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
@@ -263,10 +348,10 @@ export const validateStaffing = (
     if (move !== 'accept') continue
     const subscription = plan.subscriptions.get(member.subscription)
     if (!subscription) continue
-    const current = staffByKey(project, member.key)
+    const current = staffByKey(project, member.key, snapshot)
     const session = current && latestSession(project, current)
     if (current && session && session._tag !== 'Ended') {
-      const prior = subscriptionOf(project, current)
+      const prior = subscriptionOf(project, current, snapshot)
       if (prior?.key !== subscription.key || prior.account !== subscription.account ||
           current.roles.some((key) => !member.roles.includes(key)))
         return invalid(Rationale.make('End the staff’s running session before changing its subscription or assigned roles.'))
@@ -277,14 +362,14 @@ export const validateStaffing = (
     }
   }
   if (move !== 'accept') return Result.succeed(plan)
-  for (const prior of projectStaff(project)) {
+  for (const prior of projectStaff(project, snapshot)) {
     const session = latestSession(project, prior)
     if (!plan.staff.has(prior.key) && session && session._tag !== 'Ended')
       return invalid(Rationale.make('End the running session before removing its staff.'))
   }
   for (const subscription of plan.subscriptions.values()) {
     const { sessions: limit } = subscription
-    if (limit._tag === 'Limited' && occupiedProviderSlots(project, subscription) > limit.max) {
+    if (limit._tag === 'Limited' && occupiedProviderSlots(project, subscription, snapshot) > limit.max) {
       return Result.fail(refuse('NoCapacity', Rationale.make('The staffing plan would remove a provider slot still in use.')))
     }
   }
@@ -293,17 +378,19 @@ export const validateStaffing = (
 
 export const sessionMayStart = (
   project: Project, key: Of<typeof StaffKey>, basis: Of<typeof EventNumber>,
+  guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Result.Result<Staff, Refusal> => {
-  if (staffedIn(project) !== basis) return Result.fail(refuse('Stale', Rationale.make('Staffing changed before launch.')))
-  const staff = staffByKey(project, key)
+  const snapshot = snapshotFor(project, guidance)
+  if (staffedIn(project, snapshot) !== basis) return Result.fail(refuse('Stale', Rationale.make('Staffing changed before launch.')))
+  const staff = staffByKey(project, key, snapshot)
   if (!staff) return Result.fail(refuse('WrongActor', Rationale.make('Staffing does not include that AI staff.')))
   const latest = latestSession(project, staff)
   if (latest && latest._tag !== 'Ended')
     return Result.fail(refuse('WrongMove', Rationale.make('End the current staff session before launching another.')))
-  const subscription = subscriptionOf(project, staff)
+  const subscription = subscriptionOf(project, staff, snapshot)
   if (!subscription) return Result.fail(refuse('WrongMove', Rationale.make('The staff needs a subscription from its plan.')))
   const { sessions: limit } = subscription
-  if (limit._tag === 'Limited' && occupiedProviderSlots(project, subscription) >= limit.max)
+  if (limit._tag === 'Limited' && occupiedProviderSlots(project, subscription, snapshot) >= limit.max)
     return Result.fail(refuse('NoCapacity', Rationale.make('The subscription has no free provider slot.')))
   return Result.succeed(staff)
 }

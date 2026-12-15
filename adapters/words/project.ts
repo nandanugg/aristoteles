@@ -391,7 +391,8 @@ export const projectIntroductionWords = (
   const roles = staff.roles.flatMap((assigned) => {
     const role = roleOf(project.roles, assigned)
     if (!role) return []
-    const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
+    const responsibility = responsibilityOf(project, role.key, guidance)
+    if (!responsibility) return []
     const { introduction, duties } = responsibility.value
     return [`Role ${role.name}`, introduction, ...duties.map((duty) => `- ${duty}`)]
   })

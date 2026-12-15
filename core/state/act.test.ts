@@ -9,7 +9,7 @@ import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   ActMove, Direction, FoundField, Brief, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, Summary,
-  Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, roleOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingVersion, TaskKey, Words, actLine, boundHostSession,
+  Partition, ProposalValue, RelayedActKey, RetryLimit, projectStaffing, responsibilityOf, roleOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingVersion, TaskKey, Words, actLine, boundHostSession,
   settingsOf, settingsVersion,
   type Of, type Project,
 } from '../schema/project.ts'
@@ -197,8 +197,8 @@ const directionFix = Schema.decodeUnknownSync(Direction)({
 // The staffing the assessed task needs: a stronger model for the staff that served its role.
 // Encoding the plan turns its checked maps into arrays, so the fixture round-trips the record.
 const staffingFix = (state: Project): ProposalValue => {
-  const plan = state.staffing
-  if (!staffingVersion(state)) throw new Error('Expected accepted staffing')
+  const plan = projectStaffing(state)
+  if (!plan || !staffingVersion(state)) throw new Error('Expected accepted staffing')
   const staff = new Map([...plan.staff].map(([key, row]) => [key, { ...row, model: ModelName.make('stronger') }]))
   const encoded = Schema.encodeSync(StaffingPlan)({ staff, subscriptions: plan.subscriptions })
   return { _tag: 'Staffing', ...Schema.decodeUnknownSync(StaffingPlan)(encoded) }
@@ -385,7 +385,7 @@ test('a relayed accept adds a new work role on the owner’s yes', () => withJou
     ])
     const added = roleOf(accepted.state.roles, RoleKey.make('role:writer'))
     expect(added).toMatchObject({ name: 'Writer' })
-    expect(Number(added?.responsibility.number)).toBe(1)
+    expect(Number(responsibilityOf(accepted.state, RoleKey.make('role:writer'))?.number)).toBe(1)
     yield* folded(journal, accepted.state)
   }))),
 ))

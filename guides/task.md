@@ -87,8 +87,8 @@ An artifact is declared separately: `name`, `brief` (the staff instruction for w
 `access` (`Read` or `Write`) and `count` (`One` or `Many`). A task names its artifact explicitly
 with `artifact: { _tag: Named, name, instance }`, where `name` is a declared artifact and
 `instance` is one context value, or with `artifact: { _tag: None }` when it names no artifact.
-Never invent an artifact in the task file. The owner approves the artifact set at activation, so
-a task can cite only an artifact the project already holds.
+Never invent an artifact in the task file. Accepting and activating approves every artifact the
+accepted directions declare, so a task can cite only an artifact the project already holds.
 
 A write result must name an approved `Write` artifact; a result that writes a `Read` artifact, an
 unapproved artifact, or no artifact while the direction declares one is refused. Evidence is
