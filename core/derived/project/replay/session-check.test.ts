@@ -12,14 +12,12 @@ const kinds = ['success', 'fault', 'mutant'] as const
 const fixture = (kind: typeof kinds[number]) =>
   readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
 
-const checksAt = (state: Readonly<Record<string, unknown>>, phase: string): readonly number[] => {
+const phaseIds = { Live: 1, Paused: 2, Ended: 3 } as const
+const checksAt = (state: Readonly<Record<string, unknown>>, phase: keyof typeof phaseIds): readonly number[] => {
   if (!(state.checks instanceof Map)) throw new Error('Expected a checks map')
-  const found = [...state.checks].find(([key]) => {
-    const value = JSON.parse(String(key)) as { readonly tag?: string }
-    return value.tag === phase
-  })
-  if (!found || !Array.isArray(found[1])) throw new Error('Missing checks for ' + phase)
-  return found[1] as readonly number[]
+  const found = state.checks.get(phaseIds[phase])
+  if (!Array.isArray(found)) throw new Error('Missing checks for ' + phase)
+  return found as readonly number[]
 }
 
 test('session check witnesses keep checks off Ended and only the mutant records there', () => {
