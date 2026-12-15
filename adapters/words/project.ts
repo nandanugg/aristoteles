@@ -1546,3 +1546,28 @@ export const historyTimeWords = (at: Of<typeof Timestamp>): string => {
 }
 
 export { taskProblemWords } from '../../core/derived/project/owner-waits.ts'
+
+// ---- staff usage bar (P8/W6/X2)
+// The staff card's live quota words: the shortest window's percent and reset line, and every
+// reported window in the hover/focus title, with reset instants formatted in the local clock.
+export const usageWindowWords = (usageWindow: number): string => {
+  if (usageWindow >= 1440 && usageWindow % 1440 === 0) return `${usageWindow / 1440}-day`
+  if (usageWindow >= 60 && usageWindow % 60 === 0) return `${usageWindow / 60}-hour`
+  return `${usageWindow}-minute`
+}
+
+export const usagePercentWords = (percent: number): string => `${percent}%`
+
+export const usageLineWords = (percent: number, usageWindow: number): string =>
+  `${usagePercentWords(percent)} of ${usageWindowWords(usageWindow)} limit`
+
+export const usageResetTimeWords = (at: Of<typeof Timestamp>): string => historyTimeWords(at)
+
+export const usageResetWords = (at: Of<typeof Timestamp>): string =>
+  `resets ${usageResetTimeWords(at)}`
+
+export const usageWindowLineWords = (
+  percent: number, usageWindow: number, resetsAt: Of<typeof Timestamp>,
+): string => `${usageLineWords(percent, usageWindow)} · ${usageResetWords(resetsAt)}`
+
+export const usageWindowsWords = (lines: readonly string[]): string => lines.join('\n')
