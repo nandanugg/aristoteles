@@ -106,6 +106,7 @@ export const initialVersions = (
     const value = proposal.subject.value
     const item = value._tag === 'Direction' ? { kind: 'Direction' as const, name: value.name }
       : value._tag === 'Responsibility' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
+        : value._tag === 'Removed' ? { kind: 'Role' as const, name: Name.make(String(value.role)) }
         : value._tag === 'Staffing' ? { kind: 'Staffing' as const, name: Name.make('staffing') }
           : value._tag === 'Settings' ? { kind: 'Settings' as const, name: Name.make('settings') }
             : value._tag === 'Role' ? { kind: 'Role' as const, name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
@@ -115,7 +116,7 @@ export const initialVersions = (
     const current = versions.get(key)
     if (current === undefined || proposal.phase.number > current) versions.set(key, proposal.phase.number)
   }
-  for (const role of [project.roles.host, project.roles.pipeline, ...project.roles.work.values()]) {
+  for (const role of [project.roles.host, project.roles.pipeline, ...project.roles.work.values(), ...project.roles.removed.values()]) {
     const key = Name.make('Role/' + String(role.key))
     if (!versions.has(key)) versions.set(key, VersionNumber.make(1))
   }

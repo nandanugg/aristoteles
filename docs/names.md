@@ -31,13 +31,13 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
 | Move | `close`, `stop`, `stopped`, `relay` |
-| Tag | `Accepted`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
-| Tag | `Act`, `Answer`, `Applied`, `AddBudget`, `Back`, `Drop`, `Major`, `Minor`, `Remove`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
+| Tag | `Accepted`, `Active`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Act`, `Answer`, `Applied`, `AddBudget`, `Back`, `Drop`, `Gone`, `Major`, `Minor`, `Remove`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Completion`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Metered`, `Misses`, `MovingArtifact`, `NoCapacity` |
-| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
+| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner`, `Quiet` |
 | Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
@@ -52,6 +52,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Pane`, `Thread`, `Environment`, `Runner`, `Web` |
 | Tag | `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Activation` |
+| Tag | `Claude`, `Codex`, `T3` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `check`, `checks`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
@@ -59,15 +60,16 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `host`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
 | Field | `handle`, `instance`, `introduction`, `key`, `kind`, `knownBreaks`, `labels`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `pipeline`, `plan`, `points`, `previous`, `next`, `promises` |
+| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `pid`, `pipeline`, `plan`, `points`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
-| Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `source` |
+| Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `since`, `source` |
 | Field | `staff`, `staffedIn`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |
-| Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
+| Field | `wait`, `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
 | Field | `removed`, `returnedAfterMajor` |
+| Field | `readAt`, `resetsAt`, `used`, `windows` |
 
 `Host`, `Pipeline`, and `Work` remain tags for line parties and raised causes; a `Role` carries no
 `_tag`, since its place under `Roles.host`, `Roles.pipeline`, or `Roles.work` names it.
@@ -81,7 +83,7 @@ table above only.
 | --- | --- |
 | Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version |
 | Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, and relations impose no completion count (the sender chooses a task's reviewer) |
-| Roles | `Roles` = `{ host, pipeline, work }`: one Host role, one Pipeline role, and a map of Work roles; a `Role` = `{ key, name, icon }` has no `_tag`, and its responsibility is read from the Role guidance item |
+| Roles | `Roles` = `{ host, pipeline, work, removed }`: one Host role, one Pipeline role, active Work roles map, and removed Work roles map; `roleOf` resolves active work, then removed work, then Host or Pipeline, while `rolesOf` lists active roles only; a `Role` = `{ key, name, icon }` has no `_tag`, and its responsibility is read from the Role guidance item |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |
@@ -99,13 +101,17 @@ table above only.
 | Limit | `Limit<T>` = `Unlimited | Limited { max }`: one shape for every dimension that is absent or capped |
 | Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `Availability` = tagged `Available | Used` for the budget meter and `Task.automaticRetry`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); `ActiveRunCount` = non-negative integer (`countFrom(0)`) count of current Working work items under a run root; each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
+| Provider | `Provider` = `'Claude' | 'Codex' | 'T3'`: the provider a staff member's quota is read from, or the T3 Code runner for a thread |
+| Provider quota | `Quota` = `Unavailable | Reported { readAt, windows: { usageWindow, used, resetsAt }[] }`: one live read per provider; `Unavailable` means the provider's usage cannot be read, `Reported` has at least one window with `used` a share 0..1 of the window ending at `resetsAt` |
 | Staff checks | `Staff.checks: NonEmptyArray(StaffCheck)` holds passed trial/opening facts and is unioned with Session `check` events of that staff's sessions; `StaffCheck` = `Started | Answered | Watched | Stopped | Metered` |
 | Staff brief | `Staff.brief: None | Present { text: Brief }`: the staff member's custom instruction, printed into every session brief of that staff (session start and child launches); staffing drafts carry it, and the page shows it under "Custom instruction" or `None` |
 | Runner | `Runner` = `Pane { id } | Thread { thread, environment }`: where a session runs, named by its address tag; `runnerId` returns the checked `Address.Runner` |
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
+| Staff liveness | `StaffLiveness` = `Waiting { pid } | Active { at } | Quiet { since } | Gone { since }`: one live or paused staff session's derived liveness from its local record and latest runner observation; `pid` is a positive `ProcessId`, `wait` holds its idle wait process, `Active.at` is the last activity, and `Quiet.since` / `Gone.since` is that last activity when silence began |
 | Owner-wait badge | `WaitKind` = `System | Guidance | Question | Proposal | Activation` |
 | Project name | `ProjectName` = lowercase letters, digits and dashes, beginning with a letter, at most 64 characters (`billing-v2` yes; `Billing V2` and `2nd-try` no) |
 | Brief | `Brief` = the staff instruction text; carried as `brief` on Task, TaskDraft, PartDraft, Stage, Direction, Standard, Rule and Artifact, as `handsOver` and `expectsBack` on Relation, and on the Raised task correction (`work send-back`) and relayed `Back` move together with `summary` |
 | Summary | `Summary` = `{ lead, points }`: owner-facing text in Pyramid order, one `lead` sentence then a non-empty list of supporting `points`; carried on Direction, Standard, Responsibility, Relation, Task (and TaskDraft/PartDraft), and on the Raised task correction (`work send-back`) and relayed `Back` move together with `brief` |
+| Page connection | `PageConnection` = `Live { at } | Stale { since }`: the browser's last successful page read; never journaled |

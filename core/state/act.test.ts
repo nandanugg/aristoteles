@@ -27,7 +27,7 @@ import { projectActCommand } from '../../adapters/cli/commands/project.ts'
 import { projectTaskWords, relayedActWords, sessionUpdateWords } from '../../adapters/words/project.ts'
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
-import { actCardWords } from '../../adapters/web/app/project-act.ts'
+import { actCardWords } from '../../adapters/words/project.ts'
 import { acceptedDirections } from '../derived/project/next-step.ts'
 import { sessionUpdates } from '../derived/project/session-read.ts'
 

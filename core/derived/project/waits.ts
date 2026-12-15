@@ -4,8 +4,9 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, activeRunCount, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf, staffOf,
-  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewer, taskRole, taskStart, unsettledAttempt,
+  TaskKey, activeRunCount, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf,
+  staffOf, subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewer, taskRole,
+  taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'

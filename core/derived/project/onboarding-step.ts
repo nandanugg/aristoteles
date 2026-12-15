@@ -12,6 +12,7 @@ const stepOf = (proposal: Proposal): ProposalStep | undefined => {
   switch (proposal.subject.value._tag) {
     case 'Direction': return 'Direction'
     case 'Role':
+    case 'Removed':
     case 'Responsibility': return 'Role'
     case 'Staffing': return 'Staffing'
     default: return undefined

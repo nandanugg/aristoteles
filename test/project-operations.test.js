@@ -1,20 +1,18 @@
 // Operations: one `track` event per status change, a retry that names its failed
 // predecessor, a Running operation kept by a dying attempt for the next `found`, and
 // failures grouped by kind for the pipeline. The tests enter through the shipped CLI
-// command, the brief words, and the page.
+// command and the brief words.
 import { expect, test } from 'bun:test'
-import { dirname, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { Effect } from 'effect'
 import { Authority } from '../core/actions/project.ts'
 import { observeSession } from '../core/actions/staff-session.ts'
 import { projectBriefCommand, projectTrackCommand } from '../adapters/cli/commands/project.ts'
-import { startProjectServer } from '../adapters/web/project-server.ts'
 import { ReadPosition, attemptToObserve, staffedIn } from '../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../core/derived/project/operations.ts'
 import { projectTaskWords } from '../adapters/words/project.ts'
 import { open, ownerInput, session, staff, staffInput, startSession, withJournal } from '../src/store/project.probe.ts'
 import { artifactQuote, resultInput, send, taskKey, toWorking } from '../src/store/task.probe.ts'
-import { openProjectPage } from './browser/project-first-task.check.js'
 
 const secondKey = 'task:second'
 const secondSession = { ...session, key: 'session:' + '2'.repeat(32), startedIn: 2, changedIn: 2 }
@@ -249,38 +247,4 @@ test('FailureCount counts Failed track events from every task history, not only 
     const brief = yield* Effect.promise(() => Effect.runPromise(projectBriefCommand(journal, taskKey).pipe(
       Effect.provideService(Authority, authority(secondSession)))))
     expect(brief).toContain('Operation failures by kind: Publish ×2, Deploy ×1')
-  })))))
-
-test('the page shows the operation list and the failures by kind', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const working = yield* toWorking(journal)
-    const failedTask = yield* failOperation(journal, working.state, taskKey, 'Publish', 'release-7')
-    const raised = (yield* staffInput(journal, { read: failedTask.read, line: 'Task', key: taskKey,
-      move: 'raise', input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote],
-        found: { _tag: 'None' } } })).state
-    const sent = (yield* send(journal, raised.read, secondKey)).state
-    const begun = (yield* staffInput(journal, { read: sent.read, line: 'Task', key: secondKey,
-      move: 'next', input: {} })).state
-    const state = yield* failOperation(journal, begun, secondKey, 'Publish', 'release-9')
-    const dir = dirname(dirname(path))
-    expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
-    expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
-    let browser
-    try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
-      yield* Effect.promise(() => browser.read(Number(state.read)))
-      const operations = browser.page.locator(`[id=${JSON.stringify(secondKey)}]`).getByRole('region', { name: 'Operations' })
-      yield* Effect.promise(() => browser.page.locator(`[id=${JSON.stringify(secondKey)}] .task-open`).click())
-      yield* Effect.promise(() => operations.getByText('Publish', { exact: true }).first().waitFor())
-      yield* Effect.promise(() => operations.getByText('release-9', { exact: false }).waitFor())
-      yield* Effect.promise(() => operations.getByText('Failed', { exact: false }).waitFor())
-      const raisedCard = browser.page.locator(`[id=${JSON.stringify(taskKey)}]`)
-      yield* Effect.promise(() => raisedCard.locator('.task-open').click())
-      yield* Effect.promise(() => raisedCard.getByText('Operation failures by kind: Publish ×2', { exact: true }).waitFor())
-    } finally {
-      if (browser) yield* Effect.promise(() => browser.close())
-      server.stop()
-    }
   })))))

@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Schema } from 'effect'
-import { ProjectName } from '../domain/project/values.ts'
+import { ProjectName, type Of, type StaffSessionKey } from '../domain/project/values.ts'
 
 export const WORK = '.work'
 const JOURNAL = 'journal.db'
@@ -38,6 +38,14 @@ export const pageFolder = (dir: string, name: ProjectName): string => join(workA
 export const runArea = (dir: string, name: ProjectName): string => join(workArea(dir, name), 'project-runs')
 export const runAreaRelative = (name: ProjectName): string => `${WORK}/${name}/project-runs`
 export const stopArea = (dir: string, name: ProjectName): string => join(workArea(dir, name), 'project-stops')
+// The local liveness records beside the journal: one private JSON file per staff session.
+export const livenessArea = (dir: string, name: ProjectName): string => join(workArea(dir, name), 'liveness')
+export const livenessPath = (dir: string, name: ProjectName, session: Of<typeof StaffSessionKey>): string => {
+  const text = String(session)
+  const suffix = text.startsWith('session:') ? text.slice('session:'.length) : text
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/u.test(suffix)) throw new Error('Invalid staff session key.')
+  return join(livenessArea(dir, name), suffix + '.json')
+}
 export const currentHost = (dir: string, name: ProjectName): string => join(workArea(dir, name), 'current-host')
 export const onboarding = (dir: string, name: ProjectName): string => join(workArea(dir, name), 'onboarding')
 export const hooks = (dir: string, name: ProjectName): string => join(workArea(dir, name), 'hooks')

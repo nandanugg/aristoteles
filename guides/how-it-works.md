@@ -15,6 +15,27 @@ The page and `work status` show the current projection and its read basis. The j
 source of truth; `.work/<name>/assess` and `.work/<name>/drafts` are local working folders, not
 journal data. Another project in the same folder has its own area and is untouched.
 
+## Staff liveness
+
+Each staff session has a local liveness record beside the journal at
+`.work/<name>/liveness/`, one private JSON file per session. It is never journaled: `work ping`
+and any staff `work` command touch its `at` without a journal event or a read-position change,
+and the journal format does not change. While working, a staff session runs `work ping` about
+every minute as part of its work, not a shell loop; any staff `work` command also counts as
+activity, and owner commands do not.
+
+The derived `StaffLiveness` (`Waiting`, `Active`, `Quiet`, `Gone`) reads this record with the
+staff member's latest Live or Paused session, its journal session acts and the latest runner
+observation. A staff, host or review `work wait` is long-running while nothing is due: it
+prints its waiting lines, records its process id in the session's record (`Waiting` with a pid
+on the same machine), and returns when a due step or applicable change arrives or the session
+retires; it clears the pid on return and on signals. A remote T3 Code thread is judged by its
+thread, never by a local pid. `Quiet` begins after three minutes without activity; after the
+host wait, an `Ended` observation shows `Gone`. The host's and owner's `work wait` warn with a
+line for each quiet staff member (check that staff) and each gone one (the staff stops
+answering). The owner's wait returns at once and records no staff pid. Nothing here is
+journaled and the journal format does not change.
+
 ## Deliverables and artifacts
 
 Work is one **deliverable** against an **artifact set**. An artifact is a named thing the project may
@@ -91,6 +112,7 @@ Onboarding is made of proposals. Each draft has a subject and a value:
   key.
 - **Responsibility** — a role's icon, summary, introduction, and duties.
 - **Role** — a new work role with its icon.
+- **Removed** — a work role removal with its role key and why.
 - **Settings** — project-wide retry limit and host wait.
 - **Contract** — promises between dependent parts of one parent task.
 - **Fix** — a direction, staffing, responsibility, settings, or contract change tied to a
@@ -121,8 +143,8 @@ are approved implicitly with it. An in-conversation request is their send back: 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
 draft. The review records Holds/Breaks for the built-in rules, any finding, and the Minor/Major
 change-size judgement; it never edits the draft. A Minor proposal is accepted by its review. A
-Major proposal waits for the owner: the page shows its change (the diff) only, with no accept,
-send-back, or remove control. The owner decides in conversation with the host, which relays
+Major proposal waits for the owner: the pipeline shows its change (the diff) only, with no
+accept, send-back, or remove control. The owner decides in conversation with the host, which relays
 `Accept`, `SendBack` with their words, or `Remove` with their words. The owner never reviews Task
 results. The Major rule is that a change is Major when it:
 
@@ -133,12 +155,16 @@ results. The Major rule is that a change is Major when it:
 - removes an artifact.
 
 Every other change is Minor. A Role proposal is always Major. Settings stays the owner's own act
-through a relayed `Settings`.
+through a relayed `Settings`. A role removal is always Major and applies folder-wide through the
+role's shared guidance item. Host and Pipeline cannot be removed. Existing work at a removed
+role may finish or move, its staff keep serving it until that work ends, no new task or review
+may be sent to it, and a later Role proposal may add it back.
 
-The Project page is read-only after onboarding. It shows what waits on the owner — Major
-proposals, open questions, raised tasks, budget-waiting runs — and says to tell the host; it
-offers no answer form, proposal accept/send-back/remove button, task drop/add-budget/take-as-is
-control, act yes/no, or settings or staffing editor. Every owner step goes through the
+The Project page is read-only after onboarding. It shows the live workflow canvas, the
+guidance pipeline (including a Major proposal's change diff), the staff sidebar with usage and
+liveness warnings, the finished-tasks drawer and the folder projects page; it offers no answer
+form, proposal accept/send-back/remove button, task drop/add-budget/take-as-is control, act
+yes/no, or settings or staffing editor. Every owner step goes through the
 host as a relayed act and applies at once: `Answer`, `Drop`, `AddBudget`, `TakeAsIs`, `Remove`,
 `Start` during onboarding, `Accept`, `SendBack`, `Back`, `TryAgain`, `Settings`, and `Split`
 (work guide relay). During onboarding the page keeps **Accept and activate** as its one owner
@@ -273,8 +299,7 @@ the acceptance reads the accepted settings and pins the new limit. The host wait
 on a session: `work session launch` reads the accepted value once when its wait begins, so a
 later acceptance does not move a wait already under way.
 
-A settings change is the owner's own act. The page shows the settings read-only; there is no
-settings form after onboarding. The owner tells the host in conversation, and the host relays a
+A settings change is the owner's own act. The page has no settings form after onboarding. The owner tells the host in conversation, and the host relays a
 `Settings` act with the new retry limit and host wait and the owner's reason. It applies at once
 as the next settings version, opening and accepting the Settings draft in the same transaction.
 There is no fresh review and no separate acceptance. A value equal to the current settings is

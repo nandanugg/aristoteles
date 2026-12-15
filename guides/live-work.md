@@ -10,7 +10,15 @@ project's folders, not journal data.
 The owner never runs a setup or session command. The host runs `work` in its own runner — a
 tmux pane or a T3 Code thread — to bind itself; launched staff agents run their runner's
 start (a pane's `session ack` and `collect`, or a thread's private launch file). `work wait <token>`
-shows the journal changes since your read position, then your next step.
+shows the journal changes since your read position, then your next step. For a staff, host or
+review session it is long-running: while nothing is due and no change applies, it prints its
+waiting lines, records its pid in the session's liveness record beside the journal, and returns
+when a due step or applicable change arrives or the session retires. A wait with a due step
+returns at once. It clears the recorded pid on return and on signals; the pid is checked only on
+the same machine, while a remote T3 Code thread is judged by its thread. The host's and owner's
+wait warn when a staff member is quiet (three minutes without activity: check that staff) or
+gone (the host wait passed and the pane or thread ended: the staff stops answering). The
+owner's wait returns at once and records no staff pid.
 Use your private credential and the latest printed read position. Without `--on`, wait derives
 the starting point from your last act in this session, or repeats the introduction if you have
 not acted yet. Every wait prints `Continue with work wait <token> --on=<read>`: use that exact
@@ -27,6 +35,18 @@ pinned thread commands answer, and says whether the page starts as a `systemd --
 or a plain detached process. A session's usage comes from the store of the CLI or runner that
 ran it: a tmux session from the launched CLI's store, a T3 Code thread from
 `~/.t3/userdata/statev2.sqlite` and that thread's native Claude transcript or Codex rollout.
+
+## Staff heartbeat
+
+While working, a staff session runs `work ping` about every minute as part of its work, not a
+shell loop. Ping authenticates the staff session with its credential, touches that session's
+local liveness record beside the journal, prints `Pong <session> <at>`, and never writes the
+journal or changes its read position. Any staff `work` command also counts as activity; owner
+commands do not. The owner shell, an unknown or retired credential, and extra arguments or
+flags are refused. If the liveness record cannot be written, `work ping` is refused as
+`Unavailable`; for any other staff command the heartbeat is best effort and never refuses the
+act. An idle long-running `work wait` records its process id in the same local record and clears
+it when it returns or receives a signal.
 
 ## A ticket over an artifact set
 
@@ -149,10 +169,10 @@ The notes are files only: no engine store, evidence, or acceptance.
 
 The addressed recipient answers with the form and read basis printed by wait. Staff use
 `work answer <token> <question-address> --on=<read> --file=answer.yaml`. The full address is
-`project/<question-key>`, `<proposal-key>/<question-key>`, or `<task-key>/<question-key>`. The
-page shows an owner question read-only with the form and says to tell the host; the owner
-answers in conversation, and the host relays an `Answer` act with their words and answer (work
-guide relay).
+`project/<question-key>`, `<proposal-key>/<question-key>`, or `<task-key>/<question-key>`.
+During onboarding the page shows an open owner question read-only; the owner answers in
+conversation, and the host relays an `Answer` act with their words and answer (work guide
+relay).
 
 Use the advertised `_tag`: `ShortAnswer` takes one line in `text`, `Markdown` takes Markdown in
 `text`, `OneChoice` takes a zero-based index in `picked`, `ManyChoices` takes one or more
@@ -206,9 +226,9 @@ picked: 0
 A task whose run has spent its budget is first asked to stop: it shows **Stop requested · run
 budget spent** and the staff working it confirms the stop. Only after that confirmation is the
 task raised with cause `Budget` and shows **Run budget**. The run budget meter is an
-`Availability` tag: `Available` until a limit is reached, then `Used`. The page shows the wait
-read-only and says to tell the host; the owner tells the host, which relays an `AddBudget` act
-with the added `value: { tokens, minutes }` (work guide relay). The added `tokens` and
+`Availability` tag: `Available` until a limit is reached, then `Used`. The task view shows the
+raised state read-only; the owner tells the host, which relays an `AddBudget` act with the added
+`value: { tokens, minutes }` (work guide relay). The added `tokens` and
 `minutes` resume the run. A staff session or any non-owner is refused with WrongActor. A run at
 its concurrency limit shows **Capacity** on pickup: a running item must finish before another
 starts.

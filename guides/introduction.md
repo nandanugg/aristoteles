@@ -11,9 +11,9 @@ the sender chooses its reviewer role (any role, including its own for self-revie
 AI staff.
 
 The Project page shows the project read-only: onboarding has the one **Accept and activate**
-button, and after onboarding the page shows what waits on the owner and says to tell the host.
-The owner makes their decisions in conversation with the host, which relays each one as a
-checked Act that applies at once.
+button, and after onboarding the page shows the live work — the workflow canvas, guidance
+pipeline and staff sidebar, and the folder projects page. The owner makes their decisions in
+conversation with the host, which relays each one as a checked Act that applies at once.
 
 ## The roles
 
@@ -74,7 +74,7 @@ relations and its standards carry what differs.
    guidance. After activation, every submitted proposal except Settings gets a fresh review
    that records one outcome per built-in criterion and any finding, plus a Minor or Major
    change-size judgement. A Minor proposal is accepted by that review; a Major proposal waits
-   for the owner and the page shows its change only. The owner decides a waiting proposal in
+   for the owner and the pipeline shows its change diff only. The owner decides a waiting proposal in
    conversation with the host, which relays `Accept`, `SendBack`, or `Remove` with their words.
    Settings is the owner's own act through a relayed `Settings` and applies at once.
 4. **Activate.** The pasted AI runs `work session start` in its own runner (a tmux pane or a T3 Code thread); that address becomes the host session.
@@ -95,8 +95,8 @@ relations and its standards carry what differs.
    collects its parts; dependent parts start under an accepted contract. A recurring run keeps
    its run basis, carries unchanged items, and respects its budget. Every owner decision after
    onboarding — answers, drops, added budget, take as is, proposal decisions, settings, and
-   splits — goes through the host as a relayed act; the read-only page says to tell the host.
-   Settings and usage stay visible to the owner and staff.
+   splits — goes through the host as a relayed act; the read-only page shows the live work.
+   Staff usage stays visible to the owner and staff.
 
 ## Start with the guides
 

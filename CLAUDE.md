@@ -73,7 +73,7 @@ declined act.
 
 ### The flows to reuse
 
-- **Approval.** A proposal (Direction, Staffing, Role, Settings, Contract or Fix) is drafted and
+- **Approval.** A proposal (Direction, Staffing, Role including a role removal, Settings, Contract or Fix) is drafted and
   submitted. Onboarding drafts wait for the owner behind one acceptance: the page's one control,
   **Accept and activate**, or a host-relayed `Start {}` recording the owner's words, accepts
   every waiting onboarding draft and activates in one transaction, with artifacts and
@@ -89,17 +89,26 @@ declined act.
   project follows the folder's latest versions: the active artifact set is those declared by
   the latest accepted directions. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
+- **Role removal.** A `Removed` Role proposal value (`{ role, why }`) is always Major and is the
+  next version of that role's shared guidance item, so it applies folder-wide. Host and Pipeline
+  cannot be removed. Removal is allowed while work runs: existing tasks at the removed role still
+  finish, move and review, with `roleOf` resolving active work, then removed work, then
+  Host/Pipeline, and `rolesOf` listing active roles only. `Roles.removed` keeps the removed role
+  record; admitted roles and new sends (root task, part, stage or reviewer) exclude it with
+  `InvalidInput`, and a new Direction cannot name it. Staff keep serving the removed role until
+  its current work ends, and a later Role proposal may add the same role key back.
 - **A person confirming.** This is a proposal waiting for the owner (a Major change, or an
   onboarding draft behind activation): the owner reviews guidance, never Task results. A task
   names its stage for its worker role and stores the reviewer role the sender chooses (any
   role, including its own for self-review); relations impose no completion count, and the
   reviewer is always a Role. There is one person, the owner, and no other identity. The page
-  takes no owner decision after onboarding, only theme and sound; owner steps go through the
-  host's relayed acts (`Answer`, `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`,
-  `SendBack`, `Back`, `TryAgain`, `Settings`, `Split`) and apply at once.
+  takes no owner decision after onboarding, only browser-local display preferences (theme,
+  animation, and sound on alerts); owner steps go through the host's relayed acts (`Answer`,
+  `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`, `SendBack`, `Back`, `TryAgain`,
+  `Settings`, `Split`) and apply at once.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
-  waits are listed in `core/derived/project/owner-waits.ts`; the page shows them read-only with
-  "tell the host" wording.
+  waits are listed in `core/derived/project/owner-waits.ts`; the page shows them on the project
+  cards and raised task cards, read-only; the owner answers through the host.
 - **A failure.** The staff member `raise`s with a reason. The pipeline assesses the raise. The
   sender or owner then fixes it: `back`, `split`, `applyFix`, `tryAgain`, `addBudget`, `takeAsIs`
   or `drop`.
@@ -135,6 +144,23 @@ stop: `Working.stop` asks, the staff confirms `stopped`, and aristoteles records
 `t3 thread show --json` reports `activeRunId` null, `pendingRequestCount` 0 and settled. Usage
 for a thread comes from `~/.t3/userdata/statev2.sqlite` and the native Claude transcript or
 Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the resolved `t3`.
+Provider quota (Claude OAuth usage endpoint, Codex rollouts, T3 provider state) is a live,
+best-effort read by `adapters/live/provider-quota.ts` with the shared `Quota`/`Provider` types
+in `core/derived/project/quota.ts`; it is never stored in the journal.
+Staff liveness is a local record beside the journal, one private JSON file per staff session
+under `.work/<name>/liveness` (`adapters/live/liveness.ts`); it is never journaled and changes no
+journal format version. `work ping` touches the authenticated staff session’s `at` without
+writing the journal or changing its read position, any staff `work` CLI act also counts as
+activity, and while working a staff runs `work ping` about every minute as part of its work, not
+a shell loop; `core/derived/project/liveness.ts` derives `StaffLiveness` (`Waiting`, `Active`,
+`Quiet`, `Gone`) from the record, the journal’s session acts and the runner observation.
+A staff, host or review `work wait` is long-running while nothing is due: it prints its waiting
+lines, records its process id in that session’s record (`Waiting`; checked only on the same
+machine, a remote T3 thread judged by its thread), clears it on return and signals, and returns
+when a due step or applicable event arrives or the session retires. The host and owner waits
+print warnings for `Quiet` (check that staff) and `Gone` (stops answering) from the same
+derivation, probing the runner only when `observationDue` allows; the owner wait returns at once
+and records no staff pid.
 
 ## Where things live
 
@@ -146,7 +172,8 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - `core/state/`: the fold (`project.ts`, `task.ts`), history (`history.ts`) and the required
   following moves (`required-following.ts`).
 - `core/derived/project/`: the derived questions: `next-step.ts`, `waits.ts`, `owner-waits.ts`,
-  `usage.ts` and `review.ts`. Model conformance replays are in `core/derived/project/replay/`.
+  `usage.ts`, `quota.ts` and `review.ts`. Model conformance replays are in
+  `core/derived/project/replay/`.
 - `core/model/`: the Quint models (`lines.qnt`, `people.qnt`, `activation.qnt`), the checks
   (`core/model/checks/` and `core/model/checks/registry.tsv`) and the runners (`spec.sh`, `tlc.sh`,
   `run-checks.sh`). See `core/model/README.md`.
@@ -156,8 +183,12 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   snapshot lives beside the projection, never in the journal as copies, and roles/staffing are
   read through it.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
-  (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
-  sessions and T3 Code threads, launches, markers and usage reading.
+  (`adapters/web/app/`). `adapters/web/app/work-shell.ts` is the work page shell (onboarding,
+  live work view, projects page, sidebar drawer, task/stack/terminal modals, liveness, usage,
+  alerts and the lost-connection banner). `adapters/web/app/project-main.ts` renders that shell
+  for every route.
+  `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
+  sessions and T3 Code threads, launches, markers, usage reading and provider quota readers.
   `adapters/words/`: the shown wording.
 - `guides/`: the end-user topics and their registry (`registry.ts`). `skills/aristoteles/`: the
   end-user skill.

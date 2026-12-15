@@ -49,6 +49,7 @@ test('the project opens with one Host and one Pipeline in the role map', () => w
       host: { key: host.key, name: host.name, icon: host.icon },
       pipeline: { key: pipeline.key, name: pipeline.name, icon: pipeline.icon },
       work: new Map(),
+      removed: new Map(),
     })
   }))),
 ))

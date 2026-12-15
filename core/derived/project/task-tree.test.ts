@@ -6,7 +6,7 @@ import type { Journal } from '../../services/project.ts'
 import { cliProposal, direction, evidence, minorRisk, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import { create, open, ownerInput, session, withJournal } from '../../../src/store/project.probe.ts'
 import { activateTasks, draftFor } from '../../../src/store/task.probe.ts'
-import { acceptEffectLines } from '../../../adapters/web/app/project-act.ts'
+import { acceptEffectLines } from '../../../adapters/words/project.ts'
 import { contractBasisWords, projectTaskWords, taskCriterionWords } from '../../../adapters/words/project.ts'
 import { acceptedTaskContracts, rootTasks, taskChildren } from './task-tree.ts'
 

@@ -253,17 +253,37 @@ test('the served page and the installed work wait never run one command twice', 
     const starter = Bun.spawn([process.execPath, work, 'wait', token, '--noguide'], {
       cwd: dir, env: { ...process.env, WORK_DIR: dir }, stdout: 'pipe', stderr: 'pipe',
     })
-    // A guard that let the second runner through would leave this call waiting on the held
-    // command, so the wait itself is bounded: contention must refuse, never queue behind it.
-    const racing = Promise.all([starter.exited, new Response(starter.stdout).text(), new Response(starter.stderr).text()])
-    const finished = await Promise.race([racing, Bun.sleep(10_000).then(() => null)])
-    if (finished === null) starter.kill('SIGKILL')
-    expect(finished).not.toBeNull()
-    const [exit, stdout, stderr] = finished!
-    expect({ exit, output: stdout + stderr }).toMatchObject({ exit: 0 })
-    expect(stdout + stderr).toContain('work wait')
-    expect(readFileSync(runs, 'utf8')).toBe('run\n')
-    expect((await servedPhase(server))?._tag).toBe('ReadyToReview')
+    let stdout = ''
+    let stderr = ''
+    const pump = async (stream: ReadableStream<Uint8Array>, add: (text: string) => void) => {
+      const reader = stream.getReader()
+      const decoder = new TextDecoder()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        add(decoder.decode(value, { stream: true }))
+      }
+      add(decoder.decode())
+    }
+    const outDone = pump(starter.stdout, (text) => { stdout += text })
+    const errDone = pump(starter.stderr, (text) => { stderr += text })
+    try {
+      // An idle wait prints its waiting lines at once and stays alive while the command is
+      // held; it must not start a second observation behind the page's runner.
+      for (let index = 0; index < 400 && !(stdout + stderr).includes('Nothing is due.'); index++) await Bun.sleep(20)
+      expect(stdout + stderr).toContain('Nothing is due.')
+      expect(starter.exitCode).toBeNull()
+      expect(readFileSync(runs, 'utf8')).toBe('run\n')
+      expect((await servedPhase(server))?._tag).toBe('ReadyToReview')
+      starter.kill('SIGTERM')
+      await starter.exited
+      await Promise.all([outDone, errDone])
+      expect(stdout + stderr).toContain('work wait')
+    } finally {
+      if (starter.exitCode === null) starter.kill('SIGKILL')
+      await starter.exited
+      await Promise.all([outDone, errDone])
+    }
     writeFileSync(join(dir, 'release'), '')
     expect(await waitForPhase(server, 'Reviewing')).toMatchObject({
       outcomes: [{ _tag: 'Holds', evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '3' } } }],

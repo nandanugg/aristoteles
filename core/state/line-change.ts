@@ -1,6 +1,6 @@
 import {
-  actLine, edge, projectLine, proposalLine, questionLine, sessionLine, taskLine,
-  type Project, type Projection, type QuestionEvent, type StoredEvent,
+  actLine, edge, projectLine, proposalLine, questionLine, roleKeyFor, sessionLine, taskLine,
+  type Project, type Projection, type Proposal, type QuestionEvent, type StoredEvent,
 } from '../schema/project.ts'
 
 const entriesUnchanged = <K, V>(before: ReadonlyMap<K, V>, after: ReadonlyMap<K, V>, addressed?: K): boolean => {
@@ -12,7 +12,12 @@ const entriesUnchanged = <K, V>(before: ReadonlyMap<K, V>, after: ReadonlyMap<K,
 
 const rolesUnchanged = (before: Project['roles'], after: Project['roles']): boolean =>
   before.host === after.host && before.pipeline === after.pipeline &&
-  entriesUnchanged(before.work, after.work)
+  entriesUnchanged(before.work, after.work) && entriesUnchanged(before.removed, after.removed)
+
+const reopenedRole = (before: Project, previous: Proposal | undefined, event: StoredEvent): boolean =>
+  event.line === 'Proposal' && event.move === 'open' && event.from === null &&
+  previous?.phase._tag === 'Accepted' && previous.subject._tag === 'Onboarding' &&
+  previous.subject.value._tag === 'Role' && before.roles.removed.has(roleKeyFor(event.key))
 
 const questionChange = (before: Project, after: Project, event: QuestionEvent): boolean => {
   const { owner, key, from, move, number } = event
@@ -74,9 +79,11 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
     case 'Proposal': {
       const previous = before.proposals.get(event.key)
       const current = after.proposals.get(event.key)
-      return (previous?.phase._tag ?? null) === from && current?.changedIn === number &&
-        (previous ? entriesUnchanged(previous.questions, current.questions) : current.questions.size === 0) &&
-        edge(proposalLine, from ?? 'null', event.move, current.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
+      const reopened = reopenedRole(before, previous, event)
+      return ((previous?.phase._tag ?? null) === event.from || reopened) && current?.changedIn === number &&
+        (reopened ? current.questions.size === 0
+          : previous ? entriesUnchanged(previous.questions, current.questions) : current.questions.size === 0) &&
+        edge(proposalLine, event.from ?? 'null', event.move, current.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
     }
     case 'Question': return questionChange(before, after, event) ? 'Allowed' : 'Blocked'
     case 'Act': {

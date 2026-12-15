@@ -7,7 +7,7 @@ import { Effect, Result, Schema } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords, waitReasonWords } from '../../../../adapters/words/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
-import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
+import { dropRequiresFinding } from './imports.probe.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import {
   create, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,

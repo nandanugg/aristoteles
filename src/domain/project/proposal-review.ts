@@ -127,6 +127,7 @@ export const proposalReviewDirection = {
         'One promise covers the schema and another covers the load function the report part calls.',
         'The promises cover the schema but omit the load function that the report part also needs.'),
     ],
+    Removed: [],
     Staffing: [
       prompt('S1 Judgment fit', reviewQuestion('S1'),
         'staffing',
@@ -214,6 +215,7 @@ export const proposalChangeMajor = (
   const value = proposal.subject.value
   const reason = (() => {
     if (value._tag === 'Role') return 'A role is added.'
+    if (value._tag === 'Removed') return 'A role is removed.'
     if (value._tag === 'Settings' || value._tag === 'Responsibility' || value._tag === 'Contract')
       return undefined
     const basis = proposal.basis._tag === 'Version' ? guidance.get(guidanceKey(proposal.basis.version)) : undefined

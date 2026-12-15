@@ -1,8 +1,11 @@
 import { Result, Schema } from 'effect'
+import { taskRole, taskReviewer } from './direction.ts'
+import { taskMembership } from './task-tree.ts'
 import { admittedRoles, roleOf, type AdmittedRoles } from './roles.ts'
 import { latestGuidance, type Version } from './version.ts'
 import type { ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
+import type { Task } from './task.ts'
 import {
   AccountName, Address, Brief, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
@@ -25,8 +28,11 @@ export const Roles = Schema.Struct({
   host: Role,
   pipeline: Role,
   work: recordsByKey(Role, RoleKey),
-}).check(Schema.makeFilter(({ host, pipeline, work }) =>
-  host.key !== pipeline.key && !work.has(host.key) && !work.has(pipeline.key)))
+  removed: recordsByKey(Role, RoleKey),
+}).check(Schema.makeFilter(({ host, pipeline, work, removed }) =>
+  host.key !== pipeline.key && !work.has(host.key) && !work.has(pipeline.key) &&
+  !removed.has(host.key) && !removed.has(pipeline.key) &&
+  [...removed.keys()].every((key) => !work.has(key))))
 export type Roles = Of<typeof Roles>
 export const Subscription = Schema.Struct({
   key: SubscriptionKey,
@@ -338,11 +344,23 @@ export const capacity = (
   return subscription ? { ...providerCapacity(project, subscription, guidance), ...subagentCapacity(project, staff) } : null
 }
 
+// The current tasks a role still owes work on: a removed role keeps its staff until these end.
+export const finishingTasks = (project: Project, role: Of<typeof RoleKey>): readonly Task[] =>
+  [...project.tasks.values()].filter((task) =>
+    taskMembership(project, task) === 'Current' &&
+    task.phase._tag !== 'Done' && task.phase._tag !== 'Dropped' &&
+    (taskRole(task) === role || taskReviewer(task) === role))
+
 // The plan's role coverage and minimum staff: the same checks the opening and every staffing
 // proposal use, so the page never re-implements them. The lookup is the set a draft may name:
 // accepted roles at opening and outside onboarding, plus live Role proposals during onboarding.
+// A removed role stays assignable to the staff that serves it while its current work finishes.
 const validatePlanRoles = (
   roles: Roles | AdmittedRoles, plan: StaffingPlan,
+  removed: Readonly<{
+    rejected: (key: Of<typeof RoleKey>, member: Staff) => Of<typeof Rationale> | undefined
+    required: readonly Of<typeof RoleKey>[]
+  }> | undefined,
 ): Result.Result<StaffingPlan, Refusal> => {
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
@@ -358,7 +376,11 @@ const validatePlanRoles = (
           member.subagents.roles.some((role) => !member.roles.includes(role))))
       return invalid(Rationale.make('Name only the staff’s own roles for its subagents.'))
     for (const key of member.roles) {
-      if (roleOf(roles, key) === undefined) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
+      if (roleOf(roles, key) === undefined) {
+        if (removed === undefined) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
+        const why = removed.rejected(key, member)
+        if (why !== undefined) return invalid(why)
+      }
       if (assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
       const builtIn = key === roles.host.key || key === roles.pipeline.key
       if (builtIn && (member.subagents._tag === 'None' || !member.subagents.roles.includes(key)))
@@ -366,21 +388,41 @@ const validatePlanRoles = (
       assigned.add(key)
     }
   }
-  if (assigned.size !== 2 + roles.work.size) return invalid(Rationale.make('Cover every project role.'))
+  for (const key of [roles.host.key, roles.pipeline.key, ...roles.work.keys()])
+    if (!assigned.has(key)) return invalid(Rationale.make('Cover every project role.'))
+  for (const key of removed?.required ?? [])
+    if (!assigned.has(key))
+      return invalid(Rationale.make('The staff serving a removed role keeps it until its work ends.'))
   return Result.succeed(plan)
 }
 
 // The opening has no Project yet; its roles and one-staff plan carry the same check.
 export const validateOpening = (
   roles: Roles, plan: StaffingPlan,
-): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan)
+): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan, undefined)
 
 export const validateStaffing = (
   project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
   guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Result.Result<StaffingPlan, Refusal> => {
   const snapshot = snapshotFor(project, guidance)
-  const checked = validatePlanRoles(admittedRoles(project), plan)
+  const finishing = (key: Of<typeof RoleKey>) => finishingTasks(project, key).length > 0
+  const removed = new Map(
+    [...project.roles.removed.keys()].map((key) => [key, staffOf(project, key, snapshot)] as const))
+  const checked = validatePlanRoles(admittedRoles(project), plan, {
+    rejected: (key, member) => {
+      if (!project.roles.removed.has(key))
+        return Rationale.make(`Name a role the project admits: ${key}.`)
+      if (!finishing(key))
+        return Rationale.make('A removed role with no remaining work cannot stay in the staffing plan.')
+      const serving = removed.get(key)
+      if (serving && serving.key !== member.key)
+        return Rationale.make('The staff serving the removed role keeps it until its work ends.')
+      return undefined
+    },
+    required: [...removed.entries()].flatMap(([key, serving]) =>
+      serving !== undefined && finishing(key) ? [key] : []),
+  })
   if (Result.isFailure(checked)) return checked
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {

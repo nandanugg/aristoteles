@@ -149,8 +149,10 @@ const thread = (value: unknown) => {
   const settledAt = date(found.settledAt)
   if (threadId === undefined || status === undefined || activeRunId === undefined || pending === undefined)
     return null
+  // T3 Code's raw thread JSON names the display title `title`; the parsed contract exposes
+  // the ruled `name` field.
   return { threadId: Address.Thread.make(threadId), status, activeRunId, pendingRequestCount: pending,
-    settledAt, link: url(found.link) }
+    settledAt, name: word(found.title) ?? null, link: url(found.link) }
 }
 
 export const t3ThreadStart = (
@@ -179,6 +181,7 @@ export const t3ThreadShow = (
     readonly activeRunId: Of<typeof Name> | null
     readonly pendingRequestCount: Of<typeof ReadPosition>
     readonly settledAt: Date | null
+    readonly name: Of<typeof Name> | null
     readonly link: URL | null
   }
   readonly error: Of<typeof Rationale> | null

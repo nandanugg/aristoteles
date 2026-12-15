@@ -22,6 +22,11 @@ import { bootstrapPane, briefedProjectBootstrap, NONCE_ENV, observeBootstrap, PR
 import { installSkill } from '../live/skill-install.ts'
 import { pageAlive, pageRecordUrl, pageServerUrl, readPageRecord, stopPageUnit } from '../live/project-page.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
+import {
+  clearLivenessWait, noteStaffActivity, observationDue, probeLivenessSession, processAlive, ProcessId,
+  readLivenessRecords, recordLivenessObservation, setLivenessWait,
+} from '../live/liveness.ts'
+import { hostWarnings, projectStaffLiveness } from '../../core/derived/project/liveness.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { commandHelp, guideLines } from './guide.ts'
 import { schemaTextLines } from './schema-text.ts'
@@ -33,7 +38,7 @@ import {
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { resolveProjectFromArgv } from './work-project.ts'
-import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
+import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, sessionUpdateWords, staffLivenessWarningWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -481,11 +486,15 @@ const projectCommand = (
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'add-budget', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
+  const allowed = ['onboard', 'status', 'ping', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'add-budget', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
+  const ping = command === 'ping'
+  if (ping && (act !== undefined || subject !== undefined || parsed.flags.length > 0))
+    return yield* Effect.fail(invalid())
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
-  // A fresh host start creates the journal at the current format; any other command opens it.
-  const journal = yield* openProjectJournal(directory, name, startRequest ? 'Create' : 'Write', env)
+  // A fresh host start creates the journal at the current format; ping reads it without
+  // opening a writer; any other command opens it for writing.
+  const journal = yield* openProjectJournal(directory, name, startRequest ? 'Create' : ping ? 'Read' : 'Write', env)
   if (startRequest) {
     const synced = yield* Effect.result(syncGuidance(journal))
     if (Result.isFailure(synced)) io.err(`Guidance sync: ${synced.failure.code} · ${synced.failure.why}`)
@@ -494,8 +503,17 @@ const projectCommand = (
   const runs = projectRuns(io.cwd, journal, env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
   }, withStaffBrief)
-  const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
+  const authenticate: Effect.Effect<AuthenticatedActor, Refusal> = token
+    ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerShell() ? activationOwner(journal) : Effect.fail(ownerProblem())
+  // Any authenticated staff, host or review session act counts as activity. The local
+  // liveness write is best effort: a failure never refuses the act.
+  const noteActivity = (by: AuthenticatedActor): Effect.Effect<void> => by._tag === 'Human'
+    ? Effect.void
+    : Effect.sync(() => {
+      try { noteStaffActivity(io.cwd, name, by.session.staff, by.session.key) } catch { /* best effort */ }
+    })
+  const actor = authenticate.pipe(Effect.tap(noteActivity))
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
     withStaffProbe(runs.staffProbe),
@@ -517,6 +535,15 @@ const projectCommand = (
       'address' in event.input && event.input.address._tag === 'Thread' &&
       event.input.address.thread === env.T3CODE_THREAD_ID)
     if (endedThread) return yield* Effect.fail(refuse('RetiredSession', Rationale.make('This T3 Code thread’s session has ended.')))
+  }
+  if (ping) {
+    const by = yield* authenticate
+    if (by._tag === 'Human')
+      return yield* Effect.fail(refuse('WrongActor', Rationale.make('Only a staff session can ping the liveness record.')))
+    const record = yield* Effect.sync(() => noteStaffActivity(io.cwd, name, by.session.staff, by.session.key))
+    if (record === null)
+      return yield* Effect.fail(refuse('Unavailable', Rationale.make('The staff liveness record could not be written.')))
+    return [`Pong ${record.session} ${new Date(record.at.epochMilliseconds).toISOString()}`]
   }
   if (startRequest) {
     const address = yield* currentRunner(env)
@@ -633,6 +660,31 @@ const projectCommand = (
     const by = yield* actor
     // Resume any review whose command run was interrupted, not only its reporter.
     yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
+    // The host's (and owner's) wait warns about Quiet and Gone staff from the same derivation
+    // the page reads. Runner probes run only when observationDue says the cached one is stale.
+    const waitWarnings = (view: Project, events: readonly StoredEvent[], history: History) =>
+      Effect.gen(function* () {
+        if (by._tag !== 'Host' && by._tag !== 'Human') return [] as readonly string[]
+        const now = yield* DateTime.now
+        const records = new Map(readLivenessRecords(io.cwd, name))
+        const hostWait = settingsOf(view, history.guidance).hostWait
+        const rows = projectStaffLiveness(view, events, records, now, history.guidance, processAlive)
+        for (const row of rows) {
+          const session = view.sessions.get(row.session)
+          if (!session || (session._tag !== 'Live' && session._tag !== 'Paused')) continue
+          const record = records.get(row.session)
+          if (!observationDue(record, now, hostWait)) continue
+          const observed = probeLivenessSession(io.cwd, name, session, env, now)
+          const written = recordLivenessObservation(io.cwd, name, row.staff, row.session,
+            observed.result, observed.at)
+          if (written !== null) records.set(row.session, written)
+        }
+        return hostWarnings(view, events, records, now, history.guidance, processAlive).flatMap((row) => {
+          const staff = staffByKey(view, row.staff, history.guidance)
+          const line = staffLivenessWarningWords(String(staff?.name ?? row.staff), row.state)
+          return line === undefined ? [] : [line]
+        })
+      })
     if (by._tag === 'Human') {
       const { project: view, events, history } = yield* readProjectWithHistory(journal)
       const waits = ownerWaits(view, view.owner, events, yield* DateTime.now, history)
@@ -645,7 +697,7 @@ const projectCommand = (
           wait.subject.task.phase._tag === 'Split')
           ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
       const down = yield* pageServerDown()
-      return [...budget,
+      return [...(yield* waitWarnings(view, events, history)), ...budget,
         ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []),
         ...(down ? [pageServerDownWords()] : ['Open the Project page to see what needs your attention.'])]
     }
@@ -693,57 +745,143 @@ const projectCommand = (
         continuation(view.read),
       ]
     }
-    const { project: view, history, events, session, step } = yield* waitOnProject(journal, Effect.succeed(by.session.key), on)
-    if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
-    const after = sessionRead(session, events, on)
-    const updates = sessionUpdates(view, session, events, after).map((event) => sessionUpdateWords(view, session, event))
-    const follow = continuation(view.read)
-    if (step._tag === 'Introduction') return [...updates, projectIntroductionWords(step.subject, history.guidance, session, step.read)]
-    if (step._tag !== 'Available') {
-      // Nothing due for this session still names every task it owes or serves and why, so a
-      // journal-derived held task is never silent; the page shows the same reasons per row.
-      const assigned = staffOfSession(view, by.session)
-      const waiting = assigned ? staffWaitingWords(view, assigned, events) : []
-      const down = yield* pageServerDown()
-      return [...updates, ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []), by._tag === 'Host'
-        ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.',
-        ...(down ? [pageServerDownWords()] : []), ...waiting, follow]
+    if (by._tag !== 'Staff' && by._tag !== 'Host') return yield* Effect.fail(invalid())
+    const waiting = by
+    const shownWarnings = new Set<string>()
+    const streamWarnings = (warnings: readonly string[]) => {
+      for (const line of warnings) if (!shownWarnings.has(line)) io.out(line)
+      shownWarnings.clear()
+      for (const line of warnings) shownWarnings.add(line)
     }
-    const { subject, read: basis } = step
-    if (subject._tag === 'Question') return [...updates, ...projectQuestionWords(subject, basis), follow]
-    if (subject._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + subject.proposal.key + ' is due.', follow]
-    const task = subject.task
-    const brief = (subject: Task) => projectTaskWords(view, subject, null, history, events,
-      taskViewerModel(view, subject, by))
-    if (step.for === 'Assign') {
-      const committed = yield* runs.sessions.child(by.session.key, task.key, 'Review', staffedIn(view))
-      const changed = sessionUpdates(committed.state, session, yield* journal.eventsAfter(view.read), view.read)
-      return [...updates, ...changed.map((event) => sessionUpdateWords(committed.state, session, event)),
-        'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
+    const finalWarnings = (warnings: readonly string[]) =>
+      warnings.filter((line) => !shownWarnings.has(line))
+    let recordedWait = false
+    let listenersInstalled = false
+    let idlePrinted = false
+    const clearWait = () => {
+      if (!recordedWait) return
+      recordedWait = false
+      try { clearLivenessWait(io.cwd, name, waiting.session.staff, waiting.session.key) } catch { /* best effort */ }
     }
-    if (step.for === 'Stop') {
-      // A requested stop is confirmed by the staff whose attempt runs; a dropped task's
-      // missing finding is settled by its sender with the drop's own move.
-      const settle = task.phase._tag === 'Dropped'
-      return [...updates, brief(task),
-        settle
-          ? guideText('pointer/DropSettled', { task: task.key, read: view.read })
-          : guideText('pointer/Stopped', { task: task.key, read: view.read }), follow]
+    let removeListeners = () => {}
+    const onExit = () => { clearWait() }
+    const signalNames = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+    const onSignal = (signal: NodeJS.Signals) => {
+      clearWait()
+      removeListeners()
+      try { process.kill(process.pid, signal) } catch { /* fall through */ }
+      process.exit(signal === 'SIGINT' ? 130 : signal === 'SIGHUP' ? 129 : 143)
     }
-    if (step.for === 'Interference') return [...updates, brief(task),
-      'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
-    if (step.for === 'Split') return [...updates, brief(task),
-      guideText('pointer/Split', { task: task.key, read: basis }), follow]
-    if (step.for === 'Assess') return [...updates, brief(task),
-      guideText('pointer/Assess', { task: task.key, read: basis }), follow]
-    if (step.for === 'TryAgain') return [...updates, brief(task),
-      guideText('pointer/TryAgain', { task: task.key, read: basis }), follow]
-    if (step.for === 'DraftFix') return [...updates, brief(task),
-      guideText('pointer/Fix', { read: basis }), follow]
-    if (step.for === 'Contract') return [...updates, brief(task),
-      guideText('pointer/Contract', { read: basis }), follow]
-    return [...updates, brief(task),
-      guideText('pointer/Report', { task: task.key, read: basis }), follow]
+    const installListeners = () => {
+      if (listenersInstalled) return
+      listenersInstalled = true
+      process.on('exit', onExit)
+      for (const signal of signalNames) process.on(signal, onSignal)
+      removeListeners = () => {
+        if (!listenersInstalled) return
+        listenersInstalled = false
+        process.off('exit', onExit)
+        for (const signal of signalNames) process.off(signal, onSignal)
+      }
+    }
+    const cleanup = () => {
+      clearWait()
+      removeListeners()
+    }
+    return yield* Effect.gen(function* () {
+      for (;;) {
+        const { project: view, history, events, session, step } = yield* waitOnProject(
+          journal, Effect.succeed(waiting.session.key), on)
+        if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
+        const after = sessionRead(session, events, on)
+        const updates = sessionUpdates(view, session, events, after).map((event) => sessionUpdateWords(view, session, event))
+        const warnings = yield* waitWarnings(view, events, history)
+        const follow = continuation(view.read)
+        const isIdle = step._tag === 'Awaiting' && updates.length === 0
+        if (!isIdle) {
+          const warningLines = finalWarnings(warnings)
+          if (step._tag === 'Introduction') return [...warningLines, ...updates, projectIntroductionWords(step.subject, history.guidance, session, step.read)]
+          if (step._tag !== 'Available') {
+            // Nothing due for this session still names every task it owes or serves and why, so a
+            // journal-derived held task is never silent; the page shows the same reasons per row.
+            const assigned = staffOfSession(view, by.session)
+            const waitingWords = assigned ? staffWaitingWords(view, assigned, events) : []
+            const down = yield* pageServerDown()
+            return [...warningLines, ...updates, ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []), by._tag === 'Host'
+              ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.',
+              ...(down ? [pageServerDownWords()] : []), ...waitingWords, follow]
+          }
+          const { subject, read: basis } = step
+          if (subject._tag === 'Question') return [...warningLines, ...updates, ...projectQuestionWords(subject, basis), follow]
+          if (subject._tag === 'Proposal') return [...warningLines, ...updates, 'Read ' + basis + '. Proposal ' + subject.proposal.key + ' is due.', follow]
+          const task = subject.task
+          const brief = (subject: Task) => projectTaskWords(view, subject, null, history, events,
+            taskViewerModel(view, subject, by))
+          if (step.for === 'Assign') {
+            const committed = yield* runs.sessions.child(by.session.key, task.key, 'Review', staffedIn(view))
+            const changed = sessionUpdates(committed.state, session, yield* journal.eventsAfter(view.read), view.read)
+            return [...warningLines, ...updates, ...changed.map((event) => sessionUpdateWords(committed.state, session, event)),
+              'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
+          }
+          if (step.for === 'Stop') {
+            // A requested stop is confirmed by the staff whose attempt runs; a dropped task's
+            // missing finding is settled by its sender with the drop's own move.
+            const settle = task.phase._tag === 'Dropped'
+            return [...warningLines, ...updates, brief(task),
+              settle
+                ? guideText('pointer/DropSettled', { task: task.key, read: view.read })
+                : guideText('pointer/Stopped', { task: task.key, read: view.read }), follow]
+          }
+          if (step.for === 'Interference') return [...warningLines, ...updates, brief(task),
+            'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
+          if (step.for === 'Split') return [...warningLines, ...updates, brief(task),
+            guideText('pointer/Split', { task: task.key, read: basis }), follow]
+          if (step.for === 'Assess') return [...warningLines, ...updates, brief(task),
+            guideText('pointer/Assess', { task: task.key, read: basis }), follow]
+          if (step.for === 'TryAgain') return [...warningLines, ...updates, brief(task),
+            guideText('pointer/TryAgain', { task: task.key, read: basis }), follow]
+          if (step.for === 'DraftFix') return [...warningLines, ...updates, brief(task),
+            guideText('pointer/Fix', { read: basis }), follow]
+          if (step.for === 'Contract') return [...warningLines, ...updates, brief(task),
+            guideText('pointer/Contract', { read: basis }), follow]
+          return [...warningLines, ...updates, brief(task),
+            guideText('pointer/Report', { task: task.key, read: basis }), follow]
+        }
+        // No due step and no applicable change: stay running as this session's idle wait,
+        // record its pid beside the journal, and print the same waiting lines immediately.
+        if (!recordedWait) {
+          recordedWait = true
+          installListeners()
+          try {
+            setLivenessWait(io.cwd, name, waiting.session.staff, waiting.session.key,
+              ProcessId.make(process.pid))
+          } catch { /* best effort: the journal wait still works without the local record */ }
+        }
+        const assigned = staffOfSession(view, by.session)
+        const waitingWords = assigned ? staffWaitingWords(view, assigned, events) : []
+        const down = yield* pageServerDown()
+        const idleLines = [
+          ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []),
+          by._tag === 'Host'
+            ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.',
+          ...(down ? [pageServerDownWords()] : []), ...waitingWords, follow,
+        ]
+        if (idlePrinted) {
+          streamWarnings(warnings)
+        } else {
+          streamWarnings(warnings)
+          io.out(idleLines.join('\n'))
+          idlePrinted = true
+        }
+        for (;;) {
+          yield* Effect.promise(() => Bun.sleep(100))
+          const fresh = yield* journal.eventsAfter(view.read)
+          if (fresh.length > 0) break
+          streamWarnings(yield* waitWarnings(view, events, history))
+        }
+        yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
+      }
+    }).pipe(Effect.ensuring(Effect.sync(cleanup)))
   }
   if (command === 'brief' && act && !subject && known([]))
     return [yield* projectBriefCommand(journal, act).pipe(asActor)]

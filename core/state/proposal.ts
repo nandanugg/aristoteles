@@ -21,8 +21,9 @@ const stale = () => Result.fail(refuse('Stale', Rationale.make('The proposal or 
 const itemForValue = (value: ProposalValue): { readonly kind: Version['kind']; readonly name: Of<typeof Name> } | undefined => {
   switch (value._tag) {
     case 'Direction': return { kind: 'Direction', name: value.name }
-    // One item per role: a responsibility edit is the role item's next version.
+    // One item per role: a responsibility edit or removal is the role item's next version.
     case 'Responsibility': return { kind: 'Role', name: Name.make(String(value.role)) }
+    case 'Removed': return { kind: 'Role', name: Name.make(String(value.role)) }
     case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
     case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
     default: return undefined
@@ -68,10 +69,13 @@ const currentBasis = (
 
 // A Role proposal names its own role key. Refuse a collision at open/submit, not only at
 // the owner's final acceptance, so a reviewed proposal cannot wait on an impossible key.
-const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: ProposalValue) =>
-  value._tag === 'Role' && roleOf(project.roles, roleKeyFor(key)) !== undefined
-    ? Rationale.make('Choose a proposal key whose role key is not already in the project.')
-    : undefined
+const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: ProposalValue) => {
+  if (value._tag !== 'Role') return undefined
+  const roleKey = roleKeyFor(key)
+  const active = project.roles.work.has(roleKey) || roleKey === project.roles.host.key ||
+    roleKey === project.roles.pipeline.key
+  return active ? Rationale.make('Choose a proposal key whose role key is not already in the project.') : undefined
+}
 
 const latestDirectionVersion = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, previous: Version) => currentBasis(project, guidance, previous)
 
@@ -96,10 +100,17 @@ function validateValue(
   if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move, guidance), (plan) => ({ ...plan, _tag: 'Staffing' }))
   if (value._tag === 'Responsibility') {
     const role = roleOf(project.roles, value.role)
-    return role ? Result.succeed(value) : wrongMove()
+    return role && !project.roles.removed.has(value.role) ? Result.succeed(value) : wrongMove()
   }
   if (value._tag === 'Contract') return Result.succeed(value)
   if (value._tag === 'Role') return Result.succeed(value)
+  if (value._tag === 'Removed') {
+    if (value.role === project.roles.host.key || value.role === project.roles.pipeline.key)
+      return Result.fail(refuse('InvalidInput', Rationale.make('Host and Pipeline cannot be removed.')))
+    if (!project.roles.work.has(value.role))
+      return Result.fail(refuse('InvalidInput', Rationale.make('Name an active work role to remove.')))
+    return Result.succeed(value)
+  }
   const unknown = value.stages.map(({ role }) => role)
     .find((key) => admittedRole(project, key) === undefined)
   return unknown === undefined ? Result.succeed(value)
@@ -298,7 +309,12 @@ const applyProposalMoveRaw = (
   const store = (proposal: Proposal): Result.Result<Project, Refusal> =>
     Result.succeed({ ...project, proposals: new Map(project.proposals).set(key, proposal) })
   if (event.from === null) {
-    if (stage) return stale()
+    const readdRole = stage !== undefined && event.move === 'open' &&
+      stage.phase._tag === 'Accepted' && stage.subject._tag === 'Onboarding' &&
+      stage.subject.value._tag === 'Role' &&
+      event.input.subject._tag === 'Onboarding' && event.input.value._tag === 'Role' &&
+      project.roles.removed.has(roleKeyFor(key))
+    if (stage && !readdRole) return stale()
     if (event.move === 'submit') {
       if (event.input.subject._tag === 'Contract') {
         const { subject, value } = event.input

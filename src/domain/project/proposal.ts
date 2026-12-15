@@ -14,6 +14,7 @@ import type { Project } from './records.ts'
 
 export const staffing = Schema.TaggedStruct('Staffing', StaffingPlan.fields)
 export const roleProposal = Schema.TaggedStruct('Role', { name: Name, icon: Address.Web, ...Responsibility.fields })
+export const roleRemoval = Schema.TaggedStruct('Removed', { role: RoleKey, why: Rationale })
 // A settings change is project-wide; each staff's model and launch stay in the staffing plan.
 export const settings = Schema.TaggedStruct('Settings', { retryLimit: RetryLimit, hostWait: HostWait })
 export type Settings = Of<typeof settings>
@@ -25,6 +26,7 @@ export const ProjectProposal = Schema.Union([
   staffing,
   responsibility,
   roleProposal,
+  roleRemoval,
   settings,
 ])
 export type ProjectProposal = Of<typeof ProjectProposal>
@@ -49,8 +51,9 @@ export const proposalItem = (proposal: Proposal): { readonly kind: Version['kind
   switch (value._tag) {
     case 'Direction': return { kind: 'Direction', name: value.name }
     case 'Role': return { kind: 'Role', name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
-    // One item per role: a responsibility edit is the role item's next version.
+    // One item per role: a responsibility edit or a removal is the role item's next version.
     case 'Responsibility': return { kind: 'Role', name: Name.make(String(value.role)) }
+    case 'Removed': return { kind: 'Role', name: Name.make(String(value.role)) }
     case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
     case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
     default: return undefined

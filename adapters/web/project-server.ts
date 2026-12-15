@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { Cause, Effect, Exit, Result, Schema, type Scope } from 'effect'
+import { Cause, DateTime, Effect, Exit, Result, Schema, type Scope } from 'effect'
 import { Authority, CommitSubmission, syncGuidance, withStaffProbe } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
@@ -11,22 +11,29 @@ import { ProjectName, ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, 
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock } from '../../core/services/project.ts'
-import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, journalGuidance, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { briefedProjectBootstrap } from '../live/bootstrap.ts'
 import { projectRuns } from '../live/project-runs.ts'
 import { withStaffBrief } from '../words/project.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
+import { folderProjectsResponse, listFolderProjects, openFolderProject } from './folder-projects.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
+import { observeLiveness, projectLiveness } from './project-liveness.ts'
 import { watchStopped } from './project-stop.ts'
+import { createUsageCache, encodeUsage, usageReport } from './project-usage.ts'
 import { terminalRequest } from './project-terminal.ts'
+import { readThreadNames } from './thread-read.ts'
 
 const html = readFileSync(join(import.meta.dir, 'app', 'index.html'), 'utf8')
-// The page's static files: the two stylesheets, the role icons and the terminal's vendor
-// scripts (loaded when the first terminal opens). xterm.js ships in node_modules.
+// The page's static assets: the three stylesheets, the alert chime, the role icons and the
+// terminal's vendor scripts (loaded when the first terminal opens). xterm.js ships in
+// node_modules.
 const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/onboarding.css': [join(import.meta.dir, 'app', 'onboarding.css'), 'text/css; charset=utf-8'],
   '/style.css': [join(import.meta.dir, 'app', 'style.css'), 'text/css; charset=utf-8'],
+  '/work-page.css': [join(import.meta.dir, 'app', 'work-page.css'), 'text/css; charset=utf-8'],
+  '/chime.wav': [join(import.meta.dir, 'app', 'chime.wav'), 'audio/wav'],
   '/vendor/role-icons.js': [join(import.meta.dir, 'vendor', 'role-icons.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.css': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), 'text/css; charset=utf-8'],
@@ -183,6 +190,7 @@ export const startProjectServer = async (
   const script = built.outputs[0]
   if (!built.success || !script) throw new Error('Could not build the Project page.')
   const commands = liveTaskCommands(dir)
+  const usageCache = createUsageCache()
   const launch = Effect.scoped(Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, name, 'Write', vars)
     yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal,
@@ -198,6 +206,7 @@ export const startProjectServer = async (
     guidanceProblem = Result.isFailure(synced)
       ? `${synced.failure.code} · ${synced.failure.why}`
       : synced.success.notices[0] === undefined ? undefined : String(synced.success.notices[0])
+    const guidance = journalGuidance(journal).snapshot()
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, journal, vars, undefined, withStaffBrief)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
@@ -211,6 +220,15 @@ export const startProjectServer = async (
       if (session._tag !== 'Ended' && !paused.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
     }
     yield* Effect.result(operations.review)
+    // Best-effort runner observations for live or paused staff sessions. The liveness record's
+    // cached observation throttles probes; failures are logged without request data or secrets.
+    const now = yield* DateTime.now
+    const liveness = yield* Effect.exit(Effect.sync(() =>
+      observeLiveness(dir, name, project, guidance, now, vars)))
+    if (Exit.isFailure(liveness)) {
+      const error = Cause.squash(liveness.cause)
+      console.error('The liveness watcher failed:', error instanceof Error ? error.message : 'Unknown error.')
+    }
   })
   const server = Bun.serve({
     // Every interface: `::` accepts both IPv4 and IPv6 on this platform (Bun's 0.0.0.0 is
@@ -231,7 +249,12 @@ export const startProjectServer = async (
           (request.method !== 'POST' || !ownOrigin(request, requestPort))) return foreignPage()
       switch (url.pathname) {
         case '/health': return Response.json({ dir, name, format: PROJECT_FORMAT, guidance: guidanceHealth(dir), status: guidanceProblem ?? 'ok' })
-        case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
+        case '/open':
+          return request.method === 'GET'
+            ? openFolderProject(dir, name, url.searchParams.get('project'), vars)
+            : new Response(null, { status: 405 })
+        case '/':
+        case '/projects': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
           const file = pageFile(url.pathname)
@@ -242,6 +265,8 @@ export const startProjectServer = async (
       const write = request.method === 'POST' && url.pathname === '/api/project/submissions'
       const terminal = url.pathname === '/api/project/terminal'
       if (request.method !== 'GET' && !write && !terminal) return invalid()
+      if (url.pathname === '/api/project/projects')
+        return folderProjectsResponse(await listFolderProjects(dir, vars))
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, name, write ? 'Write' : 'Read', vars)
         const runs = projectRuns(dir, journal, vars, undefined, withStaffBrief)
@@ -260,7 +285,19 @@ export const startProjectServer = async (
         switch (url.pathname) {
           case '/api/project/snapshot': return withGuidanceStatus(yield* projectSnapshot(journal))
           case '/api/project/owner': return Response.json({ owner: 'the owner' })
+          case '/api/project/threads': return yield* Effect.flatMap(readProject(journal), (project) => {
+            const reads = readThreadNames(dir, project, vars)
+            const threads = Object.fromEntries([...reads].map(([key, read]) => [
+              key, { name: read.name, href: read.href },
+            ]))
+            return Effect.succeed(Response.json({ threads }, { headers: { 'cache-control': 'no-store' } }))
+          })
+          case '/api/project/liveness': return yield* projectLiveness(journal, dir, name)
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
+          case '/api/project/usage': return yield* Effect.flatMap(readProject(journal), (project) =>
+            Effect.promise(async () => Response.json(encodeUsage(await usageReport(
+              project, { directory: dir, env: vars, name: String(name) }, usageCache,
+            )), { headers: { 'cache-control': 'no-store' } })))
           case '/api/project/events': {
             const text = url.searchParams.get('after')
             const after = Number(text)
