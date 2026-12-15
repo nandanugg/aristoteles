@@ -5,16 +5,18 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { Effect, Schema } from 'effect'
 import { Authority, submit } from '../actions/project.ts'
 import { readOpenProject, startChild } from '../actions/staff-session.ts'
+import { recordTaskCommands } from '../actions/task.ts'
 import {
-  Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, acceptedVersion, refuse,
+  CommandOutcome, CommandOutput, Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, acceptedVersion, refuse,
   promptCriteriaIn, taskCommandRules, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import { readCommandCapture } from '../services/project.ts'
-import { open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { direction } from '../../src/store/proposal.probe.ts'
 import {
-  acceptDirection, artifactQuote, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
+  acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../src/store/task.probe.ts'
 import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { runReadyTaskCommands, runTaskCommands, type TaskCommands } from './project-commands.ts'
@@ -250,3 +252,99 @@ test('repeating runTaskCommands after a task reaches Reviewing refuses with Wron
     expect((yield* readOpenProject(journal)).read).toBe(reviewing.read)
     expect(readFileSync(join(directory, 'repeat-count'), 'utf8')).toBe('ran\n')
   })))), 30_000)
+
+const depth2Key = TaskKey.make('task:t2')
+const depth3Key = TaskKey.make('task:t3')
+const depth4Key = TaskKey.make('task:t4')
+const writePart = (key: Of<typeof TaskKey>) => ({
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.', stage: 'Write', reviewer: 'role:pipeline', labels: [],
+  artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+})
+const writePlan = (key: Of<typeof TaskKey>) => ({
+  why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts: [writePart(key)],
+})
+const openDepth4Chain = (journal: Journal) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, direction)
+  const { key, ...draft } = draftFor(active)
+  let state = (yield* ownerInput(journal, {
+    line: 'Task', key, read: active.read, move: 'open', input: {
+      ...draft, _tag: 'Partition', partition: writePlan(depth2Key),
+    },
+  })).state
+  for (const [parent, child] of [[depth2Key, depth3Key], [depth3Key, depth4Key]] as const)
+    state = (yield* staffInput(journal, { line: 'Task', key: parent, read: state.read, move: 'split', input: writePlan(child) })).state
+  return state
+})
+const assignedDepth4Leaf = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* openDepth4Chain(journal)
+  const working = (yield* staffInput(journal, { line: 'Task', key: depth4Key, read: opened.read, move: 'next', input: {} })).state
+  const reported = (yield* staffInput(journal, {
+    line: 'Task', key: depth4Key, read: working.read, move: 'next',
+    input: { attempt: 1, answer: 'Checked result', files: [] },
+  })).state
+  const leafRule = taskCommandRules(reported, reported.tasks.get(depth4Key)!)[0]
+  if (!leafRule) throw new Error('Expected the depth-4 command rule')
+  const outcome = Schema.decodeUnknownSync(CommandOutcome)({
+    _tag: 'Holds', criterion: leafRule,
+    evidence: {
+      source: { _tag: 'None' },
+      observed: { _tag: 'CommandOutput', command: leafRule.verification, exit: 0, stdout: 'ok', stderr: '' },
+    },
+  })
+  const queued = (yield* recordTaskCommands(journal, depth4Key, reported.read, [outcome])).state
+  return yield* assigned(journal, queued, depth4Key)
+})
+const mockPassingCommands: TaskCommands = {
+  files: () => Effect.void,
+  read: () => Effect.succeed({ _tag: 'NotStarted' }),
+  reserve: () => Effect.succeed({ _tag: 'Reserved', release: Effect.void }),
+  save: () => Effect.void,
+  run: (command) => Effect.succeed(Schema.decodeUnknownSync(CommandOutput)({
+    _tag: 'CommandOutput', command, exit: 0, stdout: 'ok', stderr: '',
+  })),
+}
+const readyDepth3Parent = (journal: Journal) => Effect.gen(function* () {
+  const leafReviewer = yield* assignedDepth4Leaf(journal)
+  const completed = (yield* reviewed(journal, leafReviewer, depth4Key, { outcomes: [], findings: [] })).state
+  const parent = completed.tasks.get(depth3Key)
+  if (parent?.phase._tag !== 'ReadyToReview') throw new Error('Expected depth-3 parent in ReadyToReview')
+  const parentRules = taskCommandRules(completed, parent)
+  if (parentRules.length !== 1) throw new Error('Expected one Everywhere command rule on depth-3 parent')
+  return { state: completed, parentRule: parentRules[0]! }
+})
+
+test('completing the last child of a depth-3 parent under an Everywhere command rule collects the parent into ReadyToReview', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const leafReviewer = yield* assignedDepth4Leaf(journal)
+    const completed = yield* reviewed(journal, leafReviewer, depth4Key, { outcomes: [], findings: [] })
+    expect(completed.state.tasks.get(depth4Key)?.phase._tag).toBe('Done')
+    expect(completed.following.map(({ line: eventLine, from, move }) => [eventLine, from, move])).toEqual([
+      ['Task', 'Split', 'next'],
+    ])
+    const parent = completed.state.tasks.get(depth3Key)
+    expect(parent?.phase._tag).toBe('ReadyToReview')
+    expect(taskCommandRules(completed.state, parent!)).toHaveLength(1)
+  })))))
+
+test('runTaskCommands observes an Everywhere command rule on a ReadyToReview depth-3 parent to move it to Reviewing', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { parentRule } = yield* readyDepth3Parent(journal)
+    const observed = (yield* runTaskCommands(journal, depth3Key, mockPassingCommands)).state
+    expect(observed.tasks.get(depth3Key)?.phase).toMatchObject({
+      _tag: 'Reviewing', outcomes: [{ _tag: 'Holds', criterion: parentRule }],
+    })
+    expect(taskPromptCriteria(observed, observed.tasks.get(depth3Key)!)).toEqual([])
+  })))))
+
+test('reviewing a depth-3 parent after its Everywhere command rule is observed moves it to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    yield* readyDepth3Parent(journal)
+    const observed = (yield* runTaskCommands(journal, depth3Key, mockPassingCommands)).state
+    const parentReviewer = yield* assigned(journal, observed, depth3Key)
+    const parentDone = yield* reviewed(journal, parentReviewer, depth3Key, { outcomes: [], findings: [] })
+    expect(parentDone.state.tasks.get(depth3Key)?.phase._tag).toBe('Done')
+  })))))
