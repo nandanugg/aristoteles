@@ -1,23 +1,29 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
+import { waitOnProject } from '../../../adapters/cli/commands/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, startSession, staff, staffInput, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send,
+  acceptStaffing, cliProposal, evidence, minorRisk, proposeStaffing, stagesAndRelations,
+} from '../../../src/store/proposal.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send, taskKey,
 } from '../../../src/store/task.probe.ts'
 import { maker } from '../../../src/store/staff-session.probe.ts'
+import { assignProposalReview } from '../../actions/proposal.ts'
 import { observeSession, readOpenProject, reserveSession, startChild } from '../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../actions/task.ts'
 import { Authority, submit } from '../../actions/project.ts'
 import {
-  AttemptNumber, Direction, ProposalKey, StaffingPlan, StaffSessionKey, TaskKey, observationWaits, staffedIn,
-  taskAdmission, taskPromptCriteria, taskStart, unsettledAttempt, type LiveSession, type Of, type Project,
-  Staff } from '../../schema/project.ts'
+  AttemptNumber, Direction, ProposalKey, ProposalValue, StaffingPlan, StaffSessionKey, TaskKey, hostRole,
+  observationWaits, responsibilityOf, staffOf, staffedIn, taskAdmission, taskPromptCriteria, taskStart,
+  unsettledAttempt, type LiveSession, type Of, type Project, Staff,
+} from '../../schema/project.ts'
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
-import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
+import { projectTaskWords, staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
+import { dropRequiresFinding } from './replay/derivation.probe.ts'
 import { staffWaitReason, taskDuty, waitReason } from './waits.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
@@ -728,3 +734,172 @@ test('taskStart derives admission and observation inputs without storing a maySt
     expect('mayStart' in start).toBe(false)
     expect(start.admission === 'Ready' && start.observation.length === 0).toBe(true)
   })))), 10_000)
+
+const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
+
+const unsettledDroppedPair = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  let project = yield* activateTasks(journal, opened.state)
+  const parent = TaskKey.make('task:parent')
+  const first = TaskKey.make('task:first')
+  const second = TaskKey.make('task:second')
+  project = (yield* ownerInput(journal, {
+    ...line(parent), read: project.read, move: 'open',
+    input: partition(project, parent, [
+      part(first, { _tag: 'Independent' }),
+      part(second, { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    ]),
+  })).state
+  const working = (yield* staffInput(journal, { ...line(first), read: project.read, move: 'next', input: {} }, session)).state
+  const requested = (yield* staffInput(journal, {
+    ...line(first), read: working.read, move: 'drop', input: { why: 'The part is no longer needed.' },
+  }, session)).state
+  const dropped = (yield* observeSession(journal, requested, session.key, 'Ended')).state
+  return { working, dropped, first, second }
+})
+
+const withReplacementSender = (journal: Journal, project: Project) => Effect.gen(function* () {
+  const replacementKey = StaffSessionKey.make('session:settle-' + project.read)
+  const started = (yield* startSession(journal, project, {
+    key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(project),
+  })).state
+  const sender = started.sessions.get(replacementKey)
+  if (sender?._tag !== 'Live') throw new Error('Missing replacement sender session')
+  return { project: started, sender }
+})
+
+test('projectTaskWords renders a sent task’s pinned responsibility', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state)
+    const role = hostRole(started)
+    const reviewer = staffOf(started, role.key)!
+    const live = [...started.sessions.values()].find((item) => item._tag === 'Live' && item.staff === reviewer.key)
+    if (live?._tag !== 'Live') throw new Error('Missing host session for the responsibility review')
+    const proposalKey = ProposalKey.make('proposal:responsibility-brief')
+    const proposalLine = { line: 'Proposal', key: proposalKey } as const
+    const value = Schema.decodeUnknownSync(ProposalValue)({
+      _tag: 'Responsibility', role: role.key, icon: role.icon,
+      summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
+      introduction: 'Read the result first',
+      duties: ['Write the result', 'Name the evidence'],
+    })
+    const drafted = yield* cliProposal(journal, started, {
+      ...proposalLine, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
+    })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...proposalLine, move: 'submit', input: { value } })
+    const assigned = yield* assignProposalReview(journal, submitted.state.proposals.get(proposalKey)!, live, submitted.state.read)
+    const reviewing = assigned.state.proposals.get(proposalKey)
+    if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
+      throw new Error('Missing assigned responsibility review')
+    const reviewed = yield* cliProposal(journal, assigned.state, {
+      ...proposalLine, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: minorRisk },
+    }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: reviewing.phase.assignment.queuedIn })
+    const accepted = reviewed.state.proposals.get(proposalKey)?.phase._tag === 'Accepted'
+      ? reviewed.state
+      : (yield* cliProposal(journal, reviewed.state, { ...proposalLine, move: 'accept', input: {} })).state
+    const current = responsibilityOf(accepted, role.key)!
+    const sent = (yield* send(journal, accepted.read)).state
+    const brief = projectTaskWords(sent, sent.tasks.get(taskKey)!)
+    expect(brief).toContain(`responsibility version ${current.number}`)
+    expect(brief).toContain('Name the evidence')
+  })))),
+)
+
+test('dropRequiresFinding is false for a Working task whose drop requests a stop first', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { working, first } = yield* unsettledDroppedPair(journal)
+    expect(dropRequiresFinding(working, working.tasks.get(first)!)).toBe(false)
+  })))),
+)
+
+test('dropRequiresFinding is true for a dropped task with an unsettled attempt', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    expect(dropRequiresFinding(dropped, dropped.tasks.get(first)!)).toBe(true)
+  })))),
+)
+
+test('waitReasonWords on an unsettled dropped task names the sender’s settle duty', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    expect(waitReasonWords(dropped, dropped.tasks.get(first)!)!.title)
+      .toContain('Its sender reports what it found and settles the drop.')
+  })))),
+)
+
+test('projectTaskWords on an unsettled dropped task tells the sender to settle the drop', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    expect(projectTaskWords(dropped, dropped.tasks.get(first)!)).toContain('settle the drop')
+  })))),
+)
+
+test('a Serial Finished successor of an unsettled dropped task has Ready admission alongside its observation wait', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first, second } = yield* unsettledDroppedPair(journal)
+    const successor = dropped.tasks.get(second)!
+    expect(taskAdmission(dropped, successor)).toBe('Ready')
+    expect(observationWaits(dropped, successor)).toEqual([first])
+  })))),
+)
+
+test('waitOnProject offers the sender the settle move rather than the blocked successor', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const offered = yield* waitOnProject(journal, Effect.succeed(sender.key), project.read)
+    expect(offered.step).toMatchObject({
+      _tag: 'Available', for: 'Stop', subject: { _tag: 'Task', task: { key: first } },
+    })
+  })))),
+)
+
+test('dropRequiresFinding is false for a settled dropped task', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const settled = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    expect(dropRequiresFinding(settled, settled.tasks.get(first)!)).toBe(false)
+  })))),
+)
+
+test('a settled dropped task leaves no sender duty or wait reason', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const settled = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    const task = settled.tasks.get(first)!
+    expect(unsettledAttempt(task)).toBeUndefined()
+    expect(taskDuty(task)).toBe('None')
+    expect(waitReason(settled, task)).toEqual({ _tag: 'Ready' })
+  })))),
+)
+
+test('settling a dropped predecessor clears observationWaits on its Serial Finished successor', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { dropped, first, second } = yield* unsettledDroppedPair(journal)
+    const { project, sender } = yield* withReplacementSender(journal, dropped)
+    const settled = (yield* staffInput(journal, {
+      ...line(first), read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    expect(observationWaits(settled, settled.tasks.get(second)!)).toEqual([])
+  })))),
+)

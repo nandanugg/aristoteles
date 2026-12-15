@@ -1,13 +1,16 @@
 import { expect, test } from 'bun:test'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
+import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
+import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ConcurrencyLimit, ContractText, Direction, Label, LiveSession, PartOrder, ProposalKey, Rationale, ShortAnswer,
-  StaffKey, StaffSessionKey, TaskKey, TokenCount,
-  staffedIn, taskCommandRules, taskPromptCriteria, taskReviewCriteria, unsettledAttempt, type Of, type Project,
+  ConcurrencyLimit, ContractText, Direction, Label, LiveSession, PartOrder, ProposalKey, ProposalValue, Rationale,
+  ShortAnswer, StaffKey, StaffSessionKey, TaskKey, TokenCount,
+  hostRole, responsibilityOf, staffOf, staffedIn, taskCommandRules, taskPromptCriteria, taskReviewCriteria,
+  taskReviewer, unsettledAttempt, type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import {
@@ -15,7 +18,7 @@ import {
 } from '../../src/store/project.probe.ts'
 import { minorRisk, cliProposal, direction, evidence, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, toWorking,
+  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
 import { sharedStaffing, maker } from '../../src/store/staff-session.probe.ts'
 
@@ -900,5 +903,213 @@ test('submitting a guidance fix for a leaf task that rewrites a standard’s tex
     const standard = { ...before, standards: before.standards.map((entry) => ({ ...entry, brief: 'A different standard.' })) }
     const refused = yield* Effect.result(submitFix(journal, raised, taskKey, standard))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+  })))),
+)
+
+const acceptResponsibility = (
+  journal: Journal, project: Project, value: Of<typeof ProposalValue>, key: Of<typeof ProposalKey>,
+) => Effect.gen(function* () {
+  const reviewer = staffOf(project, hostRole(project).key)!
+  const live = [...project.sessions.values()].find((item) => item._tag === 'Live' && item.staff === reviewer.key)
+  if (live?._tag !== 'Live') throw new Error('Missing host session for the responsibility review')
+  const line = { line: 'Proposal', key } as const
+  const opened = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
+  })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
+  const proposal = submitted.state.proposals.get(key)
+  if (!proposal) throw new Error('Missing responsibility proposal')
+  const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+  const reviewing = assigned.state.proposals.get(key)
+  if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
+    throw new Error('Missing assigned responsibility review')
+  const reviewed = yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: minorRisk },
+  }, { _tag: 'Review', session: live, ...line, queuedIn: reviewing.phase.assignment.queuedIn })
+  if (reviewed.state.proposals.get(key)?.phase._tag === 'Accepted') return reviewed.state
+  return (yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })).state
+})
+
+const acceptedHostResponsibility = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  const started = yield* activateTasks(journal, opened.state)
+  const role = hostRole(started)
+  const previous = responsibilityOf(started, role.key)!
+  const value = Schema.decodeUnknownSync(ProposalValue)({
+    _tag: 'Responsibility', role: role.key, icon: role.icon,
+    summary: { lead: 'Write clearer results', points: ['Write clearer results'] },
+    introduction: 'Read the result first',
+    duties: ['Write the result', 'Name the evidence'],
+  })
+  const accepted = yield* acceptResponsibility(journal, started, value, ProposalKey.make('proposal:responsibility-host'))
+  const current = responsibilityOf(accepted, role.key)!
+  return { started, previous, accepted, current }
+})
+
+const unsettledDroppedSerialPair = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  let project = yield* activateTasks(journal, opened.state)
+  const parent = TaskKey.make('task:settle-parent')
+  const first = TaskKey.make('task:settle-first')
+  const second = TaskKey.make('task:settle-second')
+  const { key, ...draft } = draftFor(project, parent)
+  project = (yield* ownerInput(journal, {
+    line: 'Task', key, read: project.read, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft,
+      partition: plan(
+        { ...part('settle-first', { _tag: 'Independent' }), stage: draft.stage },
+        { ...part('settle-second', { _tag: 'Serial', after: [first], needs: 'Finished' }), stage: draft.stage },
+      ),
+    },
+  })).state
+  project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next', input: {} }, session)).state
+  project = (yield* staffInput(journal, {
+    line: 'Task', key: first, read: project.read, move: 'drop', input: { why: 'The part is no longer needed.' },
+  }, session)).state
+  project = (yield* observeSession(journal, project, session.key, 'Ended')).state
+  const droppedRead = project.read
+  const replacementKey = StaffSessionKey.make('session:settle-' + project.read)
+  const withSender = (yield* startSession(journal, project, {
+    key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(project),
+  })).state
+  return {
+    droppedProject: project, droppedRead, project: withSender,
+    sender: liveSessionOf(withSender, replacementKey), first, second,
+  }
+})
+
+test('accepting a Responsibility proposal increments the role’s current responsibility version', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { previous, current } = yield* acceptedHostResponsibility(journal)
+    expect(Number(current.number)).toBe(2)
+    expect(Number(current.number)).toBeGreaterThan(Number(previous.number))
+  })))),
+)
+
+test('sending a task at a read position before a responsibility acceptance fails with Stale', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { started } = yield* acceptedHostResponsibility(journal)
+    expect(yield* Effect.result(send(journal, started.read))).toMatchObject({
+      _tag: 'Failure', failure: { code: 'Stale' },
+    })
+  })))),
+)
+
+test('sending a task after a responsibility acceptance pins the accepted worker responsibility', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { accepted, current } = yield* acceptedHostResponsibility(journal)
+    const committed = yield* send(journal, accepted.read)
+    expect(committed.state.tasks.get(taskKey)?.responsibility).toEqual(current)
+  })))),
+)
+
+test('sending a task after a responsibility acceptance pins the current reviewer responsibility', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { accepted } = yield* acceptedHostResponsibility(journal)
+    const committed = yield* send(journal, accepted.read)
+    const task = committed.state.tasks.get(taskKey)!
+    expect(taskReviewer(task)).toBe(pipeline.key)
+    expect(task.reviewerResponsibility).toEqual(responsibilityOf(committed.state, taskReviewer(task))!)
+  })))),
+)
+
+test('the project snapshot preserves a sent task’s pinned responsibility', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { accepted, current } = yield* acceptedHostResponsibility(journal)
+    yield* send(journal, accepted.read)
+    const response = yield* projectSnapshot(journal)
+    const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => response.json()), () => {}))
+    expect(page.current()?.tasks.get(taskKey)?.responsibility).toEqual(current)
+  })))),
+)
+
+test('starting a Serial Finished successor while its dropped predecessor is unsettled fails with an observation refusal', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, sender, second } = yield* unsettledDroppedSerialPair(journal)
+    expect(yield* Effect.result(staffInput(journal, {
+      line: 'Task', key: second, read: project.read, move: 'next', input: {},
+    }, sender))).toMatchObject({
+      _tag: 'Failure', failure: { why: expect.stringContaining('Observe what') },
+    })
+  })))),
+)
+
+test('settling a dropped unsettled task with a finding records that finding on Dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, sender, first } = yield* unsettledDroppedSerialPair(journal)
+    const settled = (yield* staffInput(journal, {
+      line: 'Task', key: first, read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    const task = settled.tasks.get(first)!
+    expect(task.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
+    expect(unsettledAttempt(task)).toBeUndefined()
+  })))),
+)
+
+test('starting a Serial Finished successor after its dropped predecessor is settled transitions it to Working', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, sender, first, second } = yield* unsettledDroppedSerialPair(journal)
+    const settled = (yield* staffInput(journal, {
+      line: 'Task', key: first, read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    const picked = (yield* staffInput(journal, {
+      line: 'Task', key: second, read: settled.read, move: 'next', input: {},
+    }, sender)).state
+    expect(picked.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+  })))),
+)
+
+test('a page project opened at an unsettled drop folds subsequent settle events to match the journal', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    let project = yield* activateTasks(journal, opened.state)
+    const parent = TaskKey.make('task:fold-parent')
+    const first = TaskKey.make('task:fold-first')
+    const second = TaskKey.make('task:fold-second')
+    const { key, ...draft } = draftFor(project, parent)
+    project = (yield* ownerInput(journal, {
+      line: 'Task', key, read: project.read, move: 'open',
+      input: {
+        _tag: 'Partition', ...draft,
+        partition: plan(
+          { ...part('fold-first', { _tag: 'Independent' }), stage: draft.stage },
+          { ...part('fold-second', { _tag: 'Serial', after: [first], needs: 'Finished' }), stage: draft.stage },
+        ),
+      },
+    })).state
+    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next', input: {} }, session)).state
+    project = (yield* staffInput(journal, {
+      line: 'Task', key: first, read: project.read, move: 'drop', input: { why: 'The part is no longer needed.' },
+    }, session)).state
+    project = (yield* observeSession(journal, project, session.key, 'Ended')).state
+    const droppedRead = project.read
+    const pageSnapshot = yield* projectSnapshot(journal)
+    const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => pageSnapshot.json()), () => {}))
+    const replacementKey = StaffSessionKey.make('session:fold-' + project.read)
+    project = (yield* startSession(journal, project, {
+      key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(project),
+    })).state
+    const sender = liveSessionOf(project, replacementKey)
+    const settled = (yield* staffInput(journal, {
+      line: 'Task', key: first, read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: finding('Finished') },
+    }, sender)).state
+    const picked = (yield* staffInput(journal, {
+      line: 'Task', key: second, read: settled.read, move: 'next', input: {},
+    }, sender)).state
+    const stream = yield* projectEvents(journal, droppedRead)
+    expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => stream.json())))).toEqual(picked)
   })))),
 )
