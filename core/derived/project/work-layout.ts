@@ -40,7 +40,7 @@
 // ticket root and name through runRoot(project, task); raisedPhase and recheckingLabel expose the
 // two card facts the drawing marks, without storing either.
 import {
-  Name, Rationale, RoleKey, type EventNumber, type Of, type Project, type ProposalValue,
+  Name, Rationale, RoleKey, directionArtifactDiff, type EventNumber, type Of, type Project, type ProposalValue,
   type RaisedPhase, type Relation, type ReviewCriterion, type Role, type Task,
   parentOf, rolesOf, taskMembership, taskReviewer, taskRole,
 } from '../../schema/project.ts'
@@ -92,7 +92,13 @@ export const recheckingLabel = (task: Task): Of<typeof Rationale> | undefined =>
   const basis = recheckPhaseOf(task)
   if (basis === undefined) return undefined
   const changes = [...new Set([...basis.changed, ...basis.removed].map(criterionName))]
-  return Rationale.make(changes.length === 0 ? 'Rechecking' : `Rechecking · ${changes.join(', ')}`)
+  if (changes.length > 0) return Rationale.make(`Rechecking · ${changes.join(', ')}`)
+  const removed = directionArtifactDiff(
+    task.direction.value.artifacts, basis.direction.value.artifacts,
+  ).removed
+  if (removed.length > 0)
+    return Rationale.make(`Rechecking · artifact ${removed.map(({ name }) => String(name)).join(', ')}`)
+  return Rationale.make(`Rechecking · direction version ${basis.direction.number}`)
 }
 
 type RoleBucket = {

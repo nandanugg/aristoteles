@@ -3,16 +3,16 @@
 // No owner decision lives here; the modal only closes or opens one of its parts.
 import { html } from 'htm/preact'
 import {
-  Name, Rationale, directionArtifactDiff, fixDuty, pendingFix, roleOf, staffOf,
+  Name, Rationale, fixDuty, parentOf, pendingFix, roleOf, staffOf,
   taskReviewer, taskRole,
   type EventNumber, type Of, type Project, type ProposalValue, type RoleKey,
   type StoredEvent, type Task, type TaskEvent, type TaskKey, type TaskPhase, type Timestamp,
 } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
-import { recheckPhaseOf } from '../../../core/derived/project/guidance-changes.ts'
 import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import { taskCarriedResults } from '../../../core/derived/project/task-tree.ts'
-import { taskCriterionWords } from '../../words/project.ts'
+import { raisedWaiter } from '../../../core/derived/project/raises.ts'
+import { recheckingLabel } from '../../../core/derived/project/work-layout.ts'
 import { modal } from './modal.ts'
 import { summaryView } from './summary.ts'
 import { taskStateWords } from './task.ts'
@@ -41,16 +41,12 @@ export const taskRoot = (project: Project, task: Task): Task => {
   const seen = new Set<Of<typeof TaskKey>>([task.key])
   let node = task
   for (;;) {
-    const parent = taskParent(project, node.key)
+    const parent = parentOf(project, node.key)
     if (!parent || seen.has(parent.key)) return node
     seen.add(parent.key)
     node = parent
   }
 }
-
-const taskParent = (project: Project, key: Of<typeof TaskKey>): Task | undefined =>
-  [...project.tasks.values()].find(({ work }) => work._tag === 'Parent' &&
-    (work.partition.parts.some((part) => part.task === key) || work.previous.includes(key)))
 
 // The role whose work this task currently sits on: the reviewer while it waits for or is in
 // review, and the worker role for every other state, including a raised task.
@@ -69,21 +65,11 @@ export const taskWhoWords = (
   return `${roleName} · ${staff ? staff.name : 'unassigned'}`
 }
 
-// P29: the one line a rechecked task carries, naming what changed.
-export const taskRecheckWords = (project: Project, task: Task): string | undefined => {
-  const basis = recheckPhaseOf(task)
-  if (!basis) return undefined
-  const named = [...new Set([
-    ...basis.changed.map((criterion) => taskCriterionWords(project, task, criterion)),
-    ...basis.removed.map((criterion) => taskCriterionWords(project, task, criterion)),
-  ].map(String))]
-  if (named.length > 0) return `Rechecking · ${named.join(', ')}`
-  const removed = directionArtifactDiff(
-    task.direction.value.artifacts, basis.direction.value.artifacts,
-  ).removed
-  if (removed.length > 0)
-    return `Rechecking · artifact ${removed.map(({ name }) => String(name)).join(', ')}`
-  return `Rechecking · direction version ${basis.direction.number}`
+// P29: the one line a rechecked task carries, naming what changed. The shared derived helper
+// is the single copy the canvas and task view both read.
+export const taskRecheckWords = (_project: Project, task: Task): string | undefined => {
+  const label = recheckingLabel(task)
+  return label === undefined ? undefined : String(label)
 }
 
 // The fix wording available for a raised task, from the engine's own fix duty and pending
@@ -103,13 +89,14 @@ export const taskFixWords = (project: Project, task: Task): string | undefined =
   return undefined
 }
 
-// P20: who must act on a raised task; a root task waits for the owner, a part for its parent's role.
+// P20: who must act on a raised task, from the one derived waiter (W3).
 export const taskRaisedWaitsWords = (project: Project, task: Task): string | undefined => {
   if (task.phase._tag !== 'Raised') return undefined
-  const parent = taskParent(project, task.key)
-  if (!parent) return 'Waits for you'
-  const roleKey = taskRole(parent)
-  return `Waits for ${roleOf(project.roles, roleKey)?.name ?? roleKey}`
+  const waiter = raisedWaiter(project, task)
+  if (waiter === null) return undefined
+  return waiter._tag === 'Human'
+    ? 'Waits for you'
+    : `Waits for ${roleOf(project.roles, waiter.key)?.name ?? waiter.key}`
 }
 
 // The current partition's parts, then any Done item carried from the basis run.

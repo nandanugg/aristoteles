@@ -85,6 +85,7 @@ const raised = (cause: unknown) => ({
   found: { _tag: 'None' }, retained: { _tag: 'NoResult' },
 })
 const budgetRaised = raised({ _tag: 'Budget', why: 'The run spent its budget.' })
+const briefRaised = raised({ _tag: 'Brief', why: 'The part is too big.' })
 const done = { _tag: 'Done', result: attemptResult, outcomes: [], accepted: { _tag: 'Reviewed' } }
 const readyToReview = { _tag: 'ReadyToReview', result: attemptResult, basis: { _tag: 'None' } }
 const reviewing = {
@@ -212,7 +213,7 @@ test('a raised task names its problem, fix and who must act', () => {
     },
   })
   const budget = leaf('task:budget', 'Budget work', budgetRaised)
-  const part = leaf(partKey, 'Part', budgetRaised)
+  const part = leaf(partKey, 'Part', briefRaised)
   const root = parent(workerKey, 'Ticket', [partKey], {
     _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
   })
@@ -222,7 +223,7 @@ test('a raised task names its problem, fix and who must act', () => {
   expect(taskFixWords(project, budget)).toBeUndefined()
   expect(taskRaisedWaitsWords(project, budget)).toBe('Waits for you')
   expect(taskRaisedWaitsWords(project, part)).toBe('Waits for Worker')
-  expect(taskRaisedWaitsWords(project, assessed)).toBe('Waits for you')
+  expect(taskRaisedWaitsWords(project, assessed)).toBe('Waits for Pipeline')
   expect(taskRaisedWaitsWords(project, plain)).toBeUndefined()
 })
 
