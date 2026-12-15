@@ -6,7 +6,7 @@ import { Authority, CommitSubmission, submit, syncGuidance, type AuthenticatedAc
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
-import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
+import { readProject, readProjectWithHistory, recordStaffCheck } from '../../core/actions/staff-session.ts'
 import { taskViewerModel } from '../../core/actions/task.ts'
 import {
   Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
@@ -796,10 +796,16 @@ const projectCommand = (
     if (!task || !pending) return yield* Effect.fail(invalid())
     const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
     const work = pending.work
+    const recordStop = (committed: Committed) => Effect.gen(function* () {
+      if (by._tag !== 'Staff' && by._tag !== 'Review') return
+      yield* Effect.result(recordStaffCheck(journal, committed.state, by.session.key, { _tag: 'Stopped' }))
+    })
     if (work._tag === 'Attempt') {
       if (by._tag !== 'Staff' || by.session.key !== work.session) return yield* Effect.fail(invalid())
-      return commitWords(yield* write({ ...head,
-        input: { _tag: 'Work', attempt: work.attempt, found } }))
+      const committed = yield* write({ ...head,
+        input: { _tag: 'Work', attempt: work.attempt, found } })
+      yield* recordStop(committed)
+      return commitWords(committed)
     }
     const { assignment } = work
     const reviewStop = by._tag === 'Review' && by.line === 'Task'
@@ -809,6 +815,7 @@ const projectCommand = (
         reviewStop.queuedIn === assignment.queuedIn) {
       const committed = yield* write({ ...head,
         input: { _tag: 'Review', queuedIn: reviewStop.queuedIn, found } })
+      yield* recordStop(committed)
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
