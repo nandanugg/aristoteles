@@ -8,51 +8,6 @@ import {
   type Direction, type Project, type Role, type Staff, type Summary,
 } from '../../../core/schema/project.ts'
 
-type OnboardingWorkflowProps = {
-  readonly project: Project
-  readonly directions: readonly Direction[]
-  readonly roles: readonly { readonly role: Role; readonly summary: Summary; readonly fixed: boolean }[]
-  readonly staff: readonly Staff[]
-}
-
-type RoleEntry = OnboardingWorkflowProps['roles'][number]
-type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-type Tip =
-  | { readonly kind: 'role'; readonly id: string }
-  | { readonly kind: 'relation'; readonly key: string }
-
-type CardView = {
-  readonly id: string
-  readonly role: Role
-  readonly summary: Summary
-  readonly fixed: boolean
-  readonly model: string | undefined
-  readonly staffLabel: string
-  readonly x: number
-  readonly y: number
-  readonly cx: number
-  readonly cy: number
-}
-
-type RawRelation = {
-  readonly key: string
-  readonly name: string
-  readonly kind: 'Delegation' | 'Completion'
-  readonly summary: Summary
-  readonly fromCard: number
-  readonly toCard: number
-  readonly fromId: string
-  readonly toId: string
-  readonly fromName: string
-  readonly toName: string
-}
-
-type RelationView = RawRelation & {
-  readonly path: string
-  readonly marker: 'delegation' | 'completion'
-  readonly pill: Rect & { readonly cx: number; readonly cy: number }
-}
-
 const CARD_W = 240
 const CARD_H = 104
 const PILL_H = 24
@@ -73,7 +28,11 @@ const initials = (text: string): string => {
   return first.slice(0, 2).toUpperCase()
 }
 
-const overlaps = (left: Rect, right: Rect, pad: number): boolean =>
+const overlaps = (
+  left: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  right: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  pad: number,
+): boolean =>
   left.x < right.x + right.width + pad &&
   left.x + left.width + pad > right.x &&
   left.y < right.y + right.height + pad &&
@@ -87,9 +46,17 @@ const placePill = (
   startY: number,
   width: number,
   height: number,
-  obstacles: readonly Rect[],
+  obstacles: readonly {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }[],
 ): { readonly x: number; readonly y: number } => {
-  const hits = (x: number, y: number): Rect | undefined => {
+  const hits = (
+    x: number,
+    y: number,
+  ): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | undefined => {
     const candidate = { x, y, width, height }
     return obstacles.find((obstacle) => overlaps(candidate, obstacle, PILL_PAD))
   }
@@ -152,7 +119,14 @@ const exitDistance = (
 
 const clampLane = (value: number): number => Math.max(-38, Math.min(38, value))
 
-const cardLayout = (seated: readonly RoleEntry[], allStaff: readonly Staff[]): readonly CardView[] => {
+const cardLayout = (
+  seated: readonly {
+    readonly role: Role
+    readonly summary: Summary
+    readonly fixed: boolean
+  }[],
+  allStaff: readonly Staff[],
+) => {
   const count = seated.length
   const columns = count <= 1 ? 1 : count <= 4 ? 2 : count <= 9 ? 3 : 4
   const pitchX = CARD_W + COL_GAP
@@ -177,7 +151,7 @@ const cardLayout = (seated: readonly RoleEntry[], allStaff: readonly Staff[]): r
   })
 }
 
-const cardRoleMap = (cards: readonly CardView[]): ReadonlyMap<string, number> => {
+const cardRoleMap = (cards: ReturnType<typeof cardLayout>): ReadonlyMap<string, number> => {
   const byRole = new Map<string, number>()
   cards.forEach((card, index) => {
     const key = String(card.role.key)
@@ -190,8 +164,20 @@ const cardRoleMap = (cards: readonly CardView[]): ReadonlyMap<string, number> =>
 // from/to stage names therefore select the two role cards. A repeated role yields a loop.
 const rawRelationsOf = (
   directions: readonly Direction[],
-  cards: readonly CardView[],
-): readonly RawRelation[] => {
+  cards: ReturnType<typeof cardLayout>,
+) => {
+  type RawRelation = {
+    readonly key: string
+    readonly name: string
+    readonly kind: 'Delegation' | 'Completion'
+    readonly summary: Summary
+    readonly fromCard: number
+    readonly toCard: number
+    readonly fromId: string
+    readonly toId: string
+    readonly fromName: string
+    readonly toName: string
+  }
   const byRole = cardRoleMap(cards)
   const raw: RawRelation[] = []
   directions.forEach((direction, directionIndex) => {
@@ -223,9 +209,16 @@ const rawRelationsOf = (
 }
 
 const geometryOf = (
-  cards: readonly CardView[],
-  rawRelations: readonly RawRelation[],
-): { readonly relations: readonly RelationView[]; readonly viewBox: string } => {
+  cards: ReturnType<typeof cardLayout>,
+  rawRelations: ReturnType<typeof rawRelationsOf>,
+) => {
+  type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  type RawRelation = ReturnType<typeof rawRelationsOf>[number]
+  type RelationView = RawRelation & {
+    readonly path: string
+    readonly marker: 'delegation' | 'completion'
+    readonly pill: Rect & { readonly cx: number; readonly cy: number }
+  }
   const paths = new Map<string, { readonly path: string; readonly initialCx: number; readonly initialCy: number }>()
   const pairGroups = new Map<string, RawRelation[]>()
   const selfGroups = new Map<number, RawRelation[]>()
@@ -358,7 +351,15 @@ const geometryOf = (
   return { relations, viewBox }
 }
 
-function WorkflowView({ project, directions, roles, staff }: OnboardingWorkflowProps): ReturnType<typeof html> {
+function WorkflowView({ project, directions, roles, staff }: {
+  readonly project: Project
+  readonly directions: readonly Direction[]
+  readonly roles: readonly { readonly role: Role; readonly summary: Summary; readonly fixed: boolean }[]
+  readonly staff: readonly Staff[]
+}): ReturnType<typeof html> {
+  type Tip =
+    | { readonly kind: 'role'; readonly id: string }
+    | { readonly kind: 'relation'; readonly key: string }
   const cards = cardLayout(roles, staff)
   const rawRelations = rawRelationsOf(directions, cards)
   const { relations, viewBox } = geometryOf(cards, rawRelations)
@@ -585,5 +586,10 @@ function WorkflowView({ project, directions, roles, staff }: OnboardingWorkflowP
   </div>`
 }
 
-export const onboardingWorkflow = (props: OnboardingWorkflowProps): ReturnType<typeof html> =>
+export const onboardingWorkflow = (props: {
+  readonly project: Project
+  readonly directions: readonly Direction[]
+  readonly roles: readonly { readonly role: Role; readonly summary: Summary; readonly fixed: boolean }[]
+  readonly staff: readonly Staff[]
+}): ReturnType<typeof html> =>
   html`<${WorkflowView} ...${props} />`

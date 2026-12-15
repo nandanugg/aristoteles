@@ -8,19 +8,18 @@ import { modal } from './modal.ts'
 
 type LaneKey = Direction['stages'][number]['role']
 
-type Step =
-  | { readonly t: 'band'; readonly label: string; readonly faded: boolean }
-  | {
-    readonly t: 'arrow'
-    readonly from: LaneKey
-    readonly to: LaneKey
-    readonly label: string
-    readonly kind: 'go' | 'back'
-    readonly faded: boolean
-  }
-
 // One stage is one band; the relations leaving that stage follow its band in declared order.
-const stepsOf = (direction: Direction, faded: boolean, prefix: string | undefined): readonly Step[] => {
+const stepsOf = (direction: Direction, faded: boolean, prefix: string | undefined) => {
+  type Step =
+    | { readonly t: 'band'; readonly label: string; readonly faded: boolean }
+    | {
+      readonly t: 'arrow'
+      readonly from: LaneKey
+      readonly to: LaneKey
+      readonly label: string
+      readonly kind: 'go' | 'back'
+      readonly faded: boolean
+    }
   const roleByStage = new Map<string, LaneKey>()
   for (const stage of direction.stages) roleByStage.set(stage.name, stage.role)
   const label = (text: string) => prefix === undefined ? text : `${prefix} · ${text}`
@@ -88,7 +87,7 @@ function SequenceSvg({ direction, directions, roles }: {
   const bandX = left - boxWidth / 2
   const bandWidth = Math.max(0, laneKeys.length - 1) * gap + boxWidth
 
-  const steps: Step[] = [
+  const steps = [
     ...context.flatMap((other) => stepsOf(other, true, other.name)),
     ...stepsOf(direction, false, undefined),
   ]

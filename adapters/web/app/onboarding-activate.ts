@@ -21,18 +21,16 @@ const readyForAcceptance = (project: Project): boolean => {
   return live.some(({ subject }) => subject.value._tag === 'Direction')
 }
 
-type Props = {
+export const onboardingActivate = ({
+  project, directions, roles, staff, submit, markerFiles,
+}: {
   readonly project: Project
   readonly directions: readonly Direction[]
   readonly roles: readonly { readonly role: Role; readonly summary: Summary; readonly fixed: boolean }[]
   readonly staff: readonly Staff[]
   readonly submit: ScreenProps['submit']
   readonly markerFiles: ScreenProps['markerFiles']
-}
-
-export const onboardingActivate = ({
-  project, directions, roles, staff, submit, markerFiles,
-}: Props): ReturnType<typeof html> => {
+}): ReturnType<typeof html> => {
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const ready = readyForAcceptance(project)

@@ -81,21 +81,20 @@ const draftedDirections = (project: Project): readonly Direction[] => {
   return directions
 }
 
-type RoleEntry = {
-  readonly role: Role
-  readonly summary: Summary
-  readonly fixed: boolean
-}
-type PendingRoleEntry = {
-  readonly role: Role
-  readonly summary: Summary | undefined
-  readonly fixed: boolean
-}
-
 // The roles in force for the owner: accepted project roles read through the shared guidance
 // snapshot, then the latest live onboarding Role/Responsibility proposals on top. An entry
 // without an owner-facing summary is not shown.
-const effectiveRoles = (project: Project, guidance: Guidance): readonly RoleEntry[] => {
+const effectiveRoles = (project: Project, guidance: Guidance) => {
+  type RoleEntry = {
+    readonly role: Role
+    readonly summary: Summary
+    readonly fixed: boolean
+  }
+  type PendingRoleEntry = {
+    readonly role: Role
+    readonly summary: Summary | undefined
+    readonly fixed: boolean
+  }
   const byKey = new Map<string, PendingRoleEntry>()
   const hostKey = project.roles.host.key
   const pipelineKey = project.roles.pipeline.key
@@ -141,7 +140,7 @@ const effectiveRoles = (project: Project, guidance: Guidance): readonly RoleEntr
 }
 
 // The role records a direction sequence resolves its stage roles against.
-const directionRoles = (project: Project, entries: readonly RoleEntry[]): readonly Role[] => {
+const directionRoles = (project: Project, entries: ReturnType<typeof effectiveRoles>): readonly Role[] => {
   const byKey = new Map<string, Role>()
   for (const { role } of entries) byKey.set(String(role.key), role)
   for (const role of rolesOf(project)) {
