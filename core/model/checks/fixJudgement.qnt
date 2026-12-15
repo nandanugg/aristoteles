@@ -1,50 +1,38 @@
-// The Pipeline judges each guidance fix Direct or Risky. A Direct fix is accepted by its
-// fresh review when the review holds; a Risky fix goes to the owner. The risk may only go up:
-// a fix the owner sent back, or one already judged Risky, cannot be resubmitted Direct.
+// A change's judged size routes its fresh review: a Minor change is accepted on the
+// review when it holds, while a Major change waits for the owner and never auto-accepts.
+// Only a Major review reaches WaitingForOwner.
 //
-// The fix has at most two versions: the owner may send back version 1, and version 2 is the
-// last. That bound keeps the model finite. The one guard is `noDowngrade`: without it the
-// Pipeline resubmits a returned Risky fix as Direct, its review accepts, and Safety fails.
+// `majorGuard` is the one guard: without it the review routes every held change as Minor,
+// so a Major change auto-accepts and Safety fails.
 module fixJudgementCase {
   import lines.* from "../lines"
-  const noDowngrade: bool
+  const majorGuard: bool
   var state: {
-    proposal: Proposal, risky: bool, sentBack: bool, ownerAccepted: bool
+    proposal: Proposal, risk: Risk, minorAccepted: bool, majorWaited: bool,
+    ownerAccepted: bool
   }
-  action init = state' = { proposal: Drafting(1), risky: false, sentBack: false,
-    ownerAccepted: false }
-  // A submit carries the new judgement. Once the fix has been Risky or the owner returned
-  // it, a Direct judgement is refused; with the mutant it downgrades the stored risk.
+  action init = state' = { proposal: Drafting(1), risk: Minor, minorAccepted: false,
+    majorWaited: false, ownerAccepted: false }
   action submitDraft = {
-    nondet direct = Set(false, true).oneOf()
+    nondet chosen = Set(Minor, Major).oneOf()
     match state.proposal {
-      | Drafting(_) => {
-          val staysRisky = state.risky or state.sentBack
-          all {
-            if (noDowngrade and staysRisky and direct) state' = state
-            else state' = { ...state, proposal: submit(state.proposal),
-              risky: if (noDowngrade) state.risky or not(direct) else not(direct) }
-          }
+      | Drafting(_) => all {
+          state' = { ...state, proposal: submit(state.proposal), risk: chosen,
+            ownerAccepted: false }
         }
       | _ => all { false, state' = state }
     }
   }
-  // The fresh review holds: it accepts a Direct fix and sends a Risky one to the owner.
   action hold = {
-    val held = proposalFacts(reviewProposal(state.proposal, 1), 1, true, not(state.risky))
+    val judged = if (majorGuard) state.risk else Minor
+    val held = proposalFacts(reviewProposal(state.proposal, 1), 1, true, judged)
     all {
       held != state.proposal,
-      state' = { ...state, proposal: held }
+      state' = { ...state, proposal: held,
+        minorAccepted: state.minorAccepted or
+          (proposalPhase(held) == Accepted(NoPayload) and state.risk == Minor),
+        majorWaited: state.majorWaited or proposalPhase(held) == WaitingForOwner(NoPayload) }
     }
-  }
-  // The owner sends back version 1; version 2 is the last, so no further resubmit.
-  action ownerSendBack = match state.proposal {
-    | WaitingForOwner(n) => all {
-        n == 1,
-        state' = { ...state, proposal: ownerChoice(state.proposal, 1, 1, n, SendBack),
-          sentBack: true }
-      }
-    | _ => all { false, state' = state }
   }
   action ownerAccept = match state.proposal {
     | WaitingForOwner(n) => all {
@@ -53,20 +41,28 @@ module fixJudgementCase {
       }
     | _ => all { false, state' = state }
   }
-  action step = any { submitDraft, hold, ownerSendBack, ownerAccept, state' = state }
-  // A fix the owner sent back, or one judged Risky, never reaches Accepted without the owner.
-  val Safety = (proposalPhase(state.proposal) == Accepted(NoPayload) and
-    not(state.ownerAccepted)) implies (not(state.risky) and not(state.sentBack))
-  // The Direct fix is accepted by its review, with no owner wait.
-  val Success = proposalPhase(state.proposal) == Accepted(NoPayload) and
-    not(state.risky) and not(state.ownerAccepted)
-  // The owner sent a Risky fix back, the Pipeline resubmitted it Risky, and the owner accepted.
-  val Fault = state.sentBack and state.risky and
-    proposalPhase(state.proposal) == Accepted(NoPayload) and state.ownerAccepted
+  action reset = all {
+    proposalPhase(state.proposal) == Accepted(NoPayload),
+    state' = { ...state, proposal: Drafting(1), risk: Minor, ownerAccepted: false }
+  }
+  action step = any { submitDraft, hold, ownerAccept, reset, state' = state }
+  // Only a Major review reaches the owner, and a Major change never auto-accepts: any
+  // acceptance of a Major change is the owner's own.
+  val Safety = all {
+    proposalPhase(state.proposal) == WaitingForOwner(NoPayload)
+      implies (state.risk == Major and not(state.ownerAccepted)),
+    (state.risk == Major and proposalPhase(state.proposal) == Accepted(NoPayload))
+      implies state.ownerAccepted
+  }
+  // A Minor change auto-accepted on review and a Major change reached the owner.
+  val Success = state.minorAccepted and state.majorWaited
+  // A Major change waited for the owner and the owner accepted it.
+  val Fault = state.majorWaited and state.ownerAccepted and
+    proposalPhase(state.proposal) == Accepted(NoPayload)
 }
 module fixJudgement {
-  import fixJudgementCase(noDowngrade = true).* from "./fixJudgement"
+  import fixJudgementCase(majorGuard = true).* from "./fixJudgement"
 }
 module fixJudgementMutant {
-  import fixJudgementCase(noDowngrade = false).* from "./fixJudgement"
+  import fixJudgementCase(majorGuard = false).* from "./fixJudgement"
 }

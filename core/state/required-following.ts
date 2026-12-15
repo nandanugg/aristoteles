@@ -4,7 +4,7 @@ import {
   ActMove, DirectionVersion, EventNumber, Name, ProposalKey, ProposalValue, Rationale, ReadPosition, acceptedVersion, budgetSpent, guidanceKey, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
   type Of, type Project, type Proposal, type StoredEvent, type Task, type TaskKey, type Timestamp, type Version,
 } from '../schema/project.ts'
-import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
+import { addedBudget, meterEvent, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { applyTaskMove, reopenedParent } from './task.ts'
@@ -46,6 +46,14 @@ const settingsOpenMove = (project: Project, move: Extract<ActMove, { _tag: 'Sett
 const settingsAcceptMove = (key: Of<typeof ProposalKey>): MoveInput =>
   ({ line: 'Proposal', key, from: 'Drafting', move: 'accept', input: {} })
 
+export const onboardingAcceptMoves = (project: Project): readonly MoveInput[] =>
+  [...project.proposals.values()]
+    .filter((proposal) => proposal.subject._tag === 'Onboarding' && proposal.phase._tag === 'WaitingForOwner')
+    .sort((left, right) => Number(left.changedIn) - Number(right.changedIn) || String(left.key).localeCompare(String(right.key)))
+    .map((proposal) => ({
+      line: 'Proposal' as const, key: proposal.key, from: 'WaitingForOwner' as const, move: 'accept' as const, input: {},
+    }))
+
 // The exact ordinary move a stored act applies, or the Settings draft open and its accept.
 export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveInput => {
   switch (move._tag) {
@@ -53,6 +61,11 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
       return { line: 'Question', owner: move.owner, key: move.key, from: 'Open', move: 'answer', input: { answer: move.answer } }
     case 'SendBack':
       return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'sendBack', input: { why: move.why } }
+    case 'Remove': {
+      const phase = project.proposals.get(move.proposal)?.phase._tag
+      return { line: 'Proposal', key: move.proposal,
+        from: phase === 'Drafting' ? 'Drafting' : 'WaitingForOwner', move: 'remove', input: {} }
+    }
     case 'Back':
       return { line: 'Task', key: move.task, from: 'Raised', move: 'back',
         input: { summary: move.summary, brief: move.brief, why: move.why } }
@@ -71,17 +84,30 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
       return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
     case 'Settings':
       return settingsOpenMove(project, move)
+    case 'AddBudget': {
+      const phase = project.tasks.get(move.task)?.phase
+      return { line: 'Task', key: move.task, from: phase?._tag === 'Working' ? 'Working'
+        : phase?._tag === 'Split' ? 'Split' : phase?._tag === 'Raised' ? 'Raised' : 'Sent',
+        move: 'addBudget', input: { value: move.value } } as MoveInput
+    }
+    case 'Start':
+      return { line: 'Project', from: 'Onboarding', move: 'next', input: { files: [] } }
     case 'Split':
       return { line: 'Task', key: move.task, from: splitFrom(project.tasks.get(move.task)?.phase._tag), move: 'split', input: move.partition }
   }
 }
 
 // Every ordinary move an act applies. A Settings act opens its Settings draft and accepts
-// it in the same batch; the acceptance is the existing draft-accept path.
+// it in the same batch; the acceptance is the existing draft-accept path. A Start act accepts
+// every waiting onboarding draft and moves Onboarding.next in the same batch.
 export const relayedMoves = (project: Project, move: Of<typeof ActMove>): readonly MoveInput[] => {
-  if (move._tag !== 'Settings') return [ordinaryMove(project, move)]
-  const open = settingsOpenMove(project, move)
-  return [open, settingsAcceptMove(settingsProposalKey(project))]
+  if (move._tag === 'Settings') {
+    const open = settingsOpenMove(project, move)
+    return [open, settingsAcceptMove(settingsProposalKey(project))]
+  }
+  if (move._tag === 'Start')
+    return [...onboardingAcceptMoves(project), ordinaryMove(project, move)]
+  return [ordinaryMove(project, move)]
 }
 
 // A split parent collects the exact Done results of its current direct parts as soon as the last
@@ -282,7 +308,7 @@ const followingMovesFor = (
   }
   if (event.line === 'Act') {
     const act = project.acts.get(event.key)
-    if (act?.phase._tag !== 'Applied' || (event.from !== null && event.move !== 'accept')) return undefined
+    if (act?.phase._tag !== 'Applied') return undefined
     return relayedMoves(project, act.move)
   }
   if (event.line === 'Session') {
@@ -413,7 +439,7 @@ const followingMovesFor = (
       return [...done, ...open]
     }
   }
-  // A Direct fix is accepted by its review hold on the Reviewing next edge; an owner
+  // A Minor proposal is accepted by its review hold on the Reviewing next edge; an owner
   // acceptance takes the WaitingForOwner edge. Both carry the same apply companions.
   if (event.line === 'Proposal' &&
       (event.move === 'accept' || (event.from === 'Reviewing' && event.move === 'next'))) {
@@ -471,8 +497,9 @@ const followingMovesFor = (
 const afterPlanned = (
   project: Project, history: History, moves: readonly MoveInput[],
   at: Of<typeof Timestamp>, number: Of<typeof EventNumber>,
-): Project => {
+): Readonly<{ project: Project; history: History }> => {
   let state = project
+  let stepHistory = history
   let offset = 0
   for (const move of moves) {
     offset += 1
@@ -485,10 +512,14 @@ const afterPlanned = (
       read: ReadPosition.make(eventNumber - 1), at,
     }
     if (entry.line !== 'Task' || entry.from === null) continue
-    const applied = applyTaskMove(state, task, entry, history)
-    if (Result.isSuccess(applied)) state = copyProjectGuidance(state, { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) })
+    const applied = applyTaskMove(state, task, entry, stepHistory)
+    if (Result.isSuccess(applied)) {
+      state = copyProjectGuidance(state, { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) })
+      const meter = meterEvent(state, stepHistory, entry)
+      if (meter !== undefined) stepHistory = { ...stepHistory, meter }
+    }
   }
-  return state
+  return { project: state, history: stepHistory }
 }
 
 const budgetWhy = () => Rationale.make(
@@ -512,7 +543,9 @@ export const budgetRaise = (root: Task): MoveInput | undefined => {
 const budgetRaises = (
   event: StoredEvent, project: Project, history: History, planned: readonly MoveInput[],
 ): readonly MoveInput[] => {
-  const simulated = afterPlanned(project, history, planned, event.at, event.number)
+  const after = afterPlanned(project, history, planned, event.at, event.number)
+  const simulated = after.project
+  const stepHistory = after.history
   const roots = [...simulated.tasks.values()]
     .filter((task) => parentOf(simulated, task.key) === undefined &&
       (task.phase._tag === 'Sent' || task.phase._tag === 'Working' || task.phase._tag === 'Split'))
@@ -522,11 +555,11 @@ const budgetRaises = (
   for (const key of roots) {
     const root = simulated.tasks.get(key)
     if (!root) continue
-    const limit = runLimit(root, addedBudget(history, key))
+    const limit = runLimit(root, addedBudget(stepHistory, key))
     if (limit === undefined) continue
-    const opened = runOpenedAt(history, key)
+    const opened = runOpenedAt(stepHistory, key)
     const elapsedMs = opened === undefined ? 0 : Math.max(0, event.at.epochMilliseconds - opened.epochMilliseconds)
-    if (budgetSpent(limit, runSpentTokens(history, key), elapsedMs)._tag !== 'Used') continue
+    if (budgetSpent(limit, runSpentTokens(stepHistory, key), elapsedMs)._tag !== 'Used') continue
     const move = budgetRaise(root)
     if (move) moves.push(move)
   }

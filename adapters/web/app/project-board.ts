@@ -1,4 +1,4 @@
-import { DateTime, Result } from 'effect'
+import { DateTime } from 'effect'
 import { html } from 'htm/preact'
 import { useState, useEffect } from 'preact/hooks'
 import { ownerWaits, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
@@ -6,13 +6,12 @@ import { rootTasks, taskChildren } from '../../../core/derived/project/task-tree
 import { waitKind } from '../../../core/derived/project/wait-kind.ts'
 import {
   roleOf, staffOf, taskRole, taskMembership,
-  type Of, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp,
+  type Of, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { actCard } from './project-act.ts'
 import { fixReview, proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
-import { taskControls, taskPanel, taskStateWords } from './task.ts'
+import { ownerDecisionWords, taskPanel, taskStateWords } from './task.ts'
 import { kindWord, raiseLabel, waitKey } from './project-waits.ts'
 import { waitReasonWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
@@ -28,12 +27,11 @@ const holderWords = (project: ScreenProps['project'], task: Task): string => {
 // The B2 row: a task's own line, with its children folded under it. Clicking the line opens the
 // one task panel below it; the panel is the same card the other screens draw (embedded: it adds
 // no second head). Done parts stay, and a root whose parts are all Done counts them.
-function TaskLine({ task, project, history, events, submit, selectedKey, onToggle }: {
+function TaskLine({ task, project, history, events, selectedKey, onToggle }: {
   readonly task: Task
   readonly project: ScreenProps['project']
   readonly history: ScreenProps['history']
   readonly events: readonly StoredEvent[]
-  readonly submit: ScreenProps['submit']
   readonly selectedKey: Of<typeof TaskKey> | null
   readonly onToggle: (key: Of<typeof TaskKey>) => void
 }) {
@@ -56,20 +54,20 @@ function TaskLine({ task, project, history, events, submit, selectedKey, onToggl
         </span>` : null}
         ${allDone ? html`<span class="done-count">${done}/${children.length} done</span>` : null}
       </button>
-      ${selected ? taskPanel({ task, project, history, events, submit, embedded: true }) : null}
+      ${selected ? taskPanel({ task, project, history, events, embedded: true }) : null}
     </article>
     ${children.length > 0 ? html`<ol aria-label="Current task parts">${children.map((child) =>
-      taskLine({ task: child, project, history, events, submit, selectedKey, onToggle }, child.key))}</ol>` : null}
+      taskLine({ task: child, project, history, events, selectedKey, onToggle }, child.key))}</ol>` : null}
   </li>`
 }
 export const taskLine = (props: Parameters<typeof TaskLine>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${TaskLine} ...${props} key=${key} />`
 
-function BoardView({ project, history, events, submit, openDirection }: Pick<ScreenProps,
-  'project' | 'history' | 'events' | 'submit' | 'openDirection'>) {
+function BoardView({ project, history, events, openDirection }: Pick<ScreenProps,
+  'project' | 'history' | 'events' | 'openDirection'>) {
   const [selectedKey, setSelectedKey] = useState<Of<typeof TaskKey> | null>(null)
   // The owner's list is the engine's own due list; the current clock lets a quiet, spent run
-  // surface its Add budget step without waiting for another journal event.
+  // surface its due step without waiting for another journal event.
   const [now, setNow] = useState<Of<typeof Timestamp>>(() => DateTime.makeUnsafe(Date.now()))
   useEffect(() => {
     const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
@@ -78,10 +76,6 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
   const waits = ownerWaits(project, project.owner, events, now, history)
   const roots = rootTasks(project)
   const replaced = [...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
-  const answer = async (submission: Submission): Promise<Refusal | null> => {
-    const reply = await submit(submission)
-    return Result.isFailure(reply) ? reply.failure : null
-  }
   const toggle = (key: Of<typeof TaskKey>) => setSelectedKey((current) => current === key ? null : key)
   const show = (key: Of<typeof TaskKey>) => {
     setSelectedKey(key)
@@ -92,6 +86,7 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
     const task = wait.subject._tag === 'Task' ? wait.subject.task : undefined
     if (task === undefined) return null
     const label = raiseLabel(task)
+    const decisions = ownerDecisionWords(project, task, history, events, now)
     return html`<div class="turn-task">
       <div class="owed-words">
         ${label ? html`<p class="decision" title=${task.key}>${label}</p>`
@@ -100,9 +95,9 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
             <p class="decision" title=${task.key}>${task.name}</p>
           </div>`}
         <p class="muted">${summaryView({ summary: task.summary })}</p>
+        <p class="muted">Tell the host what you decide${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
       </div>
       <div class="wait-acts">
-        ${taskControls({ project, task, history, events, now, submit, compact: true })}
         <button class="btn" onClick=${() => show(task.key)}>Open the task</button>
       </div>
     </div>`
@@ -115,14 +110,11 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
       : wait.subject._tag === 'Question' ? html`
         <div class="owed-head"><span class="chip kind-question">question</span></div>
         ${questionCard({ key: wait.subject.question.changedIn, question: wait.subject.question,
-          owner: wait.subject.owner, project, read: project.read, submit: answer })}`
+          owner: wait.subject.owner, project })}`
         : wait.subject._tag === 'Proposal' ? (wait.subject.proposal.subject._tag === 'Fix'
-          ? fixReview({ proposal: wait.subject.proposal, project, guidance: history.guidance, read: project.read, submit })
-          : proposalCard({ proposal: wait.subject.proposal, project, guidance: history.guidance, read: project.read, submit, openDirection }))
-          : wait.subject._tag === 'Act' ? html`
-            <div class="owed-head"><span class=${`chip kind-${waitKind(wait).toLowerCase()}`}>${kindWord(waitKind(wait))}</span></div>
-            ${actCard({ act: wait.subject.act, project, read: project.read, submit })}`
-            : taskWaits(wait)}
+          ? fixReview({ proposal: wait.subject.proposal, project, guidance: history.guidance })
+          : proposalCard({ proposal: wait.subject.proposal, project, guidance: history.guidance, openDirection }))
+          : taskWaits(wait)}
   </li>`
   return html`<div class="board-page">
     <style>
@@ -140,7 +132,6 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
       .board-page .turn-list .owed-words p { margin: 0; }
       .board-page .turn-list .owed-words .decision { font-weight: 600; }
       .board-page .turn-count { margin: 0 0 8px; font-size: 13px; }
-      .board-page .raise-choices { display: flex; gap: 8px; flex-wrap: wrap; }
       .board-page .board-work { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
       .board-page .task-list, .board-page .task-list ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       .board-page .task-list ol { margin: 8px 0 0 18px; padding-left: 14px; border-left: 1px dashed var(--line-strong); }
@@ -155,7 +146,6 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
       .board-page .task-open .done-count { padding: 0 12px 10px; font-size: 12px; color: var(--muted); }
       .board-page .task-detail { border-top: 1px solid var(--line); }
       .board-page .task-detail .card-body { padding: 10px 14px 12px; }
-      .board-page .task-controls { display: flex; flex-direction: column; gap: 8px; }
     </style>
     <section class="board-turn" aria-label="Your turn">
       <h2 class="col-title">Your turn</h2>
@@ -166,10 +156,10 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
     <section class="board-work" aria-label="The work">
       <h2 class="col-title">The work</h2>
       ${roots.length ? html`<ol class="task-list" aria-label="Tasks">${roots.map((task) =>
-        taskLine({ task, project, history, events, submit, selectedKey, onToggle: toggle }, task.key))}</ol>`
+        taskLine({ task, project, history, events, selectedKey, onToggle: toggle }, task.key))}</ol>`
         : html`<p class="muted">No task yet.</p>`}
       ${replaced.length ? html`<details><summary>Replaced task parts</summary>
-        ${replaced.map((task) => taskPanel({ task, project, history, events, submit: null, embedded: false }, task.key))}</details>` : null}
+        ${replaced.map((task) => taskPanel({ task, project, history, events, embedded: false }, task.key))}</details>` : null}
     </section>
   </div>`
 }

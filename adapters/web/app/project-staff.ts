@@ -33,7 +33,7 @@ function StaffCheckPill({ project, events, staff }: {
 }) {
   const words = staffCheckStatusWords(project, events, staff)
   if (words === null) return null
-  return html`<span class=${`chip staff-check state ${words.state}`} title=${String(words.title)}>
+  return html`<span class=${`chip staff-check staff-check-state ${words.state}`} title=${String(words.title)}>
     ${String(words.label)}</span>`
 }
 export const staffCheckPill = (props: Parameters<typeof StaffCheckPill>[0], key?: string | number): ReturnType<typeof html> =>

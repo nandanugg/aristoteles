@@ -12,7 +12,7 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
 
@@ -185,14 +185,14 @@ const acceptContract = (journal: Journal, project: Project, proposal: Of<typeof 
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff', session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } }, { _tag: 'Staff', session })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } }, { _tag: 'Staff', session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')
     const assigned = yield* assignProposalReview(journal, record, session, submitted.state.read)
     const phase = assigned.state.proposals.get(proposal)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
     return (yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
   })
 

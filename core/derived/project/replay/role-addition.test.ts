@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { acceptDirection, activateTasks, send } from '../../../../src/store/task.probe.ts'
-import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { majorRisk, acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
@@ -58,12 +58,12 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           const opened = yield* cliProposal(journal, state, { ...line, move: 'open', input: {
             subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: newRole,
           } })
-          const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole, risk: { _tag: 'None' } } })
+          const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole } })
           const proposal = submitted.state.proposals.get(key)
           if (!proposal) throw new Error('Missing role proposal')
           const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
           const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-            input: { facts: evidence('Holds', 'Role') } },
+            input: { facts: evidence('Holds', 'Role'), risk: majorRisk() } },
             { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
           const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
           expect(roleOf(accepted.state.roles, roleKey)).toMatchObject({ name: 'Writer' })
@@ -90,7 +90,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           const opened = yield* cliProposal(journal, state, { ...line, move: 'open', input: {
             subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: newRole,
           } })
-          const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole, risk: { _tag: 'None' } } })
+          const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole } })
           const unreviewed = yield* Effect.result(cliProposal(journal, submitted.state, { ...line, move: 'accept', input: {} }))
           expect(unreviewed).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
           expect(roleOf(opened.state.roles, roleKey)).toBeUndefined()

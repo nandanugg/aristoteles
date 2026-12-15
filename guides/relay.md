@@ -1,33 +1,51 @@
 # Relay the owner's acts
 
-The bound host relays the owner's instruction as an **Act**. The Act records the owner's words
-and one exact move; the move's bucket decides whether it applies at once or waits for the
-owner's yes. A move is one of the ruled line moves with its checked input: an answer, a send
-back, a task correction, a drop, an accept, a settings change, or a split.
+The bound host relays the owner's instruction as an **Act**. The Act records the owner's
+words and one exact move; the move applies at once, in the same append as the Act. Every
+owner decision after onboarding goes through the host this way: the owner tells the host in
+conversation, and the host relays the checked move with her words. The Project page shows
+what waits on the owner, read-only, and says to tell the host; it offers no owner controls
+after onboarding. Onboarding also keeps the page's **Accept and activate** button, and the
+host may relay `Start` instead.
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
-work act accept <act-key> --on=<read>
-work act decline <act-key> --on=<read> --why=<reason>
-work act withdraw <act-key> --on=<read> --why=<reason>
 ```
 
-## The three buckets
+A move is one of the ruled line moves with its checked input: an answer, a proposal
+decision, a task correction, take as is, try again, a drop, a settings change, an added
+budget, a start during onboarding, or a split. A move that is not legal in the current
+phase is refused at relay; there is no asked or declined act and no later yes.
 
-- **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised task correction, take as is, try again, or a
-  settings change.
-- **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
-  (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
-- **Judged** — `Split` carries the host's risk judgement. The host says `Direct` or `Risky`
-  with a reason; a risky split waits for the owner's yes.
+## Owner decisions and their acts
 
-Do not relay a session end, a reviewing send back, a contract, onboarding activation, or task
-review. A stale ask stays asked; its yes is refused, and the host may withdraw it with a reason.
+- **Answer** — the owner's answer to an open question addressed to the owner.
+- **Accept** — the owner accepts the exact proposal waiting for the owner (a Major change,
+  an onboarding draft, or a guidance, staffing, responsibility or role proposal).
+- **SendBack** — the owner sends a proposal waiting for the owner back to its draft with her
+  words as the reason.
+- **Remove** — the owner removes a proposal waiting for the owner, recording her reason.
+- **Start** — during onboarding, the owner's "accept and activate": it accepts every waiting
+  onboarding draft and moves the project into activation in the same transaction, with her
+  words recorded. Outside onboarding it is refused.
+- **Settings** — after activation, the owner's settings change; it opens and accepts the
+  Settings draft in the same append.
+- **Back** — the owner corrects a raised task's owner summary, staff brief and reason.
+- **TakeAsIs** — the owner keeps a raised result as it stands with her reason.
+- **TryAgain** — the owner asks the pipeline for one more retry.
+- **Drop** — the owner drops a task with her reason and the checked finding when one is
+  needed.
+- **AddBudget** — the owner extends a run's budget with the same `Budget` value the task's
+  `addBudget` move takes.
+- **Split** — the owner splits a task by meaning and deliverable.
 
-When the owner asks in conversation for a change to a draft waiting for her, that request is
-her send back. Relay `SendBack` with her words, revise the same proposal, and resubmit it as the
-next version. Never open a second proposal to replace the one she asked to change.
+An in-conversation request to change a draft waiting for the owner is her send back, not a
+new proposal: relay `SendBack` with her words, revise the same proposal, and resubmit it as
+the next version. Never open a second proposal to replace the one she asked to change.
+
+Do not relay a session end, a reviewing send back, an acceptance of a Contract proposal, or
+a task review. A stale relay is refused: the move changed after the read the host used.
+Relay again from the current read when the move is still what the owner asks for.
 
 ## The act file
 
@@ -72,6 +90,39 @@ move:
   why: The owner wants the safer method.
 ```
 
+### Remove
+
+```yaml
+# schema: RelayedActDraft
+key: act:remove
+words: The owner does not want this proposal.
+move:
+  _tag: Remove
+  proposal: proposal:direction
+  why: The owner does not want this proposal.
+```
+
+### Start (onboarding activation)
+
+```yaml
+# schema: RelayedActDraft
+key: act:start
+words: The owner accepts the onboarding and wants work to start.
+move:
+  _tag: Start
+```
+
+### Accept
+
+```yaml
+# schema: RelayedActDraft
+key: act:accept
+words: The owner accepts the staffing proposal.
+move:
+  _tag: Accept
+  proposal: proposal:staffing
+```
+
 ### Back (a raised task correction)
 
 ```yaml
@@ -103,17 +154,6 @@ move:
   _tag: TakeAsIs
   task: task:example
   why: The owner accepts the result as it stands.
-```
-
-### TryAgain
-
-```yaml
-# schema: RelayedActDraft
-key: act:try-again
-words: The owner asks for one more local attempt.
-move:
-  _tag: TryAgain
-  task: task:example
 ```
 
 ### Settings
@@ -152,17 +192,21 @@ move:
 
 A relayed drop of a started attempt carries the same `found` observation as a direct drop:
 `Finished`, `NotStarted`, or `Partly`, each with observation evidence that names the artifact it
-observed.
+observed. Dropping a working task asks its staff to stop first; the staff confirms with the
+finding.
 
-### Accept
+### AddBudget
 
 ```yaml
 # schema: RelayedActDraft
-key: act:accept
-words: The owner accepts the staffing proposal.
+key: act:add-budget
+words: The owner adds more room to the run.
 move:
-  _tag: Accept
-  proposal: proposal:staffing
+  _tag: AddBudget
+  task: task:example
+  value:
+    tokens: { _tag: Limited, max: 50000 }
+    minutes: { _tag: Unlimited }
 ```
 
 ### Split
@@ -204,26 +248,29 @@ move:
         why: The check uses the API.
         labels: []
         artifact: { _tag: Named, name: api, instance: api-check }
-  risk: { _tag: Risky, why: The split changes the result's boundary. }
 ```
 
 ## After relay
 
-A direct move applies in the same append as the Act. An ask or a risky split prints the act
-key; the owner can accept, decline, or ask the host to withdraw. `work wait` shows the act and
-its state. An act that was applied records the event number that applied it; a declined act
-keeps the owner's decline distinct from the host's withdrawal.
+Every move applies in the same append as the Act. The applied event number is recorded on
+the act's `Applied` phase; `work wait` shows the act, its spoken words, its move, and the
+event that applied it. A relayed Settings act opens and accepts the Settings draft in the
+same batch; a relayed Start accepts every waiting onboarding draft and advances onboarding
+activation in the same batch. There is no asked act to accept, decline, or withdraw.
 
-The owner may also act on the page. The page and CLI record the same checked act and read the
-same journal.
+The owner's choices are made in conversation with the host. During onboarding the owner may
+also use the page's **Accept and activate** button; it performs the same acceptance and
+activation without a relayed act. After onboarding the page is read-only: it shows the
+waiting proposal change, open questions, and raised or budgeted tasks, and says to tell the
+host.
 
 ## Refusals
 
 - `WrongActor` — only the host relays: the bound host after activation, or the host's live
-  session during onboarding. Only the owner accepts or declines; only the relaying host
-  withdraws its own ask.
+  session during onboarding.
 - `WrongMove` — the move is not legal in the current phase.
-- `Stale` — the read is behind the journal; wait again.
+- `Stale` — the read is behind the journal or the move changed after the read; wait again.
 - `InvalidInput` — the act file or move shape is not checked; read the shapes above.
 - `InvalidEvidence` — a move that needs evidence did not provide a checked observation.
-- `Unavailable` — the move cannot be applied now, for example a task that is not raised.
+- `Unavailable` — the move cannot be applied now, for example a task that is not raised, or
+  a relayed Start outside onboarding.

@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { html } from 'htm/preact'
-import { DateTime, Result, Schema } from 'effect'
-import { reviewInput } from './review-input.ts'
-import type { ProposalReply } from './project-api.ts'
+import { DateTime, Result } from 'effect'
 import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren, taskCarriedResults } from '../../../core/derived/project/task-tree.ts'
@@ -14,7 +12,7 @@ import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { recheckUnaffected } from '../../../core/derived/project/guidance-changes.ts'
 import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudget, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, addBudgetInput, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type ReviewCriterion, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { LineNumber, ItemState, Rationale, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, roleOf, runBudget, runRoot, senderOf, staffByKey, takeAsIsEligibility, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, moveTask, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type ReviewCriterion, type StoredEvent, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -73,30 +71,6 @@ export const taskNextWords = (
   if (task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined)
     return 'the sender reports the finding'
   return OWES_WORDS[taskDuty(task)]
-}
-
-const DROP_FORM_CSS = `.task-drop-form { display:flex; flex-direction:column; align-items:stretch; gap:4px; }
-.task-drop-form .field { flex:none; width:100%; min-width:0; margin:0 0 8px; }
-.task-drop-form input, .task-drop-form textarea, .task-drop-form select { box-sizing:border-box; width:100%; }
-.task-drop-form button { align-self:flex-start; }`
-
-export const dropFindingFromForm = (
-  tag: string, file: string, first: string, last: string, text: string,
-): Result.Result<Of<typeof Found>, Refusal> => {
-  const refusal = () => Result.fail(refuse('InvalidInput', Rationale.make('Use a valid file quote and safe, ordered line numbers.')))
-  if (!/^\d+$/u.test(first) || !/^\d+$/u.test(last)) return refusal()
-  const value = {
-    _tag: tag,
-    evidence: [{
-      source: { _tag: 'None' },
-      observed: {
-        _tag: 'Quote', file: file.trim(),
-        lines: { first: Number(first), last: Number(last) },
-        text: text.trim(),
-      },
-    }],
-  }
-  return Schema.is(Found)(value) ? Result.succeed(value) : refusal()
 }
 
 function FileResult({ file }: {
@@ -205,74 +179,10 @@ function CurrentImages({ files }: {
 export const currentImages = (props: Parameters<typeof CurrentImages>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${CurrentImages} ...${props} key=${key} />`
 
-// Dropping a started task reports what its attempt left, so the drop input carries
-// the same finding a later result would, with the observation that proves it: the
-// file and line the sender looked at, and what they saw there.
-function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
-  readonly requiresFound: boolean
-  readonly requireWhy?: boolean
-  readonly action: 'Drop task' | 'Request drop' | 'Report the finding'
-  readonly onSubmit: (why: string, found?: Of<typeof Found>) => Promise<void>
-}) {
-  const [why, setWhy] = useState('')
-  const [found, setFound] = useState<Of<typeof Found>['_tag'] | ''>('')
-  const [file, setFile] = useState('')
-  const [first, setFirst] = useState('1')
-  const [last, setLast] = useState('1')
-  const [text, setText] = useState('')
-  const [saving, setSaving] = useState(false)
-  const finding = found === '' ? undefined : dropFindingFromForm(found, file, first, last, text)
-  const ready = (!requireWhy || why.trim().length > 0) &&
-    (!requiresFound || (finding !== undefined && Result.isSuccess(finding)))
-  const hasFindingInput = found !== '' || file !== '' || text !== '' || first !== '1' || last !== '1'
-  return html`<form class="review-input task-drop-form" onSubmit=${async (event: Event) => {
-    event.preventDefault()
-    if (!ready || saving) return
-    setSaving(true)
-    try {
-      await onSubmit(why.trim(), requiresFound && finding && Result.isSuccess(finding) ? finding.success : undefined)
-    } finally { setSaving(false) }
-  }}>
-    <style>${DROP_FORM_CSS}</style>
-    ${requiresFound ? html`<label class="field">What did this attempt find?
-      <select value=${found} onChange=${(e: Event) => setFound((e.currentTarget as HTMLSelectElement).value as Of<typeof Found>['_tag'] | '')}>
-        <option value="">Choose a finding</option>
-        <option value="Finished">Finished</option>
-        <option value="NotStarted">NotStarted</option>
-        <option value="Partly">Partly</option>
-      </select></label>
-      <label class="field">File you looked at
-        <input aria-label="File you looked at" value=${file}
-          onInput=${(e: Event) => setFile((e.currentTarget as HTMLInputElement).value)} /></label>
-      <label class="field">First line
-        <input aria-label="First line" value=${first}
-          onInput=${(e: Event) => setFirst((e.currentTarget as HTMLInputElement).value)} /></label>
-      <label class="field">Last line
-        <input aria-label="Last line" value=${last}
-          onInput=${(e: Event) => setLast((e.currentTarget as HTMLInputElement).value)} /></label>
-      <label class="field">What it showed
-        <textarea rows="2" aria-label="What it showed" value=${text}
-          onInput=${(e: Event) => setText((e.currentTarget as HTMLTextAreaElement).value)} /></label>
-      ${hasFindingInput && finding && Result.isFailure(finding)
-        ? html`<p class="error" role="alert">${finding.failure.why}</p>` : null}` : null}
-    ${requireWhy ? html`<label class="field">Why drop this task?
-      <textarea rows="2" aria-label="Why drop this task?" value=${why}
-        onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>` : null}
-    <button class="btn primary" disabled=${saving || !ready}>${action}</button>
-  </form>`
-}
-export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${DropInput} ...${props} key=${key} />`
-
 // The one word for a task's phase on every page surface: the line state, with the one
 // two-word state spelled out. The board row and the task card cannot drift apart.
 export const taskStateWords = (phase: Task['phase']): string =>
   phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag
-
-// The owner's coordination controls (drop, take as is) stay on the card when the human
-// sender owns the task. Task results themselves are always checked by an AI staff role.
-export const ownerCoordinates = (project: Project, task: Task): boolean =>
-  taskMembership(project, task) === 'Current' && senderOf(project, task)?._tag === 'Human'
 
 // The page's observation duty is the one M1 derivation, not the raw lastAttempt: a
 // settled Sent attempt is not announced again. The inherited notice names the nearest
@@ -293,90 +203,19 @@ export const taskObservation = (project: Project, task: Task): TaskObservation =
   return { ownNotice, inherited, waits: observationWaits(project, task) }
 }
 
-// Adding to a run's budget is one checked form wherever the owner may act on a spent run:
-// the task card and the board's compact row. The blank field is Unlimited; a filled one must
-// be a positive whole number, so the checked addBudget input is the only shape sent.
-function AddBudgetForm({ project, task, limit, submit }: {
-  readonly project: Project
-  readonly task: Task
-  readonly limit: Budget
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-}) {
-  const [budgetTokens, setBudgetTokens] = useState('')
-  const [budgetMinutes, setBudgetMinutes] = useState('')
-  const [failure, setFailure] = useState<Refusal | null>(null)
-  const addBudget = async () => {
-    const rawTokens = budgetTokens.trim()
-    const rawMinutes = budgetMinutes.trim()
-    const tokens = Number(rawTokens)
-    const minutes = Number(rawMinutes)
-    if ((rawTokens !== '' && (!Number.isSafeInteger(tokens) || tokens < 1)) ||
-        (rawMinutes !== '' && (!Number.isSafeInteger(minutes) || minutes < 1)) ||
-        (rawTokens === '' && rawMinutes === '')) {
-      setFailure(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
-      return
-    }
-    const input = addBudgetInput.make({
-      value: {
-        tokens: rawTokens === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: TokenCount.make(tokens) },
-        minutes: rawMinutes === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
-      },
-    })
-    const result = await submit({ line: 'Task', key: task.key, read: project.read, _tag: 'addBudget', move: 'addBudget', input })
-    setFailure(Result.isFailure(result) ? result.failure : null)
-  }
-  return html`<form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
-    ${limit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
-      <input aria-label="Tokens to add" value=${budgetTokens}
-        onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
-    ${limit.minutes._tag === 'Limited' ? html`<label class="field">Minutes to add
-      <input aria-label="Minutes to add" value=${budgetMinutes}
-        onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
-    <button type="submit">Add budget</button>
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
-  </form>`
-}
-export const addBudgetForm = (props: Parameters<typeof AddBudgetForm>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${AddBudgetForm} ...${props} key=${key} />`
+// The owner's decisions on a task are read-only on the page: the owner tells the host, and
+// the host relays the checked act. The choices follow the same eligibility rules the task line
+// and the board's owner list use, never invented by the card.
+export const ownerCoordinates = (project: Project, task: Task): boolean =>
+  taskMembership(project, task) === 'Current' && senderOf(project, task)?._tag === 'Human'
 
-// The owner's controls on a task, in one place: take as is, add budget, drop, or the one
-// finding that settles an owner's drop. The task card and the board's your-turn row draw the
-// same checked forms; neither invents a move the task line does not owe.
-function TaskControls({ project, task, history, events, now, submit, compact }: {
-  readonly project: Project
-  readonly task: Task
-  readonly history: History
-  readonly events: readonly StoredEvent[]
-  readonly now: Of<typeof Timestamp>
-  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
-  readonly compact: boolean
-}) {
-  const { phase } = task
-  const [failure, setFailure] = useState<Refusal | null>(null)
-  const [chosen, setChosen] = useState<'budget' | 'takeAsIs' | 'drop' | null>(null)
-  if (submit === null) return null
-  const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
-    const line = { line: 'Task' as const, key: task.key, read: project.read }
-    if (move === 'drop' && phase._tag === 'Dropped') {
-      // A dropped task's move is the missing finding itself; the recorded reason stands.
-      if (found === undefined) {
-        setFailure(refuse('InvalidInput', Rationale.make('Report the finding that settles the drop.')))
-        return
-      }
-      const result = await submit({ ...line, _tag: 'drop', move: 'drop', input: { why: phase.why, found } })
-      setFailure(Result.isFailure(result) ? result.failure : null)
-      return
-    }
-    const result = move === 'takeAsIs'
-      ? await submit({ ...line, _tag: 'takeAsIs', move: 'takeAsIs', input: { why: Rationale.make(why) } })
-      : await submit({ ...line, _tag: 'drop', move: 'drop', input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
-    setFailure(Result.isFailure(result) ? result.failure : null)
-  }
-  const current = taskMembership(project, task) === 'Current'
-  if (!current) return null
+export const ownerDecisionWords = (
+  project: Project, task: Task, history: History, events: readonly StoredEvent[],
+  now: Of<typeof Timestamp>,
+): readonly Of<typeof Rationale>[] => {
+  if (taskMembership(project, task) !== 'Current') return []
+  const phase = task.phase
   const raised = phase._tag === 'Raised' ? phase : undefined
-  // The caller supplies the page's current clock, so a spent minute budget surfaces its Add
-  // budget form without waiting for another journal event.
   const budgetRoot = runRoot(project, task)
   const rootBudget = budgetRoot === task && (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
     runBudget(task) !== undefined
@@ -389,66 +228,23 @@ function TaskControls({ project, task, history, events, now, submit, compact }: 
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
   const ownerMayAct = ownerCoordinates(project, task)
-  const sender = senderOf(project, task)
-  const senderStaff = sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
-  const senderAction = phase._tag === 'Dropped' ? 'report the finding'
-    : drop === 'Request' ? 'request the drop' : 'drop this task'
-  // Take as is needs a retained result; without one a raise offers only Add budget and Drop.
   const mayTakeAsIs = raised !== undefined && takeAsIsEligibility(raised) === 'Allowed'
   const mayAddBudget = budgetLimit !== undefined &&
     ((raised !== undefined && raisedReason(raised) === 'Budget') || spentUnraised)
   const mayDrop = drop !== 'Unavailable' && ownerMayAct
-  // The board's card offers the owner's choices as one row. A choice opens only its own
-  // fields; the task detail keeps every form open beside the record it changes.
-  if (compact) {
-    const form = chosen === 'budget' && budgetLimit !== undefined
-      ? addBudgetForm({ project, task, limit: budgetLimit, submit })
-      : chosen === 'takeAsIs' && mayTakeAsIs
-        ? reviewInput({ label: 'Why accept the finished result?', action: 'Take as is',
-          onSubmit: (why: string) => choose('takeAsIs', why) })
-        : chosen === 'drop' && mayDrop
-          ? dropInput({ requiresFound: dropRequiresFinding(project, task),
-            requireWhy: phase._tag !== 'Dropped',
-            action: phase._tag === 'Dropped' ? 'Report the finding'
-              : drop === 'Request' ? 'Request drop' : 'Drop task',
-            onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })
-          : null
-    return html`<div class="task-controls compact">
-      ${chosen === null ? html`<div class="raise-choices" role="group" aria-label="Your choice">
-        ${mayAddBudget ? html`<button type="button" class="btn" onClick=${() => setChosen('budget')}>Add budget</button>` : null}
-        ${mayTakeAsIs ? html`<button type="button" class="btn" onClick=${() => setChosen('takeAsIs')}>Take as is</button>` : null}
-        ${mayDrop ? html`<button type="button" class="btn" onClick=${() => setChosen('drop')}>Drop</button>` : null}
-      </div>` : form}
-      ${failure ? html`<p role="alert">${failure.why}</p>` : null}
-    </div>`
-  }
-  return html`<div class="task-controls">
-    ${mayTakeAsIs ? html`
-      ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
-    ` : null}
-    ${mayAddBudget && budgetLimit !== undefined
-      ? addBudgetForm({ project, task, limit: budgetLimit, submit }) : null}
-    ${mayDrop ? html`
-      ${dropInput({ requiresFound: dropRequiresFinding(project, task),
-        requireWhy: phase._tag !== 'Dropped',
-        action: phase._tag === 'Dropped' ? 'Report the finding'
-          : drop === 'Request' ? 'Request drop' : 'Drop task',
-        onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
-    ` : null}
-    ${drop !== 'Unavailable' && !ownerMayAct && senderStaff
-      ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
-  </div>`
+  return [
+    ...(mayAddBudget ? [Rationale.make('add budget')] : []),
+    ...(mayTakeAsIs ? [Rationale.make('take the result as is')] : []),
+    ...(mayDrop ? [Rationale.make(phase._tag === 'Dropped' ? 'report the finding'
+      : drop === 'Request' ? 'request a drop' : 'drop the task')] : []),
+  ]
 }
-export const taskControls = (props: Parameters<typeof TaskControls>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${TaskControls} ...${props} key=${key} />`
 
-function TaskPanelBody({ task, project, history, events, submit, embedded, now }: {
+function TaskPanelBody({ task, project, history, events, embedded, now }: {
   readonly task: Task
   readonly project: Project
   readonly history: History
   readonly events: readonly StoredEvent[]
-  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
   readonly embedded: boolean
   readonly now: Of<typeof Timestamp>
 }) {
@@ -480,10 +276,26 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
   const unsettled = unsettledAttempt(task)
   const { ownNotice, inherited, waits } = taskObservation(project, task)
   const carried = taskCarriedResults(project, task)
-  // A relayed act that decided this task is part of its history, not a board column. An Asked
-  // act is the owner's wait and lives in Your turn; the rest read here with their real effect.
-  const acts = [...project.acts.values()].filter((act) =>
-    act.phase._tag !== 'Asked' && moveTask(act.move) === task.key)
+  // A relayed act that decided this task is part of its history, not a board column; every
+  // relayed act applies at once, so each reads here with its real effect.
+  const acts = [...project.acts.values()].filter((act) => moveTask(act.move) === task.key)
+  const ownerStep = availableSteps(project, project.owner, events, now, history)
+    .some((candidate) => candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
+  const budgetRoot = runRoot(project, task)
+  const budgetMeter = runBudgetStatus(project, task, events, now, history)
+  const spentUnraised = budgetRoot === task &&
+    (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
+    runBudget(task) !== undefined && budgetMeter.spent._tag === 'Used'
+  const budgetChoice = ownerStep && (spentUnraised || (raised !== undefined && raisedReason(raised) === 'Budget'))
+  const decisions = ownerDecisionWords(project, task, history, events, now)
+  const drop = phase._tag === 'Dropped'
+    ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
+    : taskDropDisposition(project, task)
+  const ownerMayAct = ownerCoordinates(project, task)
+  const sender = senderOf(project, task)
+  const senderStaff = sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
+  const senderAction = phase._tag === 'Dropped' ? 'report the finding'
+    : drop === 'Request' ? 'request the drop' : 'drop this task'
   const priorCompletions = [...history.completed.entries()]
     .filter(([, completion]) => completion.task === task.key)
     .map(([doneIn, completion]) => ({ ...completion.result, doneIn }))
@@ -514,11 +326,10 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       · next: ${taskNextWords(project, task, events ?? [], now, history)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
-      const root = runRoot(project, task)
-      const run = root.run
+      const run = budgetRoot.run
       if (run._tag !== 'Run') return null
-      const meter = events === undefined ? undefined : runBudgetStatus(project, task, events, now, history)
-      const limitWords = meter === undefined ? '' : [
+      const meter = budgetMeter
+      const limitWords = [
         meter.limit.tokens._tag === 'Limited' ? `${meter.limit.tokens.max} tokens` : 'unlimited tokens',
         meter.limit.minutes._tag === 'Limited' ? `${meter.limit.minutes.max}m` : 'unlimited minutes',
       ].join(' · ')
@@ -529,10 +340,13 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       return html`<p class="run-facts">
         Run basis: ${run.basis._tag === 'Previous' ? run.basis.task : 'None'}
         · Run budget: ${budgetWords} · Run concurrency: ${run.concurrency}
-        ${meter === undefined ? null
-          : ` · budget ${meter.used.tokens} tokens, ${meter.used.minutes}m used · limit ${limitWords}${meter.spent._tag === 'Used' ? ' spent' : ''}`}
+        · budget ${meter.used.tokens} tokens, ${meter.used.minutes}m used · limit ${limitWords}${meter.spent._tag === 'Used' ? ' spent' : ''}
       </p>`
     })()}
+    ${budgetChoice ? html`<section aria-label="Budget spent">
+      <h4>Budget spent</h4>
+      <p>The run spent its budget. Tell the host what you decide${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
+    </section>` : null}
     <details>
       <summary>Task brief</summary>
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
@@ -681,15 +495,22 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
           </details>`
         : proposal?.phase._tag === 'Drafting' && proposal.phase.feedback._tag === 'Owner'
           ? html`<p class="muted">The owner returned this fix: ${proposal.phase.feedback.why}</p>` : null}
+      <p class="muted">Tell the host what you decide about this raise${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
     </section>` : null}
     ${pending ? html`<p role="status">${pending.reason._tag === 'Budget'
       ? `Stop requested · run budget spent · ${pending.why}`
       : `Stop requested · dropped by sender · ${pending.why}`}</p>` : null}
-    ${submit ? taskControls({ project, task, history, events, now, submit, compact: false }) : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
-    ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
+    ${phase._tag === 'Dropped' ? html`<section aria-label="Dropped task"><h4>Dropped</h4>
+      <p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
-        ${phase.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}` : null}
+        ${phase.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
+      ${unsettled !== undefined ? html`<p class="muted">Tell the host what you found to settle the drop.</p>` : null}
+    </section>` : null}
+    ${decisions.length && !budgetChoice && !raised && !(phase._tag === 'Dropped' && unsettled !== undefined)
+      ? html`<p class="muted tell-host">Tell the host what you decide: ${decisions.join(', ')}.</p>` : null}
+    ${drop !== 'Unavailable' && !ownerMayAct && senderStaff
+      ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
     </div>`
   // A board row draws its own head and opens the body under it; the standalone card keeps both.
   return embedded ? html`<div class="task-detail">${body}</div>` : html`<article class=${parentOf(project, task.key) ? 'card task inside' : 'card task'} aria-label=${task.name} id=${task.key}>
@@ -701,14 +522,13 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
 }
 
 // A quiet run with a minute budget ticks against the current clock, not only the last
-// journal event, so a spent run surfaces its Add budget form without waiting for a write. Only
+// journal event, so a spent run surfaces its due step without waiting for a write. Only
 // the ticking body holds the clock hook; a task with no minute budget renders directly.
-function LiveTaskPanel({ task, project, history, events, submit, embedded }: {
+function LiveTaskPanel({ task, project, history, events, embedded }: {
   readonly task: Task
   readonly project: Project
   readonly history: History
   readonly events: readonly StoredEvent[]
-  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
   readonly embedded: boolean
 }): ReturnType<typeof html> {
   const [now, setNow] = useState<Of<typeof Timestamp>>(() => DateTime.makeUnsafe(Date.now()))
@@ -717,20 +537,19 @@ function LiveTaskPanel({ task, project, history, events, submit, embedded }: {
     const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
     return () => clearInterval(timer)
   }, [])
-  return TaskPanelBody({ task, project, history, events, submit, embedded, now })
+  return TaskPanelBody({ task, project, history, events, embedded, now })
 }
 
-function TaskPanel({ task, project, history, events, submit, embedded }: {
+function TaskPanel({ task, project, history, events, embedded }: {
   readonly task: Task
   readonly project: Project
   readonly history: History
   readonly events: readonly StoredEvent[]
-  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
   readonly embedded: boolean
 }): ReturnType<typeof html> {
   const hasMinuteBudget = runBudget(runRoot(project, task))?.minutes._tag === 'Limited'
-  if (!hasMinuteBudget) return TaskPanelBody({ task, project, history, events, submit, embedded, now: DateTime.makeUnsafe(Date.now()) })
-  return liveTaskPanel({ task, project, history, events, submit, embedded })
+  if (!hasMinuteBudget) return TaskPanelBody({ task, project, history, events, embedded, now: DateTime.makeUnsafe(Date.now()) })
+  return liveTaskPanel({ task, project, history, events, embedded })
 }
 export const liveTaskPanel = (props: Parameters<typeof LiveTaskPanel>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${LiveTaskPanel} ...${props} key=${key} />`

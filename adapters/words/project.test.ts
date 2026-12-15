@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
-import { Proposal, Staff } from '../../core/schema/project.ts'
+import {
+  Proposal, ProposalKey, Rationale, RelayedAct, TokenCount, TaskKey, Staff,
+} from '../../core/schema/project.ts'
 import { journalGuidance } from '../../core/services/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import {
-  proposalStateWords, projectIntroductionWords, staffInstructionLabel, staffInstructionWords, withStaffBrief,
+  actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, staffInstructionLabel,
+  staffInstructionWords, withStaffBrief,
 } from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
@@ -58,4 +61,30 @@ test('a None staff brief prints no custom instruction and adds no blank line', a
   }))
   expect(none).not.toContain('Custom instruction')
   expect(present.split('\n').filter((line) => line !== `Custom instruction: ${text}`).join('\n')).toBe(none)
+})
+
+test('relayed act words name every new move and state the applied event without a risk line', async () => {
+  const project = await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    return (yield* create(journal)).state
+  }))))
+  const proposal = ProposalKey.make('proposal:example')
+  expect(actMoveWords({ _tag: 'Start' })).toBe('Accept and activate the onboarding drafts')
+  expect(actMoveWords({ _tag: 'Remove', proposal, why: Rationale.make('It is not needed.') }))
+    .toBe('Remove proposal proposal:example: It is not needed.')
+  expect(actMoveWords({
+    _tag: 'AddBudget', task: TaskKey.make('task:example'),
+    value: { tokens: { _tag: 'Limited', max: TokenCount.make(50) }, minutes: { _tag: 'Unlimited' } },
+  })).toBe('Add budget to task task:example')
+  const act = Schema.decodeUnknownSync(RelayedAct)({
+    key: 'act:example', move: { _tag: 'Start' }, words: 'The owner started the project.',
+    relayedBy: 'session:' + '1'.repeat(32), askedIn: 2,
+    phase: { _tag: 'Applied', in: 4 }, changedIn: 2,
+  })
+  const words = relayedActWords(project, act)
+  expect(words).toContain('Relayed act act:example · Applied')
+  expect(words).toContain('Move: Accept and activate the onboarding drafts')
+  expect(words).toContain('Applied in event 4')
+  expect(words).not.toContain('Risk')
+  expect(words).not.toContain('Asked')
 })

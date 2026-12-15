@@ -3,7 +3,7 @@
 // Read that record right after the start, before the test removes its temporary folder; stop the
 // recorded unit (best effort) and pid, and prove the pid dead. `watchPageServers` fails any test
 // that leaves one tracked.
-import { afterEach } from 'bun:test'
+import { afterAll, afterEach } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pageUnit } from '../adapters/live/project-page.ts'
@@ -42,8 +42,10 @@ const waitDead = (pid: number) => {
 const stopUnit = (dir: string, area: string) => {
   const systemctl = Bun.which('systemctl')
   if (systemctl === null) return
-  Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, nameOf(area))],
-    { stdout: 'ignore', stderr: 'ignore' })
+  try {
+    Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, nameOf(area))],
+      { stdout: 'ignore', stderr: 'ignore', timeout: 5000 })
+  } catch {}
 }
 
 // Call after the page answered its start, while its record still exists. Pass the project's
@@ -83,7 +85,29 @@ export const stopPageServer = (db: string, dir?: string): void => {
   tracked.delete(area)
 }
 
+const forceStopAll = (): void => {
+  for (const [area, saved] of tracked) {
+    const pids = new Set<number>(saved.pids)
+    for (const file of recordFiles(area)) {
+      const record = readRecord(file)
+      if (record) pids.add(record.pid)
+      try { unlinkSync(file) } catch {}
+    }
+    for (const pid of pids) {
+      try { process.kill(pid, 'SIGKILL') } catch {}
+    }
+  }
+  tracked.clear()
+}
+
+let exitHookInstalled = false
 export const watchPageServers = (): void => {
+  if (!exitHookInstalled) {
+    exitHookInstalled = true
+    // Last-resort cleanup if the runner ends the worker without running hooks (an uncaught
+    // protocol error or a killed test process). Tests still stop their own servers in finally.
+    process.once('exit', forceStopAll)
+  }
   afterEach(() => {
     const pending = [...tracked.keys()]
     if (pending.length === 0) return
@@ -93,5 +117,14 @@ export const watchPageServers = (): void => {
     }
     throw new Error('A test started a Project page and did not stop it: ' +
       pending.join(', ') + (failures.length ? ' (' + failures.join('; ') + ')' : ''))
+  })
+  afterAll(() => {
+    const pending = [...tracked.keys()]
+    if (pending.length === 0) return
+    const failures: string[] = []
+    for (const db of pending) {
+      try { stopPageServer(db) } catch (error) { failures.push(String(error)) }
+    }
+    if (failures.length) throw new Error('A Project page could not be stopped: ' + failures.join('; '))
   })
 }

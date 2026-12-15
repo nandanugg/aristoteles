@@ -325,10 +325,11 @@ budget and concurrency bound the generated work.
 
 A task with no run (`run: { _tag: None }`) has no limit. With a run, an item start is refused
 when the run's reported tokens reach the budget or its wall time does. The engine raises the
-run with cause `Budget`, and the owner extends it with
-`work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`, takes a retained result as is,
-or drops the run. An added Budget is additive: either field may be zero, but not both. The
-run's budget meter is an `Availability` tag: `Available` until a limit is reached, then `Used`.
+run with cause `Budget`; the owner tells the host, which relays `AddBudget` with the new
+`value: { tokens, minutes }` (work guide relay), takes a retained result as is, or drops the
+run. The page shows the wait read-only and says to tell the host. An added Budget is additive:
+either field may be zero, but not both. The run's budget meter is an `Availability` tag:
+`Available` until a limit is reached, then `Used`.
 
 ## Item state
 

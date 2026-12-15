@@ -135,9 +135,11 @@ test('the served page draws a staffing-proposal question on Onboarding and Waits
     const stepper = browser.page.locator('.stepper')
     const questions = browser.page.locator('section.onboarding-questions')
     await questions.waitFor()
-    const onboardingForm = questions.getByRole('form', { name: 'Which staffing plan?' })
-    await onboardingForm.waitFor()
-    await onboardingForm.getByText('Proposal · Staffing', { exact: true }).waitFor()
+    const onboardingCard = questions.getByRole('article', { name: 'Which staffing plan?' })
+    await onboardingCard.waitFor()
+    await onboardingCard.getByText('Proposal · Staffing', { exact: true }).waitFor()
+    expect(await onboardingCard.innerText()).toContain('To answer, tell the host.')
+    expect(await questions.locator('form, input, select, textarea, button').count()).toBe(0)
     expect(await browser.page.evaluate(() => {
       const asked = document.querySelector('.onboarding-questions')
       const steps = document.querySelector('.stepper')
@@ -145,32 +147,34 @@ test('the served page draws a staffing-proposal question on Onboarding and Waits
         (asked.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
     })).toBe(true)
 
-    // The same card on the Waits screen reads the proposal too; both call sites used to
-    // omit the project prop and threw during render.
+    // The same read-only card on the Waits screen reads the proposal too; both call sites
+    // used to omit the project prop and threw during render.
     await browser.page.getByRole('button', { name: /^Waits for you/u }).click()
-    const waitForm = browser.page.getByRole('form', { name: 'Which staffing plan?' })
-    await waitForm.waitFor()
-    await waitForm.getByText('Proposal · Staffing', { exact: true }).waitFor()
+    const waitCard = browser.page.getByRole('article', { name: 'Which staffing plan?' })
+    await waitCard.waitFor()
+    await waitCard.getByText('Proposal · Staffing', { exact: true }).waitFor()
+    expect(await waitCard.innerText()).toContain('To answer, tell the host.')
     await browser.page.getByText('on Staffing arrangement', { exact: false }).waitFor()
+    expect(await browser.page.locator('form, input, select, textarea').count()).toBe(0)
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
 
     await browser.page.getByRole('button', { name: 'Onboarding', exact: true }).click()
     await browser.page.getByRole('heading', { name: /Set up /u }).waitFor()
     await stepper.waitFor()
-    await onboardingForm.waitFor()
+    await onboardingCard.waitFor()
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
     // The Waits screen still carries the question after the redraw.
     await browser.page.getByRole('button', { name: /^Waits for you/u }).click()
-    await waitForm.waitFor()
+    await waitCard.waitFor()
     await Bun.sleep(150)
-    expect(await waitForm.count()).toBe(1)
+    expect(await waitCard.count()).toBe(1)
   } finally {
     await project.close()
   }
 }, 90_000)
 
-test('a stale owner choice refreshes the served page and keeps the refusal', async () => {
-  const project = await projectPage('stale')
+test('a host-side answer refreshes the served page once the poll resumes', async () => {
+  const project = await projectPage('refresh')
   let releaseEvents
   try {
     const token = await project.start()
@@ -181,11 +185,14 @@ test('a stale owner choice refreshes the served page and keeps the refusal', asy
       expects: { _tag: 'ShortAnswer' }, owner: { _tag: 'Project' },
     })
     await ok(['question', 'owner', '--on=' + (await project.snapshot()).project.read, '--file=question.yaml'], token)
-    const form = browser.page.getByRole('form', { name: question })
-    await form.waitFor()
+    const card = browser.page.getByRole('article', { name: question })
+    await card.waitFor()
+    expect(await card.innerText()).toContain('To answer, tell the host.')
+    expect(await card.locator('form, input, select, textarea, button').count()).toBe(0)
     const before = (await project.snapshot()).project.read
 
-    // Hold the event poll: only the submission's own refresh can move the page from here.
+    // Hold the event poll: the page still reads the earlier state while the owner answers
+    // through the host (the owner's words arrive through the journal route).
     let eventsHeld
     const held = new Promise((resolve) => { eventsHeld = resolve })
     const released = new Promise((resolve) => { releaseEvents = resolve })
@@ -196,7 +203,6 @@ test('a stale owner choice refreshes the served page and keeps the refusal', asy
     })
     await held
 
-    // The owner answers outside the page. The page still reads the earlier state.
     const external = await project.post({
       read: before, line: 'Question', owner: { _tag: 'Project' }, key: 'question:stale',
       move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'The host’s wording.' } },
@@ -206,27 +212,12 @@ test('a stale owner choice refreshes the served page and keeps the refusal', asy
     expect(after).toBeGreaterThan(before)
     expect(await browser.readNow()).toBe(before)
 
-    await form.getByRole('textbox', { name: 'Answer' }).fill('The page’s older wording.')
-    await form.getByRole('button', { name: 'Answer', exact: true }).click()
-
-    // The 409's submission path fetches the snapshot and replaces the fold before it returns.
-    await browser.read(after)
-    await form.waitFor({ state: 'hidden' })
-    const banner = browser.page.locator('#page-refusal')
-    const refusal = browser.page.locator('[data-page-refusal-text]')
-    await banner.waitFor()
-    expect(await refusal.textContent()).toContain('The addressed record changed after it was read.')
-    expect(await browser.page.locator('.page-status').textContent()).toBe('')
-
-    // The next poll does not erase the refusal.
     releaseEvents()
-    await Bun.sleep(200)
-    expect(await banner.isVisible()).toBe(true)
-    expect(await refusal.textContent()).toContain('The addressed record changed after it was read.')
+    releaseEvents = undefined
+    await browser.read(after)
+    await card.waitFor({ state: 'hidden' })
+    expect(await browser.page.locator('.page-status').textContent()).toBe('')
     expect(await browser.readNow()).toBeGreaterThanOrEqual(after)
-
-    await browser.page.getByRole('button', { name: 'Dismiss', exact: true }).click()
-    await banner.waitFor({ state: 'hidden' })
   } finally {
     releaseEvents?.()
     await project.close()
@@ -268,7 +259,7 @@ test('a render error is named on the page and the next poll draws it again', asy
     const observed = await browser.page.evaluate((text) => ({
       read: Number(document.querySelector('#app')?.getAttribute('data-read') ?? 0),
       status: document.querySelector('.page-status')?.textContent ?? '',
-      card: [...document.querySelectorAll('form')].some((form) => form.getAttribute('aria-label') === text),
+      card: [...document.querySelectorAll('article.question')].some((card) => card.getAttribute('aria-label') === text),
     }), text)
     if (observed.read >= after) {
       expect(observed.card).toBe(true)
@@ -282,7 +273,7 @@ test('a render error is named on the page and the next poll draws it again', asy
     // The next poll retries the same fold; once the draw succeeds the read and the card arrive.
     await browser.page.evaluate(() => { window.__breakDraw = false })
     await browser.read(after)
-    await browser.page.getByRole('form', { name: text }).waitFor()
+    await browser.page.getByRole('article', { name: text }).waitFor()
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
   } finally {
     await project.close()

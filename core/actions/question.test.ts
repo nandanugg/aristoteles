@@ -4,19 +4,17 @@ import { cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
 
 import { projectQuestionWords, questionAddressText } from '../../adapters/words/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
-import { answerFromForm, questionAnswerSubmission } from '../../adapters/web/app/project-question.ts'
 import { projectSnapshot } from '../../adapters/web/project.ts'
 import { startSession, create, open, owner, session, staff, staffInput, subscription, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { answerYaml, cliQuestion, ownerAuthority, pageQuestion, questionKey, readRefusal, staffAuthorityOf, shortAnswer } from '../../src/store/question.probe.ts'
 import { resultInput, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { nextStep, questionsFor } from '../derived/project/next-step.ts'
-import { staffedIn, Answer, AnswerKind, OptionIndex, ProposalKey, Question, QuestionKey, ReadPosition, StaffingPlan, StaffSessionKey, Submission, type Of, type QuestionSubmission, type Project } from '../schema/project.ts'
+import { staffedIn, Answer, OptionIndex, ProposalKey, Question, QuestionKey, ReadPosition, StaffingPlan, StaffSessionKey, Submission, type Of, type QuestionEvent, type QuestionSubmission, type Project } from '../schema/project.ts'
 import { observeSession, readOpenProject } from './staff-session.ts'
 import { readPosition } from '../state/project.ts'
 
 const fromWire = Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })
 const asAnswer = Schema.decodeUnknownSync(Answer)
-const asKind = Schema.decodeUnknownSync(AnswerKind)
 const openForStaff = (path: string) => Effect.gen(function* () {
   const journal = yield* open(path)
   const created = yield* create(journal)
@@ -34,6 +32,9 @@ const needed = (project: Project) => {
   return question
 }
 const failure = (code: string) => ({ _tag: 'Failure', failure: { code } })
+const answerSubmission = (
+  owner: QuestionEvent['owner'], key: Of<typeof QuestionKey>, read: Of<typeof ReadPosition>, answer: Answer,
+): Submission => ({ read, line: 'Question', owner, key, _tag: 'answer', move: 'answer', input: { answer } })
 
 test('CLI and page see the same owed question, enforce the recipient, and append the answer once', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -68,7 +69,7 @@ test('CLI and page see the same owed question, enforce the recipient, and append
     expect(readRefusal(yield* Effect.promise(() => wrong.json())).code).toBe('WrongActor')
     expect(yield* journal.eventsAfter(project.read)).toEqual([])
     const response = yield* pageQuestion(journal, staffAuthorityOf(),
-      questionAnswerSubmission(projectQuestion, project.read, asAnswer({ _tag: 'ShortAnswer', text: 'Accepted' })))
+      answerSubmission(projectQuestion.owner, projectQuestion.key, project.read, asAnswer({ _tag: 'ShortAnswer', text: 'Accepted' })))
     expect(response.status).toBe(200)
     const updated = Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => response.json())))
     expect(updated?.questions.get(questionKey)?.state).toMatchObject({
@@ -89,7 +90,7 @@ test('wrong shapes and retired or stale staff sessions refuse before writing', (
     const cli = yield* Effect.result(cliQuestion(journal, staffAuthorityOf(), 'answer', projectAddress,
       project.read, Bun.YAML.stringify(shape)))
     const page = yield* pageQuestion(journal, staffAuthorityOf(),
-      questionAnswerSubmission(projectQuestion, project.read, asAnswer(shape)))
+      answerSubmission(projectQuestion.owner, projectQuestion.key, project.read, asAnswer(shape)))
     expect(cli).toMatchObject(failure('InvalidInput'))
     expect(readRefusal(yield* Effect.promise(() => page.json())).code).toBe('InvalidInput')
     expect(yield* journal.eventsAfter(project.read)).toEqual([])
@@ -132,7 +133,7 @@ test('the host consults the owner on a particular staffing draft basis', () => w
     const firstAddress = questionAddressText(address(questionKey))
     expect(first.state.questions.size).toBe(0)
     expect(first.state.proposals.get(line.key)?.questions.get(questionKey)?.state._tag).toBe('Open')
-    const send = { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } } }
+    const send = { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } }
     expect(yield* Effect.result(cliProposal(journal, first.state, send))).toMatchObject(failure('Stale'))
     const firstAnswer = yield* cliQuestion(journal, ownerAuthority, 'answer', firstAddress, first.state.read, answerYaml('Keep two slots.'))
     expect(yield* Effect.result(cliProposal(journal, first.state, send))).toMatchObject(failure('Stale'))
@@ -148,7 +149,7 @@ test('the host consults the owner on a particular staffing draft basis', () => w
     expect(questionsFor(latest.state, owner).map(({ question, owner }) => ({ line: 'Question', owner, key: question.key }))).toEqual([address(laterKey)])
     expect(yield* Effect.result(cliQuestion(journal, ownerAuthority, 'answer', firstAddress, latest.state.read,
       answerYaml('old draft')))).toMatchObject(failure('Stale'))
-    const reply = yield* pageQuestion(journal, ownerAuthority, questionAnswerSubmission(address(laterKey), latest.state.read,
+    const reply = yield* pageQuestion(journal, ownerAuthority, answerSubmission(address(laterKey).owner, address(laterKey).key, latest.state.read,
       asAnswer({ _tag: 'ShortAnswer', text: 'Keep one slot.' })))
     expect(reply.status).toBe(200)
     const answered = yield* readOpenProject(journal)
@@ -181,7 +182,7 @@ test('task and project questions with the same key stay scoped through a task mo
     expect(yield* Effect.result(cliQuestion(journal, staffAuthorityOf(), 'answer', questionKey,
       reported.state.read, answerYaml('missing owner')))).toMatchObject(failure('InvalidInput'))
 
-    const reply = yield* pageQuestion(journal, staffAuthorityOf(), questionAnswerSubmission(taskQuestion, reported.state.read,
+    const reply = yield* pageQuestion(journal, staffAuthorityOf(), answerSubmission(taskQuestion.owner, taskQuestion.key, reported.state.read,
       asAnswer({ _tag: 'ShortAnswer', text: 'Task answer' })))
     expect(reply.status).toBe(200)
     const state = Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => reply.json())))
@@ -193,27 +194,3 @@ test('task and project questions with the same key stay scoped through a task mo
     expect(page.current()).toEqual(yield* readOpenProject(yield* open(path, 'Read')))
   }))),
 ))
-
-test('browser controls produce the shared checked form for text, options and matrices', () => {
-  const values = (fields: readonly (readonly [string, string])[]) => {
-    const data = new FormData()
-    for (const [key, value] of fields) data.append(key, value)
-    return data
-  }
-  expect(answerFromForm(asKind(shortAnswer), values([['answer-0', 'text']]))).toMatchObject({ _tag: 'ShortAnswer', text: 'text' })
-  expect(answerFromForm(asKind(shortAnswer), values([['answer-0', 'line one\nline two']]))).toBeNull()
-  expect(answerFromForm(asKind({ _tag: 'Markdown' }), values([['answer-0', '# Title\n\nA paragraph.']])))
-    .toMatchObject({ _tag: 'Markdown', text: '# Title\n\nA paragraph.' })
-  const single = asKind({ _tag: 'OneChoice', options: ['A', 'B'] })
-  expect(answerFromForm(single, values([['answer-0', '1']]))).toMatchObject({ _tag: 'OneChoice', picked: 1 })
-  expect(answerFromForm(single, values([['answer-0', '2']]))).toBeNull()
-  const multiple = asKind({ _tag: 'ManyChoices', options: ['A', 'B'] })
-  expect(answerFromForm(multiple, values([['answer-0', '1'], ['answer-0', '0']])))
-    .toMatchObject({ _tag: 'ManyChoices', picked: [0, 1] })
-  expect(answerFromForm(multiple, values([]))).toBeNull()
-  expect(answerFromForm(multiple, values([['answer-0', '2']]))).toBeNull()
-  const matrix = asKind({ _tag: 'Matrix', rows: ['A', 'B'], columns: ['Yes', 'No'] })
-  expect(answerFromForm(matrix, values([['answer-0', '1'], ['answer-1', '0']])))
-    .toMatchObject({ _tag: 'Matrix', cells: [1, 0] })
-  expect(answerFromForm(matrix, values([['answer-0', '1']]))).toBeNull()
-})

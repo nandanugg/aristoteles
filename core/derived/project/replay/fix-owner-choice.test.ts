@@ -7,7 +7,7 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { projectEvents, projectSnapshot, projectSubmission } from '../../../../adapters/web/project.ts'
 import { open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../../src/store/question.probe.ts'
-import { cliProposal, evidence, settingsValue } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, evidence, majorRisk, minorRisk, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, resultInput, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -15,6 +15,7 @@ import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { Direction, Brief, ModelName, ProposalEvent, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, copyProjectGuidance, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
+import { noHistory } from '../../../state/history.ts'
 import { applyProposalMove } from '../../../state/proposal.ts'
 import { nextStep } from '../next-step.ts'
 import { ownerWaits } from '../owner-waits.ts'
@@ -58,14 +59,14 @@ const taskMove = (journal: Journal, project: Project, move: 'takeAsIs' | 'drop',
     : { ...taskLine, move, read: project.read, input: { why } }
   return owner ? ownerInput(journal, input) : staffInput(journal, input)
 }
-const reviewFixCommitted = (journal: Journal, project: Project) => Effect.gen(function* () {
+const reviewFixCommitted = (journal: Journal, project: Project, risk: 'Minor' | 'Major' = 'Major') => Effect.gen(function* () {
   const draft = project.proposals.get(proposalLine.key)
   const live = project.sessions.get(session.key)
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix review duty')
   const { state } = yield* assignProposalReview(journal, draft, live, project.read)
   return yield* cliProposal(journal, state, { ...proposalLine, move: 'review', input: {
-    facts: evidence('Holds', draft.subject.value._tag,
-      draft.subject._tag === 'Fix' ? draft.subject.risk : undefined),
+    facts: evidence('Holds', draft.subject.value._tag),
+    risk: risk === 'Minor' ? minorRisk : majorRisk('The change is Major.'),
   } },
     { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
 })
@@ -103,7 +104,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
           const value = task?.phase._tag === 'Raised' && task.phase.fix._tag === 'Assessed' &&
             task.phase.fix.assessment.missed !== 'Guidance' ? fixStaffing(state) : fixDirection(1)
           const committed = yield* cliProposal(journal, state, {
-            ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value },
+            ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value },
           }, byPipeline)
           expect(committed.following).toEqual([])
           expect(committed.state.tasks.get(taskKey)).toEqual(task)
@@ -122,7 +123,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
           const draft = state.proposals.get(proposalLine.key)
           const value = draft?.subject._tag === 'Fix' && draft.subject.value._tag === 'Staffing'
             ? fixStaffing(state) : fixDirection(2)
-          const input = { ...proposalLine, move: 'submit', input: { value, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' } } }
+          const input = { ...proposalLine, move: 'submit', input: { value } }
           expect(Result.getOrThrow(Result.flip(yield* Effect.result(cliProposal(journal, state, input, byPipeline)))).code).toBe('Stale')
           const current = state.tasks.get(taskKey)
           const missed = current?.phase._tag === 'Raised' && current.phase.fix._tag === 'Assessed'
@@ -221,8 +222,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
     }
   })))))
 
-for (const risk of ['Direct', 'Risky'] as const)
-  test('a ' + risk + ' guidance fix follows its judgement at review', () =>
+for (const risk of ['Minor', 'Major'] as const)
+  test('a ' + risk + ' guidance fix follows its review judgement', () =>
     withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
       const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
@@ -231,15 +232,14 @@ for (const risk of ['Direct', 'Risky'] as const)
       const { state: submitted } = yield* cliProposal(journal, assessed, {
         ...proposalLine, move: 'submit', input: {
           subject: { _tag: 'Fix', task: taskKey },
-          risk: risk === 'Direct' ? { _tag: 'Direct' } : { _tag: 'Risky', why: 'It rewrites the rule.' },
           value: fixDirection(1),
         },
       }, byPipeline)
-      const reviewed = yield* reviewFixCommitted(journal, submitted)
+      const reviewed = yield* reviewFixCommitted(journal, submitted, risk)
       const proposal = reviewed.state.proposals.get(proposalLine.key)
       const ownerWait = ownerWaits(reviewed.state, reviewed.state.owner)
         .some(({ subject }) => subject._tag === 'Proposal' && subject.proposal.key === proposalLine.key)
-      if (risk === 'Direct') {
+      if (risk === 'Minor') {
         expect(proposal?.phase._tag).toBe('Accepted')
         expect(reviewed.following.map(({ move }) => move)).toEqual(['applyFix'])
         expect(ownerWait).toBe(false)
@@ -259,7 +259,7 @@ test('task closure and pending fix withdrawal share one append', () =>
     const raised = yield* raiseAfterReview(journal, working)
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const proposed = (value: unknown) => cliProposal(journal, assessed, {
-      ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value },
+      ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value },
     }, byPipeline)
     const wrongKind = yield* Effect.result(proposed(fixStaffing(assessed)))
     expect(Result.getOrThrow(Result.flip(wrongKind)).code).toBe('WrongMove')
@@ -267,7 +267,7 @@ test('task closure and pending fix withdrawal share one append', () =>
     expect(Result.getOrThrow(Result.flip(wrongTier)).code).toBe('InvalidInput')
     expect(yield* journal.eventsAfter(assessed.read)).toEqual([])
     const { state: submitted } = yield* cliProposal(journal, assessed, {
-      ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixDirection(1) },
+      ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1) },
     }, byPipeline)
     const reviewed = yield* reviewFix(journal, submitted)
     const write = (sql: string) => Effect.sync(() => {
@@ -308,39 +308,31 @@ for (const retained of [false, true]) test('page take as is requires an actual f
   })))))
 
 
-test('a Risky fix the owner returned cannot be resubmitted Direct', () =>
+test('a fix returned by the owner can be resubmitted and judged newly at review', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
     const raised = yield* raiseAfterReview(journal, working)
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
-    const risky = { ...proposalLine, move: 'submit' as const, input: {
-      subject: { _tag: 'Fix' as const, task: taskKey },
-      risk: { _tag: 'Risky' as const, why: 'It rewrites the rule.' }, value: fixDirection(1),
-    } }
-    const submitted = yield* cliProposal(journal, assessed, risky, byPipeline)
+    const submitted = yield* cliProposal(journal, assessed, {
+      ...proposalLine, move: 'submit', input: {
+        subject: { _tag: 'Fix' as const, task: taskKey }, value: fixDirection(1),
+      },
+    }, byPipeline)
     const reviewed = yield* reviewFix(journal, submitted.state)
     expect(reviewed.proposals.get(proposalLine.key)?.phase._tag).toBe('WaitingForOwner')
     const returned = yield* cliProposal(journal, reviewed, { ...proposalLine, move: 'sendBack', input: { why } })
     const reassessed = yield* assess(journal, returned.state.read, 'Guidance')
-    const direct = yield* Effect.result(cliProposal(journal, reassessed.state, {
-      ...proposalLine, move: 'submit', input: {
-        value: fixDirection(2), risk: { _tag: 'Direct' },
-      },
-    }, byPipeline))
-    expect(Result.getOrThrow(Result.flip(direct))).toMatchObject({
-      code: 'InvalidInput', why: expect.stringContaining('Risky'),
-    })
-    expect(yield* journal.eventsAfter(reassessed.state.read)).toEqual([])
     const again = yield* cliProposal(journal, reassessed.state, {
-      ...proposalLine, move: 'submit', input: {
-        value: fixDirection(2), risk: { _tag: 'Risky', why: 'It still rewrites the rule.' },
-      },
+      ...proposalLine, move: 'submit', input: { value: fixDirection(2) },
     }, byPipeline)
     expect(again.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
+    const accepted = yield* reviewFixCommitted(journal, again.state, 'Minor')
+    expect(accepted.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Accepted')
+    expect(accepted.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
   })))))
 
-test('a Direct fix returned by review may be resubmitted Risky', () =>
+test('a fix returned by review may be resubmitted and reviewed anew', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
@@ -348,7 +340,7 @@ test('a Direct fix returned by review may be resubmitted Risky', () =>
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const submitted = (yield* cliProposal(journal, assessed, {
       ...proposalLine, move: 'submit', input: {
-        subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1), risk: { _tag: 'Direct' },
+        subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1),
       },
     }, byPipeline)).state
     const draft = submitted.proposals.get(proposalLine.key)
@@ -360,21 +352,18 @@ test('a Direct fix returned by review may be resubmitted Risky', () =>
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
       throw new Error('Expected the assigned fix review')
     const returned = yield* cliProposal(journal, assigned.state, { ...proposalLine, move: 'review',
-      input: { facts: evidence('Breaks', 'Direction', { _tag: 'Direct' }) },
+      input: { facts: evidence('Breaks', 'Direction'), risk: majorRisk('The fix does not hold.') },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: phase.assignment.queuedIn })
     expect(returned.state.proposals.get(proposalLine.key)?.phase).toMatchObject({
       _tag: 'Drafting', feedback: { _tag: 'Review' },
     })
-    const risky = yield* cliProposal(journal, returned.state, {
-      ...proposalLine, move: 'submit', input: {
-        value: fixDirection(2),
-        risk: { _tag: 'Risky', why: 'It rewrites the rule.' },
-      },
+    const again = yield* cliProposal(journal, returned.state, {
+      ...proposalLine, move: 'submit', input: { value: fixDirection(2) },
     }, byPipeline)
-    expect(risky.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
+    expect(again.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
   })))))
 
-test('a Direct fix whose task left Assessed waits for the owner with the reason', () =>
+test('a Minor fix whose task left Assessed is refused at review', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
@@ -382,7 +371,7 @@ test('a Direct fix whose task left Assessed waits for the owner with the reason'
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const submitted = (yield* cliProposal(journal, assessed, {
       ...proposalLine, move: 'submit', input: {
-        subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1), risk: { _tag: 'Direct' },
+        subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1),
       },
     }, byPipeline)).state
     const draft = submitted.proposals.get(proposalLine.key)
@@ -397,22 +386,16 @@ test('a Direct fix whose task left Assessed waits for the owner with the reason'
     if (task?.phase._tag !== 'Raised') throw new Error('Expected the raised task')
     const obsoleteState = copyProjectGuidance(assigned.state, { ...assigned.state, tasks: new Map(assigned.state.tasks).set(taskKey,
       { ...task, phase: { ...task.phase, fix: { _tag: 'Unassessed' as const } } } as typeof task) })
-    const event = (move: 'next' | 'remove', input: unknown, read = obsoleteState.read) =>
-      Schema.decodeUnknownSync(ProposalEvent)({
-        line: 'Proposal', key: proposalLine.key, from: move === 'next' ? 'Reviewing' : 'WaitingForOwner',
-        move, input, actor: move === 'next' ? { _tag: 'Session', key: live.key } : { _tag: 'Human' },
-        number: read + 1, read, at: new Date().toISOString(),
-      })
-    const facts = evidence('Holds', 'Direction', { _tag: 'Direct' })
-    const reviewed = Result.getOrThrow(applyProposalMove(obsoleteState,
-      event('next', { facts, queuedIn: phase.assignment.queuedIn })))
-    const waiting = reviewed.proposals.get(proposalLine.key)?.phase
-    if (waiting?._tag !== 'WaitingForOwner' || waiting.review._tag !== 'Refused')
-      throw new Error('Expected the refused Direct fix to wait for the owner')
-    expect(String(waiting.review.why)).toContain('could not be accepted')
-    const removed = Result.getOrThrow(applyProposalMove(reviewed,
-      event('remove', {}, ReadPosition.make(reviewed.read + 1))))
-    expect(removed.proposals.get(proposalLine.key)?.phase._tag).toBe('Removed')
+    const event = Schema.decodeUnknownSync(ProposalEvent)({
+      line: 'Proposal', key: proposalLine.key, from: 'Reviewing', move: 'next',
+      input: { facts: evidence('Holds', 'Direction'), risk: minorRisk, queuedIn: phase.assignment.queuedIn },
+      actor: { _tag: 'Session', key: live.key },
+      number: obsoleteState.read + 1, read: obsoleteState.read, at: new Date().toISOString(),
+    })
+    const snapshot = journalGuidance(journal).snapshot()
+    const reviewed = applyProposalMove(obsoleteState, event, { ...noHistory, guidance: snapshot, snapshot })
+    expect(reviewed).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    expect(obsoleteState.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
   })))))
 
 test('a moving-artifact reassessment leaves the policy with the app and keeps the owner choice', () =>
@@ -436,7 +419,7 @@ test('a moving-artifact reassessment leaves the policy with the app and keeps th
     })).toBe('Allowed')
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const { state: submitted } = yield* cliProposal(journal, assessed, {
-      ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixDirection(1) },
+      ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1) },
     }, byPipeline)
     const reviewed = yield* reviewFix(journal, submitted)
     const { state: returned } = yield* cliProposal(journal, reviewed, { ...proposalLine, move: 'sendBack', input: { why } })

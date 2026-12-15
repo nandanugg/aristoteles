@@ -9,7 +9,7 @@ import { recordTaskCommands, taskBrief } from '../core/actions/task.ts'
 import { observeSession, startChild } from '../core/actions/staff-session.ts'
 import { readyProject } from '../src/store/project-activation.probe.ts'
 import { activateTasks, artifactQuote, promptDirection, reviewAs, send } from '../src/store/task.probe.ts'
-import { acceptStaffing, cliProposal, direction, evidence, proposeSettings, settingsValue } from '../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, majorRisk, proposeSettings, settingsValue } from '../src/store/proposal.probe.ts'
 import {
   create, host, open, owner, pipeline, role, session, staff, subscription, withJournal, ownerInput,
 } from '../src/store/project.probe.ts'
@@ -90,12 +90,12 @@ test('a proposal coordination move belongs to the owner', () => withJournal((pat
         subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
       } })
       const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit',
-        input: { value, risk: { _tag: 'None' } } })
+        input: { value } })
       const proposal = submitted.state.proposals.get(key)
       if (!proposal) throw new Error('Missing the direction proposal')
       const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
       const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-        input: { facts: evidence('Holds', 'Direction') } },
+        input: { facts: evidence('Holds', 'Direction'), risk: majorRisk() } },
       { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })
       project = reviewed.state
       expect(project.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
@@ -126,29 +126,22 @@ test('activation starts work with no project start move', () => withJournal((pat
       { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(ownerAuthority))))).toBe('InvalidInput')
   })))))
 
-test('a wide relay decision belongs to the owner', () => withJournal((path) =>
+test('a relay belongs to the bound host and applies the owner’s move at once', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
     const task = TaskKey.make('task:owner-relay')
     project = (yield* send(journal, project.read, task)).state
-    const relay = (key: Of<typeof RelayedActKey>) => submit(journal, { read: project.read, line: 'Act', key,
-      move: 'relay', input: { words: Markdown.make('Drop the task.'),
-        move: { _tag: 'Drop', task, why: Rationale.make('Not needed.'), found: { _tag: 'None' } } } }).pipe(as(hostIn(project)))
-    let key = RelayedActKey.make('act:decline')
-    project = (yield* relay(key)).state
-    for (const actor of [staffAuthorityOf(session), hostIn(project)])
-      expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Act', key, move: 'decline',
-        input: { why: Rationale.make('Not now.') } }).pipe(as(actor))))).toBe('WrongActor')
-    project = (yield* submit(journal, { read: project.read, line: 'Act', key, move: 'decline',
-      input: { why: Rationale.make('Not now.') } }).pipe(as(ownerAuthority))).state
-    key = RelayedActKey.make('act:accept')
-    project = (yield* relay(key)).state
-    for (const actor of [staffAuthorityOf(session), hostIn(project)])
-      expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Act', key, move: 'accept',
-        input: {} }).pipe(as(actor))))).toBe('WrongActor')
-    project = (yield* submit(journal, { read: project.read, line: 'Act', key, move: 'accept',
-      input: {} }).pipe(as(ownerAuthority))).state
+    const key = RelayedActKey.make('act:drop')
+    const relayInput = { read: project.read, line: 'Act' as const, key,
+      move: 'relay' as const, input: { words: Markdown.make('Drop the task.'),
+        move: { _tag: 'Drop' as const, task, why: Rationale.make('Not needed.'), found: { _tag: 'None' as const } } } }
+    for (const actor of [staffAuthorityOf(session), ownerAuthority])
+      expect(code(yield* Effect.result(submit(journal, relayInput).pipe(as(actor))))).toBe('WrongActor')
+    project = (yield* submit(journal, relayInput).pipe(as(hostIn(project)))).state
+    expect(project.acts.get(key)).toMatchObject({
+      phase: { _tag: 'Applied' }, words: 'Drop the task.', move: { _tag: 'Drop', why: 'Not needed.' },
+    })
     expect(project.tasks.get(task)?.phase._tag).toBe('Dropped')
   })))))
 

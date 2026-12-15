@@ -1,14 +1,10 @@
 import { html } from 'htm/preact'
-import { useEffect, useState } from 'preact/hooks'
-import { Result, Schema } from 'effect'
 import {
-  Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf, staffOfSession,
-  type ActMove, type Of, type PartitionDraft, type Project, type ProposalValue, type ReadPosition,
-  type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
-  type Submission, type Evidence, type Summary,
+  Markdown, RoleKey, TaskKey, proposalText, roleOf,
+  type ActMove, type Budget, type Of, type PartitionDraft, type Project, type ProposalValue, type RelayedAct,
+  type Summary, type Evidence,
 } from '../../../core/schema/project.ts'
 import { contractBasisWords, relayedActWords, summaryWords } from '../../words/project.ts'
-import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
 const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project.roles, key)?.name ?? key
@@ -163,6 +159,11 @@ export const acceptEffectLines = (
   return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
 }
 
+const budgetWords = (value: Budget): string => [
+  value.tokens._tag === 'Limited' ? `${value.tokens.max} tokens` : 'unlimited tokens',
+  value.minutes._tag === 'Limited' ? `${value.minutes.max} minutes` : 'unlimited minutes',
+].join(' · ')
+
 export const actEffectLines = (project: Project, move: Of<typeof ActMove>): readonly Of<typeof Markdown>[] => {
   switch (move._tag) {
     case 'Answer': return answerEffectLines(project, move)
@@ -178,6 +179,12 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
       Markdown.make(`Host wait · ${move.hostWait} minutes`),
       Markdown.make(`Why: ${move.why}`),
     ]
+    case 'AddBudget': return [
+      Markdown.make(`Add budget to ${taskLabel(project, move.task)}`),
+      Markdown.make(`Budget · ${budgetWords(move.value)}`),
+    ]
+    case 'Remove': return [Markdown.make(`Remove the proposal ${move.proposal}: ${move.why}`)]
+    case 'Start': return [Markdown.make('Accept and activate the onboarding drafts.')]
     case 'Split':
       return splitEffectLines(move.partition, (key: Of<typeof TaskKey>) => taskLabel(project, key))
   }
@@ -191,106 +198,23 @@ export const actEffectValue = (project: Project, move: Of<typeof ActMove>): stri
 }
 
 // The card's shared lines are the words renderer's own lines, so the CLI and the page cannot
-// disagree about the relayer, the move or the risk. The effect lines are the card's own.
+// disagree about the relayer or the move. The effect lines are the card's own.
 export const actCardWords = (project: Project, act: RelayedAct): readonly Of<typeof Markdown>[] => [
-  ...relayedActWords(project, act).split('\n')
-    // The actor line below replaces the phase's generic decline reason.
-    .filter((line) => act.phase._tag !== 'Declined' || !line.startsWith('Declined: '))
-    .map((line) => Markdown.make(line)),
+  ...relayedActWords(project, act).split('\n').map((line) => Markdown.make(line)),
   ...actEffectLines(project, act.move),
 ]
 
-// The act line's own event names who ended an ask: the owner declines and the host withdraws.
-// The phase keeps only the reason, so the card reads the event at the act's changedIn from the
-// journal the page is already served; no state is copied onto the act.
-const actEvents = new Map<number, Promise<StoredEvent | undefined>>()
-
-const actEventOf = (act: RelayedAct): Promise<StoredEvent | undefined> => {
-  const cached = actEvents.get(act.changedIn)
-  if (cached) return cached
-  const load = (async () => {
-    if (typeof location === 'undefined' || typeof fetch === 'undefined') return undefined
-    try {
-      const response = await fetch(new URL('/api/project/events?after=' + (act.changedIn - 1), location.origin))
-      if (!response.ok) return undefined
-      const events = Schema.decodeUnknownSync(StoredEvents)(await response.json())
-      return events.find((event) => event.number === act.changedIn && event.line === 'Act' && event.key === act.key)
-    } catch (error) {
-      // The act event is optional card detail: an unavailable read falls back to the phase's
-      // own words, but the fault is named in the console rather than swallowed.
-      console.error('The act event could not be read.', error)
-      return undefined
-    }
-  })()
-  actEvents.set(act.changedIn, load)
-  return load
-}
-
-export const declinedActWords = (
-  project: Project, act: RelayedAct, actor: StoredActor | undefined,
-): string => {
-  if (act.phase._tag !== 'Declined') return ''
-  if (actor?._tag === 'Human') return `Declined by the owner: ${act.phase.why}`
-  if (actor?._tag === 'Session') {
-    const session = project.sessions.get(actor.key)
-    const staff = session && staffOfSession(project, session)
-    return `Withdrawn by ${staff?.name ?? session?.staff ?? actor.key}: ${act.phase.why}`
-  }
-  return `Declined: ${act.phase.why}`
-}
-
-const useDeclinedActor = (act: RelayedAct): StoredActor | undefined => {
-  const [actor, setActor] = useState<StoredActor | undefined>(undefined)
-  useEffect(() => {
-    if (act.phase._tag !== 'Declined') return undefined
-    let live = true
-    void actEventOf(act).then((event) => {
-      if (live && event?.line === 'Act') setActor(event.actor)
-    })
-    return () => { live = false }
-  }, [act.key, act.changedIn, act.phase._tag])
-  return actor
-}
-
-function ActCard({ act, project, read, submit }: {
+// A relayed act is read-only on the page: it already applied at relay, so the card records the
+// owner's words, the move and its effect with no Yes/No control.
+function ActCard({ act, project }: {
   readonly act: RelayedAct
   readonly project: Project
-  readonly read: Of<typeof ReadPosition>
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-}): ReturnType<typeof html> | null {
-  const [busy, setBusy] = useState(false)
-  const [why, setWhy] = useState('')
-  const [failure, setFailure] = useState<ProjectRefusal | null>(null)
-  const declinedBy = useDeclinedActor(act)
+}): ReturnType<typeof html> {
   const value = actEffectValue(project, act.move)
-  const choose = async (move: 'accept' | 'decline') => {
-    if (busy) return
-    setBusy(true)
-    const result = await submit(move === 'accept'
-      ? { read, line: 'Act', key: act.key, _tag: 'accept', move: 'accept', input: {} }
-      : { read, line: 'Act', key: act.key, _tag: 'decline', move: 'decline', input: { why: Rationale.make(why) } })
-    setFailure(Result.isFailure(result) ? result.failure : null)
-    setBusy(false)
-  }
-  if (act.phase._tag !== 'Asked') {
-    return html`<article class="review-stage act-card relay-card" id=${act.key}>
-      <h3>Relayed owner act · ${act.phase._tag}</h3>
-      ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
-      ${value ? html`<pre class="act-value">${value}</pre>` : null}
-      ${act.phase._tag === 'Declined'
-        ? html`<p class="act-by">${declinedActWords(project, act, declinedBy)}</p>` : null}
-    </article>`
-  }
   return html`<article class="review-stage act-card relay-card" id=${act.key}>
-    <h3>Relayed owner act</h3>
+    <h3>Relayed owner act · ${act.phase._tag}</h3>
     ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
     ${value ? html`<pre class="act-value">${value}</pre>` : null}
-    <div class="relay-choices">
-      <button class="btn primary" disabled=${busy} onClick=${() => void choose('accept')}>Yes</button>
-      <label>Why no?<input value=${why} onInput=${(event: Event) => setWhy((event.target as HTMLInputElement).value)} /></label>
-      <button class="btn" disabled=${busy || why.trim() === ''} onClick=${() => void choose('decline')}>No</button>
-    </div>
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`
 }
 export const actCard = (props: Parameters<typeof ActCard>[0], key?: string | number): ReturnType<typeof html> =>

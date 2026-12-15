@@ -24,22 +24,22 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 
 | Kind | Ruled names |
 | --- | --- |
-| State | `Accepted`, `Activating`, `Answered`, `Applied`, `Asked`, `Declined`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
+| State | `Accepted`, `Activating`, `Answered`, `Applied`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
 | State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Requested`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Started`, `Starting` |
 | State | `WaitingForOwner`, `Working` |
 | Move | `accept`, `addBudget`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `check`, `drop` |
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
-| Move | `close`, `stop`, `stopped`, `relay`, `withdraw`, `decline` |
+| Move | `close`, `stop`, `stopped`, `relay` |
 | Tag | `Accepted`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
-| Tag | `Act`, `Answer`, `Applied`, `Asked`, `Back`, `Declined`, `Direct`, `Drop`, `Risky`, `SendBack`, `TakeAsIs`, `TryAgain`, `Accept` |
+| Tag | `Act`, `Answer`, `Applied`, `AddBudget`, `Back`, `Drop`, `Major`, `Minor`, `Remove`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Completion`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Metered`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
 | Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
-| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Refused`, `Removed`, `Result` |
+| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Run`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Stopped`, `Subagent`, `System`, `Task`, `TooBig` |
@@ -50,8 +50,8 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Running`, `Failed` |
 | Tag | `Awaiting`, `Introduction`, `Report`, `Choose`, `Assign`, `Assess`, `DraftFix`, `Stop` |
 | Tag | `Pane`, `Thread`, `Environment`, `Runner`, `Web` |
-| Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
-| Tag | `Relay`, `Activation` |
+| Tag | `Unstaffed`, `Staffed`, `Inside`, `Outside` |
+| Tag | `Activation` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `check`, `checks`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
@@ -86,6 +86,7 @@ table above only.
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |
 | Review facts | `ReviewFacts = reviewFactsOf(PromptRule, Quote)`; `TaskReviewFacts = reviewFactsOf(PromptCriterion, Evidence)` |
+| Change size | `Risk` = `Minor | Major { why }`: the fresh proposal reviewer's judgement; Minor is accepted on its review, Major waits for the owner with its reason |
 | Task evidence | `Evidence` = `{ source, observed: Quote | CommandOutput }`; `source` = `None | Part { task, doneIn } | Artifact { name }`; command outcomes observe `CommandOutput` with source `None | Artifact` |
 | Item state | `ItemState` = `None | Revision { ref } | Snapshot { evidence }`; recorded with a Done result |
 | Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, facts }` |
@@ -104,7 +105,7 @@ table above only.
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
-| Owner-wait badge | `WaitKind` = `System | Guidance | Relay | Question | Proposal | Activation` |
+| Owner-wait badge | `WaitKind` = `System | Guidance | Question | Proposal | Activation` |
 | Project name | `ProjectName` = lowercase letters, digits and dashes, beginning with a letter, at most 64 characters (`billing-v2` yes; `Billing V2` and `2nd-try` no) |
 | Brief | `Brief` = the staff instruction text; carried as `brief` on Task, TaskDraft, PartDraft, Stage, Direction, Standard, Rule and Artifact, as `handsOver` and `expectsBack` on Relation, and on the Raised task correction (`work send-back`) and relayed `Back` move together with `summary` |
 | Summary | `Summary` = `{ lead, points }`: owner-facing text in Pyramid order, one `lead` sentence then a non-empty list of supporting `points`; carried on Direction, Standard, Responsibility, Relation, Task (and TaskDraft/PartDraft), and on the Raised task correction (`work send-back`) and relayed `Back` move together with `brief` |

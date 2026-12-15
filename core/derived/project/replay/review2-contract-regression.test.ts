@@ -6,7 +6,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
@@ -71,7 +71,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+    ...line, move: 'submit', input: { value },
   }, { _tag: 'Staff', session })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -79,7 +79,7 @@ const acceptContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const beginPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>

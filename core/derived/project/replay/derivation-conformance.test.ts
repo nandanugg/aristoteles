@@ -213,7 +213,7 @@ const secondary = (
     const keyOf = (subject: AvailableStep['subject']): string =>
       subject._tag === 'Task' ? subject.task.key
         : subject._tag === 'Question' ? subject.question.key
-          : subject._tag === 'Proposal' ? subject.proposal.key : subject.act.key
+          : subject.proposal.key
     for (const authority of codeAuthorities(project, task)) {
       const head = availableSteps(project, authority)[0]
       const selection = nextStep(project, authority, [], project.read)
@@ -670,7 +670,6 @@ const highRisk: Readonly<Record<string, string>> = {
   unsettledAttempt: 'unsettled-attempt.test.ts',
   restartUnsettled: 'op-5-replay-unsettled.test.ts',
   relayedAct: 'op-5-relay-drop.test.ts',
-  relayedAsk: 'op-5-relay-drop.test.ts',
 }
 
 test('every registered check says which derivation it witnesses or why it has none', () => {
@@ -728,5 +727,5 @@ test('every registered check says which derivation it witnesses or why it has no
   const sharedHighRisk = Object.keys(highRisk).filter((row) => shared.has(row)).length
   expect(highRiskOnly.length).toBe(Object.keys(highRisk).length - sharedHighRisk)
   expect(derivationRows.length + sharedRows.length + highRiskOnly.length + moveRows.length).toBe(rows.length)
-  expect(rows.length).toBe(96)
+  expect(rows.length).toBe(95)
 })

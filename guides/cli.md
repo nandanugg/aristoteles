@@ -50,15 +50,19 @@ work usage session:<32-hex> --tokens=1200
 work skill install
 ```
 
-`work onboard accept`, `remove`, and `activation` need the owner's terminal or the page. A send
-back is the owner's act too, and she may give it in the conversation for a draft waiting for
-her: the host relays her words as a `SendBack` Act, revises the same proposal, and resubmits it
-as the next version (work guide relay). Never open a second proposal to replace the one she
-asked to change. The owner's `take-as-is` choice is a direct relay: the host applies it at
-once. Her `drop` and proposal `accept` choices are asks: they wait for her yes (work guide
-relay). The host may run `onboard open`, `check`, `session launch`, and the
-setup commands from its own shell. The owner never runs a setup or session command; launched
-staff agents run their own `session ack` and `session collect` in their panes.
+The owner decides in conversation with the host, which relays her words and the exact move as
+an Act; it applies at once (work guide relay). Onboarding keeps the page's **Accept and
+activate** button, and the host may relay `Start` instead. After onboarding the page is
+read-only: it shows what waits on the owner as its change and says to tell the host. A proposal
+waiting for the owner is accepted, sent back, or removed through the host's relayed `Accept`,
+`SendBack`, or `Remove` with her words. A send back is her request to revise that same
+proposal; never open a second proposal to replace it. Her `Answer`, `Drop`, `AddBudget`,
+`TakeAsIs`, `Back`, `TryAgain`, `Settings`, and `Split` choices are relayed the same way.
+`work onboard accept`, `remove`, and `send-back`, `work take-as-is`, `work drop`, and
+`work add-budget` are the owner-terminal forms of those moves; `work activation` recovers an
+activation. The host may run `onboard open`, `check`, `session launch`, and the setup commands
+from its own shell. The owner never runs a setup or session command; launched staff agents run
+their own `session ack` and `session collect` in their panes.
 
 ## The page server
 
@@ -99,9 +103,6 @@ work question "$ARISTOTELES_TOKEN" owner --on=<read> --file=question.yaml
 work question "$ARISTOTELES_TOKEN" staff:host --on=<read> --file=question.yaml
 work answer "$ARISTOTELES_TOKEN" task:example/question:catalog --on=<read> --file=answer.yaml
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
-work act accept act:accept --on=<read>
-work act decline act:drop --on=<read> --why="Not now."
-work act withdraw act:split --on=<read> --why="The words are moot."
 ```
 
 ## Input files
@@ -118,7 +119,7 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `report.yaml` | `work report` | `work guide task` (WorkResult) |
 | `operation.yaml` | `work track` | `work guide task` (Operation) |
 | `brief.yaml` | `work send-back` | `work guide split` (Correction) |
-| `facts.yaml` | `work review` | `work guide review` (TaskReviewFacts) |
+| `facts.yaml` | `work review` | `work guide review` (TaskReviewFacts; a proposal review carries `{ facts, risk }`) |
 | `assessment.yaml` | `work assess` | `work guide raised` (Assessment) |
 | `found.yaml` | `work drop/stopped` | `work guide raised` (Found) |
 | `question.yaml` | `work question` | `work guide live-work` (Question) |
@@ -293,7 +294,7 @@ A refusal prints `Code · explanation`. The common codes:
 | --- | --- | --- |
 | `Stale` | The read is behind or ahead of the journal. | Run `work wait`; use its read. |
 | `WrongMove` | The phase does not allow that move. | Read the brief or proposal; use the owed command. |
-| `WrongActor` | This actor does not owe the move. | Use the assigned session, sender, or the owner's page or relayed words. |
+| `WrongActor` | This actor does not owe the move. | Use the assigned session, sender, or the host relaying the owner's words. |
 | `InvalidInput` | YAML or a flag does not match the checked shape. | Copy the complete example from the topic. |
 | `InvalidEvidence` | A result, raise, or review lacks its required evidence. | Report the observation with a quote or command output. |
 | `RetiredSession` | The session or review is no longer current. | Wait for the new assignment; do not retry. |

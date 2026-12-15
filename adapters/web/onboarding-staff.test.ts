@@ -88,7 +88,7 @@ test('onboarding staff pills show the derived check count, Ready when every chec
 
     const partial = onboardingStaff({ project, events, staff: [member] })
     expect(statePills(partial)).toEqual([{
-      classes: 'chip staff-check state partial',
+      classes: 'chip staff-check staff-check-state partial',
       text: `2 of ${total} checks`,
       title: 'Open checks: Answered, Stopped, Metered',
     }])
@@ -100,7 +100,7 @@ test('onboarding staff pills show the derived check count, Ready when every chec
     })
     const ready = onboardingStaff({ project, events, staff: [readyStaff] })
     expect(statePills(ready)).toEqual([{
-      classes: 'chip staff-check state ready',
+      classes: 'chip staff-check staff-check-state ready',
       text: 'Ready',
       title: `All ${total} checks recorded`,
     }])

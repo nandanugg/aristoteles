@@ -8,7 +8,7 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
@@ -371,6 +371,9 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'Drop': return `Drop task ${move.task}`
     case 'Accept': return `Accept proposal ${move.proposal}`
     case 'Settings': return `Change project settings to retry limit ${move.retryLimit} and host wait ${move.hostWait} minutes: ${move.why}`
+    case 'AddBudget': return `Add budget to task ${move.task}`
+    case 'Remove': return `Remove proposal ${move.proposal}: ${move.why}`
+    case 'Start': return 'Accept and activate the onboarding drafts'
     case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`
   }
 }
@@ -380,21 +383,13 @@ const sessionOwnerWords = (project: Project, key: RelayedAct['relayedBy']) => {
   return session ? `${staffOfSession(project, session)?.name ?? session.staff} (${key})` : key
 }
 
-export const relayedActWords = (project: Project, act: RelayedAct): string => {
-  const risk = relayedRisk(act.move)
-  return [
-    `Relayed act ${act.key} · ${act.phase._tag}`,
-    `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
-    `Words: ${act.words}`,
-    `Move: ${actMoveWords(act.move)}`,
-    ...(act.phase._tag === 'Asked' ? [`Risk: ${risk._tag === 'Risky' ? risk.why : 'direct'}`] : []),
-    ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
-    // F6: the same Declined state reads as the owner's refusal or the host's withdrawal.
-    ...(act.phase._tag === 'Declined' ? [act.phase.by._tag === 'Human'
-      ? `Declined: ${act.phase.why}`
-      : `Withdrawn by ${sessionOwnerWords(project, act.phase.by.key)}: ${act.phase.why}`] : []),
-  ].join('\n')
-}
+export const relayedActWords = (project: Project, act: RelayedAct): string => [
+  `Relayed act ${act.key} · ${act.phase._tag}`,
+  `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
+  `Words: ${act.words}`,
+  `Move: ${actMoveWords(act.move)}`,
+  `Applied in event ${act.phase.in}`,
+].join('\n')
 
 const taskActs = (project: Project, task: Task) =>
   [...project.acts.values()].filter((act) => moveTask(act.move) === task.key).map((act) => relayedActWords(project, act))

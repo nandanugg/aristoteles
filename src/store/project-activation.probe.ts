@@ -6,7 +6,7 @@ import { hostSessionCredentials } from '../../adapters/live/host-session.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession } from '../../core/actions/staff-session.ts'
 import {
-  Address, ApprovedFiles, Name, ProposalKey, StaffSessionKey, type Of, type Project,
+  Address, ApprovedFiles, Name, ProposalKey, Rationale, StaffSessionKey, type Of, type Project,
 } from '../../core/schema/project.ts'
 import type { LaunchNonce } from '../files/credentials.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -38,18 +38,20 @@ export const readyProject = (
   const proposalKey = ProposalKey.make('proposal:activation-direction')
   const line = { line: 'Proposal', key: proposalKey } as const
   const drafted = yield* cliProposal(journal, live.state, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing activation direction')
   // Onboarding drafts wait for the owner directly; no fresh child reviews them.
   let current = submitted.state
   if (proposal.phase._tag === 'Reviewing') {
     const reviewing = yield* assignProposalReview(journal, proposal, onboarding, submitted.state.read)
-    const reviewed = yield* cliProposal(journal, reviewing.state, { ...line, move: 'review', input: { facts: evidence('Holds') } },
-      { _tag: 'Review', session: onboarding, ...line, queuedIn: proposal.changedIn })
+    const reviewed = yield* cliProposal(journal, reviewing.state, {
+      ...line, move: 'review', input: { facts: evidence('Holds'), risk: { _tag: 'Major', why: Rationale.make('The direction changes.') } },
+    }, { _tag: 'Review', session: onboarding, ...line, queuedIn: proposal.changedIn })
     current = reviewed.state
   }
-  const accepted = yield* cliProposal(journal, current, { ...line, move: 'accept', input: {} })
+  const accepted = current.proposals.get(proposalKey)?.phase._tag === 'Accepted' ? { state: current }
+    : (yield* cliProposal(journal, current, { ...line, move: 'accept', input: {} }))
   const ready = yield* observeSession(journal, accepted.state, onboarding.key, 'Ended')
   const files = yield* projectActivationFiles(directory)
   return { journal, project: ready.state, files, file, directory }

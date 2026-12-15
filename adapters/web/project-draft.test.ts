@@ -8,7 +8,7 @@ import {
   ProposalKey, ReviewFacts, StaffingPlan, projectStaffing, type Project,
 } from '../../core/schema/project.ts'
 import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, evidence } from '../../src/store/proposal.probe.ts'
+import { cliProposal, evidence, minorRisk } from '../../src/store/proposal.probe.ts'
 import { activateTasks } from '../../src/store/task.probe.ts'
 import { onboardingProposals } from '../../core/derived/project/onboarding-step.ts'
 
@@ -28,7 +28,7 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
   const drafted = yield* cliProposal(journal, project, {
     ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
   })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const changed = submitted.state.proposals.get(key)
   if (!changed) return yield* Effect.die('no staffing draft')
   const assigned = yield* assignProposalReview(journal, changed, session, submitted.state.read)
@@ -39,7 +39,7 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
       evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify('Staffing') },
     }],
   })
-  yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { facts } },
+  yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { facts, risk: minorRisk } },
     { _tag: 'Review', session, ...line, queuedIn: changed.changedIn })
   return yield* readOpenProject(journal)
 })))

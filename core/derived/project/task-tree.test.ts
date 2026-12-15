@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../actions/proposal.ts'
 import { ContractText, Direction, ProposalKey, ReadPosition, TaskKey, acceptedContract, applicableContract, basisPartition, taskReviewCriteria, type Of, type Project } from '../../schema/project.ts'
 import type { Journal } from '../../services/project.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, minorRisk, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import { create, open, ownerInput, session, withJournal } from '../../../src/store/project.probe.ts'
 import { activateTasks, draftFor } from '../../../src/store/task.probe.ts'
 import { acceptEffectLines } from '../../../adapters/web/app/project-act.ts'
@@ -74,7 +74,7 @@ const acceptContract = (journal: Journal, project: Project) => Effect.gen(functi
   const drafted = yield* cliProposal(journal, project, {
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
     { _tag: 'Staff', session })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing contract proposal')
@@ -82,7 +82,7 @@ const acceptContract = (journal: Journal, project: Project) => Effect.gen(functi
   const phase = assigned.state.proposals.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 

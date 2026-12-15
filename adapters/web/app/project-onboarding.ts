@@ -3,14 +3,12 @@
 // host; the owner only confirms, and only by accepting and activating in one transaction.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
-import { Result } from 'effect'
 
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals } from '../../../core/derived/project/onboarding-step.ts'
 import {
   hostRole, projectStaffing, responsibilityOf, roleKeyFor, rolesOf, staffOf,
-  type Direction, type Project, type Proposal, type Role, type Staff, type Submission,
-  type Summary,
+  type Direction, type Project, type Proposal, type Role, type Staff, type Summary,
 } from '../../../core/schema/project.ts'
 import { onboardingActivate } from './onboarding-activate.ts'
 import { onboardingDirections } from './onboarding-directions.ts'
@@ -212,11 +210,6 @@ function OnboardingView({ project, history, events, submit, markerFiles }: Pick<
     owner._tag === 'Project' ||
     (owner._tag === 'Proposal' && onboardingKeys.has(String(owner.key))))
 
-  const answerQuestion = async (submission: Submission) => {
-    const result = await submit(submission)
-    return Result.isFailure(result) ? result.failure : null
-  }
-
   const advance = (markSeen: boolean): void => {
     if (nextStep === undefined) return
     if (markSeen) {
@@ -246,8 +239,7 @@ function OnboardingView({ project, history, events, submit, markerFiles }: Pick<
     </header>
     ${questions.length === 0 ? null : html`<section class="onboarding-questions review-questions" aria-label="Questions">
       ${questions.map(({ question, owner }) => questionCard({
-        key: question.changedIn, question, owner, project, read: project.read,
-        submit: answerQuestion,
+        key: question.changedIn, question, owner, project,
       }))}
     </section>`}
     <ol class="stepper">

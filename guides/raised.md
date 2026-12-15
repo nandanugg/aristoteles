@@ -23,7 +23,7 @@ fix at the task's tier, not only for a retry.
 - **Staff** runs `work try-again <token> <task-key> --on=<read>` once per task. The task
   returns with the breaks and a fresh review retry count. On a second Staff miss, propose
   staffing with a stronger model for the role that did the work; give a reason in the staffing
-  draft (work guide staffing). End the previous-model session before the owner accepts. The
+  draft (work guide staffing). End the previous-model session before the owner accepts the Major change. The
   task's `automaticRetry` is an `Availability` tag: `Available` while that one automatic retry
   remains, then `Used`.
 - **Guidance** submits the full direction with one applicable rule added or revised. Keep the
@@ -46,18 +46,18 @@ status:
 previous: { _tag: None }
 ```
 
-The pipeline judges each fix **Direct** or **Risky** with the same ruled tags as a relayed
-act. `Direct` is a small, scoped addition, such as a new rule scoped to some tasks;
-`Risky` changes a brief, summary, `handsOver` or `expectsBack`, rewrites or removes a rule, or
-changes stages, relations, roles or artifacts, and carries `why`. To submit the first fix, write
-`{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, risk, value } }`
+A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.
+
+The fresh reviewer of every reviewed proposal judges the change **Minor** or **Major** with its
+facts. A **Minor** proposal is accepted by that review when it holds; a **Major** proposal waits
+for the owner after the review with its reason. The engine refuses a Minor judgement when the
+submitted values show a Major change. To submit the first fix, write
+`{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, value } }`
 and run `work onboard submit <token> --on=<read> --file=fix.yaml`. The submitted draft goes to
-fresh review. A `Direct` fix is accepted by that review when it holds; a `Risky` fix waits for
-the owner after the review. A review that finds the judgement wrong sends it back. If the
-review or the owner sends it back, read the reason with
+fresh review. If the review or the owner sends it back, read the reason with
 `work onboard show <token> <proposal-key>`, assess the task again, and submit a revised draft
-with `move: submit` and `input: { value, risk }` on the same proposal. If the assessment
-changes the cause, the old draft is withdrawn.
+with `move: submit` and `input: { value }` on the same proposal. If the assessment
+changes the cause, the old draft is removed.
 
 ## A task and its chosen reviewer
 
@@ -65,21 +65,23 @@ A task names a stage for its worker role and the sender chooses its `reviewer` r
 including the worker's own for self-review), served by AI staff. A break is ordinary review
 feedback, not a raise: the reviewer reports `Breaks` with its evidence and the task returns
 next or back by the normal review derivation (work guide live-work). A pass is `Done`; a fix is `back` with feedback, and
-no fix relation is stored. The owner's choices here — take as is, drop, accept a proposal —
-remain coordination decisions; they never substitute for the reviewer's facts.
+no fix relation is stored. The owner's choices here — take as is, drop, decide a Major proposal —
+remain coordination decisions through the host's relayed acts; they never substitute for the reviewer's facts.
 
 ## The owner's choices
 
 The sender can correct a `TooBig` or `WrongTask` raised brief with
 `work send-back <task-key> --on=<read> --file=brief.yaml` and `{ summary, brief, why }`. The
-correction replaces both the owner-facing Pyramid `summary` and the staff `brief`; the owner
-reads the summary and staff read the brief.
+owner tells the host, which relays `Back` with the owner's words, `summary`, `brief`, and
+`why`. The correction replaces both the owner-facing Pyramid `summary` and the staff `brief`;
+the owner reads the summary and staff read the brief.
 
-The owner can take a finished result as is with
-`work take-as-is <task-key> --on=<read> --why=<reason>`. As sender of the root task, the owner
-can also `work drop <task-key> --on=<read> --why=<reason> [--file=found.yaml]`; the file
-holds the checked finding, `{ _tag: Finished | NotStarted | Partly, evidence }`.
-Both are available from the Project page.
+The owner decides her raised and budgeted tasks in conversation with the host, which relays
+the checked move with her words (work guide relay). To take a finished result as is, the host
+relays `TakeAsIs` with the owner's `why`. As sender of the root task, the owner drops it
+through the host's relayed `Drop` with `why` and, for a started task, `found`; the finding is
+`{ _tag: Finished | NotStarted | Partly, evidence }`. The Project page shows these waits
+read-only and says to tell the host; it has no take-as-is, drop, or add-budget control.
 
 A direct drop of a started task carries the finding its attempt left and the observation it
 rests on, with the same meaning as a report's `found`; the drop settles the attempt on that
@@ -93,9 +95,10 @@ the session ends first, the task is dropped with no finding; its sender settles 
 ## A spent run
 
 A run that spent its budget is raised by the engine with cause `Budget`; it asks the owner and
-keeps the run's attempt. `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>` adds
-both amounts and resumes the run: a parent returns to Split and a leaf to Sent. Either field
-may be zero, but not both. The owner may also take a retained result as is or drop the run.
+keeps the run's attempt. The owner tells the host, which relays `AddBudget` with the added
+`value: { tokens, minutes }` (work guide relay), and the run resumes: a parent returns to
+Split and a leaf to Sent. Either field may be zero, but not both. The owner may also take a
+retained result as is or drop the run through the host's relayed `TakeAsIs` or `Drop`.
 
 ## A complete assessment file
 
@@ -130,7 +133,6 @@ key: proposal:direction-fix
 move: submit
 input:
   subject: { _tag: Fix, task: task:example }
-  risk: { _tag: Risky, why: It rewrites a rule. }
   value:
     _tag: Direction
     name: Publish a region

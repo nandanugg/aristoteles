@@ -8,7 +8,7 @@ import { startProjectServer } from '../adapters/web/project-server.ts'
 import { Direction } from '../core/schema/project.ts'
 import { create, open, session, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
-import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const declared = Schema.decodeUnknownSync(Direction)({
@@ -31,12 +31,12 @@ const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   const line = { line: 'Proposal', key }
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open',
     input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: declared } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: declared, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: declared } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   return (yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Direction') } },
+    input: { facts: evidence('Holds', 'Direction'), risk: majorRisk() } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })).state
 })
 

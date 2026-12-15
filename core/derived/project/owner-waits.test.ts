@@ -19,7 +19,7 @@ import {
   toWorking,
 } from '../../../src/store/task.probe.ts'
 
-test('owner waits list uses the engine due steps, including an asked relay', () =>
+test('a relayed act applies at once and leaves no owner relay wait', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -27,22 +27,26 @@ test('owner waits list uses the engine due steps, including an asked relay', () 
     const host = boundHostSession(active)
     expect(host?.key).toBe(session.key)
     const sent = (yield* send(journal, active.read)).state
-    const relayed = yield* submit(journal, { read: sent.read, line: 'Act', key: RelayedActKey.make('act:waits-test'),
+    const key = RelayedActKey.make('act:waits-test')
+    const relayed = yield* submit(journal, { read: sent.read, line: 'Act', key,
       move: 'relay', input: { words: Markdown.make('Drop this task.'),
         move: { _tag: 'Drop', task: taskKey, why: Rationale.make('The owner drops it.'), found: { _tag: 'None' } } } })
       .pipe(Effect.provideService(Authority, {
         actor: Effect.succeed({ _tag: 'Host', session: host! } as const),
       }))
     const project = relayed.state as Project
+    expect(project.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+    expect(project.acts.get(key)).toMatchObject({ phase: { _tag: 'Applied' }, words: 'Drop this task.' })
     const steps = availableSteps(project, project.owner)
     const waits = ownerWaits(project, project.owner)
-    expect(waits.map(({ subject }) => subject._tag === 'Act' ? subject.act.key : undefined))
-      .toContain(RelayedActKey.make('act:waits-test'))
+    expect(waits.map(({ subject }) => subject._tag)).not.toContain('Act')
     expect(waits.map(({ subject, for: duty }) => ({ subject: subject._tag, duty })))
       .toEqual(steps.map(({ subject, for: duty }) => ({ subject: subject._tag, duty })))
-    expect(nextStep(project, project.owner, [])).toMatchObject({
-      _tag: 'Available', subject: { _tag: steps[0]?.subject._tag }, for: steps[0]?.for,
+    const next = nextStep(project, project.owner, [])
+    if (steps[0]) expect(next).toMatchObject({
+      _tag: 'Available', subject: { _tag: steps[0].subject._tag }, for: steps[0].for,
     })
+    else expect(next).toEqual({ _tag: 'Awaiting' })
   })))))
 
 test('every open owner question waits, and the next step is the oldest', () =>

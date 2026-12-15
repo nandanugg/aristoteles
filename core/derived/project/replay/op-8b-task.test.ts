@@ -13,7 +13,7 @@ import {
   create, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
-import { cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import {
@@ -39,7 +39,7 @@ const acceptResponsibility = (
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing responsibility proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
@@ -47,8 +47,9 @@ const acceptResponsibility = (
   if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
     throw new Error('Missing assigned responsibility review')
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Responsibility') } },
+    input: { facts: evidence('Holds', 'Responsibility'), risk: minorRisk } },
     { _tag: 'Review', session: live, ...line, queuedIn: reviewing.phase.assignment.queuedIn })
+  if (reviewed.state.proposals.get(key)?.phase._tag === 'Accepted') return reviewed.state
   return (yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })).state
 })
 

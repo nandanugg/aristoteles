@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap, stopBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
+import { withStaffBrief } from '../../../../adapters/words/project.ts'
 import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -68,7 +69,7 @@ const pendingFixReview = (journal: Journal) => Effect.gen(function* () {
     ...taskLine, move: 'assess', read: raised.read, input: { missed: 'Guidance', why },
   })).state
   const submitted = (yield* cliProposal(journal, assessed, {
-    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixValue },
+    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value: fixValue },
   }, { _tag: 'Staff', session })).state
   const proposal = submitted.proposals.get(proposalKey)
   const live = submitted.sessions.get(session.key)
@@ -147,7 +148,7 @@ test('a drop stop keeps its intent and restores the proposal review after a fail
       // The record cannot be unlinked, so the stop fails after the pane ends: the intent must
       // already be on disk and the append must not run.
       chmodSync(area, 0o500)
-      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal),
+      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         dropInput(reviewed.read)))
       chmodSync(area, 0o700)
       expect(failed._tag).toBe('Failure')
@@ -160,7 +161,7 @@ test('a drop stop keeps its intent and restores the proposal review after a fail
         _tag: 'Reviewing', assignment: { _tag: 'Assigned' },
       })
       // A fresh adapter reconciles the intent and gives the same assignment exactly one child.
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       const recovered = yield* untilLiveRun(directory, journal, path, fixture.queuedIn)
       expect(recovered).toHaveLength(1)
@@ -172,11 +173,11 @@ test('a drop stop keeps its intent and restores the proposal review after a fail
         session: { _tag: 'Session', key: session.key }, queuedIn: fixture.queuedIn,
         line: { _tag: 'Task', key: taskKey },
       }))
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       expect(liveProposalRuns(directory, journal, path, fixture.queuedIn)).toHaveLength(1)
       // The owner's retry runs the move with the recovered child and lands in one append.
-      const retried = yield* submitThrough(journal, projectRuns(directory, journal),
+      const retried = yield* submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         dropInput(reviewed.read))
       expect(retried.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped' })
       expect(retried.state.proposals.get(proposalKey)?.phase).toEqual({ _tag: 'Removed' })
@@ -199,7 +200,7 @@ test('a refused drop stops nothing and writes no stop intent', () =>
     const mux = boot(directory, runKey)
     try {
       // A read before the collected case is refused by the preview, before any stop.
-      const refused = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal),
+      const refused = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         { ...dropInput(ReadPosition.make(Number(reviewed.read) - 1)) }))
       expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
       expect(yield* journal.eventsAfter(reviewed.read)).toEqual([])
@@ -227,7 +228,7 @@ test('a take-as-is stop survives a failed append and completes on the retry', ()
     const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
-      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal),
+      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         takeAsIsInput(reviewed.read)))
       expect(failed._tag).toBe('Failure')
       // The child stopped and its record went with it; the intent survived the failed append.
@@ -236,12 +237,12 @@ test('a take-as-is stop survives a failed append and completes on the retry', ()
       expect(yield* journal.eventsAfter(reviewed.read)).toEqual([])
       expect(readdirSync(stopArea(directory, journal, path))).toHaveLength(1)
       db.exec('DROP TRIGGER interrupted')
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       const recovered = yield* untilLiveRun(directory, journal, path, fixture.queuedIn)
       expect(recovered).toHaveLength(1)
       // The retried move reclaims the fresh child and appends its withdrawal.
-      const retried = yield* submitThrough(journal, projectRuns(directory, journal),
+      const retried = yield* submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         takeAsIsInput(reviewed.read))
       expect(retried.state.tasks.get(taskKey)?.phase).toMatchObject({
         _tag: 'Done', accepted: { _tag: 'Owner' },
@@ -283,13 +284,13 @@ test('a record that outlived its ended pane does not abort the stop-intent loop'
       }))
       // The record itself cannot be removed: the stop failure must not skip the intent loop.
       chmodSync(area, 0o500)
-      const first = yield* Effect.result(projectRuns(directory, journal).review)
+      const first = yield* Effect.result(projectRuns(directory, journal, undefined, undefined, withStaffBrief).review)
       chmodSync(area, 0o700)
       expect(Result.isSuccess(first)).toBe(true)
       expect(readdirSync(stops)).toEqual([])
       expect(existsSync(join(area, runKey + '.json'))).toBe(true)
       // The next poll re-stops the ended pane and removes the record.
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(existsSync(join(area, runKey + '.json'))).toBe(false)
     } finally { chmodSync(area, 0o700); mux('kill-server') }
   })))), 60_000)

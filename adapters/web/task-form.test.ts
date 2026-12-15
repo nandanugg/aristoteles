@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { Effect, Result } from 'effect'
+import { expect, test } from 'bun:test'
+import { Effect } from 'effect'
 import { dirname } from 'node:path'
 import { chromium } from 'playwright'
 import { type VNode } from 'preact'
@@ -8,27 +8,10 @@ import { recordTaskCommands } from '../../core/actions/task.ts'
 import { open, ownerInput, session, staffInput, startTestServer, withJournal } from '../../src/store/project.probe.ts'
 import { settingsValue } from '../../src/store/proposal.probe.ts'
 import { promptDirection, reportReview, resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
-import { Rationale, refuse } from '../../core/schema/project.ts'
+import { Rationale, ReadPosition } from '../../core/schema/project.ts'
 import { projectTaskWords } from '../words/project.ts'
 import { waitsView } from './app/project-waits.ts'
-import { dropFindingFromForm, dropRequiresFinding, taskNextWords, taskObservation } from './app/task.ts'
-
-describe('drop finding form', () => {
-  test('refuses a decimal line number beyond the shared safe-integer schema', () => {
-    const parsed = dropFindingFromForm('NotStarted', 'src/main.ts', '9007199254740992', '9007199254740992', 'not present')
-
-    expect(Result.isFailure(parsed)).toBe(true)
-    if (Result.isFailure(parsed)) expect(parsed.failure).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
-  })
-
-  test('accepts a valid checked line range and refuses a reversed range', () => {
-    const valid = dropFindingFromForm('Partly', 'src/main.ts', '1', '2', 'some work remains')
-    const reversed = dropFindingFromForm('Partly', 'src/main.ts', '2', '1', 'some work remains')
-
-    expect(Result.isSuccess(valid)).toBe(true)
-    expect(Result.isFailure(reversed)).toBe(true)
-  })
-})
+import { dropRequiresFinding, taskNextWords, taskObservation, taskPanel } from './app/task.ts'
 
 test('a Working stop request does not ask for the finding', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -51,6 +34,20 @@ const renderedText = (node: unknown): string => {
   }
   return ''
 }
+const renderedTags = (node: unknown, tags: string[] = []): string[] => {
+  if (Array.isArray(node)) {
+    for (const child of node) renderedTags(child, tags)
+  } else if (node !== null && typeof node === 'object') {
+    const vnode = node as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function')
+      renderedTags((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props), tags)
+    else {
+      if (typeof vnode.type === 'string') tags.push(vnode.type)
+      renderedTags(vnode.props?.children ?? '', tags)
+    }
+  }
+  return tags
+}
 
 test('an owner-sent unsettled drop reports what was found and shows its reason on the waits page', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -64,10 +61,11 @@ test('an owner-sent unsettled drop reports what was found and shows its reason o
     const task = dropped.tasks.get(taskKey)!
     expect(taskNextWords(dropped, task)).toBe('you report what was found')
     const { history } = yield* readProjectWithHistory(journal)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const waits = waitsView({
       project: dropped,
       history,
-      submit: () => Promise.resolve(Result.fail(refuse('InvalidInput', Rationale.make('unused')))),
+      events,
       openDirection: () => {}, go: () => {},
     })
     expect(renderedText(waits)).toContain(
@@ -97,6 +95,31 @@ test('a settled Sent attempt is not announced on the page or in the words', () =
     const words = projectTaskWords(retried, task)
     expect(words).not.toContain('Observe what attempt')
     expect(words).toContain('Previous result: Result')
+  })))),
+)
+
+test('a raised task is shown read-only with tell-the-host wording and no owner controls', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, session, 'Review')).state
+    const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
+    const task = raised.tasks.get(taskKey)!
+    const { history } = yield* readProjectWithHistory(journal)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const panel = taskPanel({ task, project: raised, history, events, embedded: false })
+    const text = renderedText(panel)
+    expect(text).toContain('Raised')
+    expect(text).toContain('Tell the host what you decide about this raise')
+    expect(text).not.toContain('Why accept the finished result?')
+    expect(text).not.toContain('Why drop this task?')
+    expect(text).not.toContain('Tokens to add')
+    expect(text).not.toContain('Minutes to add')
+    const tags = renderedTags(panel)
+    for (const control of ['form', 'input', 'select', 'textarea', 'button'])
+      expect(tags).not.toContain(control)
   })))),
 )
 

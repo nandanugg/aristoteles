@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
+import { withStaffBrief } from '../../../../adapters/words/project.ts'
 import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -61,7 +62,7 @@ const pendingFixReview = (journal: Journal) => Effect.gen(function* () {
     ...taskLine, move: 'assess', read: raised.read, input: { missed: 'Guidance', why },
   })).state
   const submitted = (yield* cliProposal(journal, assessed, {
-    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixValue },
+    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value: fixValue },
   }, { _tag: 'Staff', session })).state
   const proposal = submitted.proposals.get(proposalKey)
   const live = submitted.sessions.get(session.key)
@@ -175,7 +176,7 @@ test('stopIntentProposal keeps the intent and restores the proposal review after
       // The record cannot be unlinked: the stop ends the pane, then fails, leaving the
       // intent on disk and the append unrun.
       chmodSync(area, 0o500)
-      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal),
+      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         dropInput(fixture.state.read)))
       chmodSync(area, 0o700)
       expect(failed._tag).toBe('Failure')
@@ -188,7 +189,7 @@ test('stopIntentProposal keeps the intent and restores the proposal review after
         _tag: 'Reviewing', assignment: { _tag: 'Assigned' },
       })
       // A fresh adapter reconciles the intent and gives the same assignment exactly one child.
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       const recovered = yield* untilLive(directory, journal, path, fixture.queuedIn)
       expect(recovered).toHaveLength(1)
@@ -197,7 +198,7 @@ test('stopIntentProposal keeps the intent and restores the proposal review after
         _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn: fixture.queuedIn },
       })
       // The owner's retry runs the move with the recovered child and lands in one append.
-      const retried = yield* submitThrough(journal, projectRuns(directory, journal),
+      const retried = yield* submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
         dropInput(fixture.state.read))
       expect(retried.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped' })
       expect(retried.state.proposals.get(proposalKey)?.phase).toEqual({ _tag: 'Removed' })
@@ -219,18 +220,18 @@ test('an unreadable child keeps the stop intent and recovers when the probe read
     // The stop ends the pane, but the probe cannot read the result: the intent must stay,
     // and a poll must neither launch a duplicate nor drop the only recovery record.
     mode('unknown')
-    const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal),
+    const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief),
       dropInput(fixture.state.read)))
     expect(failed._tag).toBe('Failure')
     expect(existsSync(join(area, unreadableRun + '.json'))).toBe(true)
     expect(yield* journal.eventsAfter(fixture.state.read)).toEqual([])
     expect(readdirSync(stopArea(directory, journal, path))).toHaveLength(1)
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(readdirSync(stopArea(directory, journal, path))).toHaveLength(1)
     expect(records(directory, journal, path)).toHaveLength(1)
     // Once the probe reads the dead child, the next poll stops it and launches one replacement.
     mode('ended')
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
     const recovered = records(directory, journal, path)
     expect(recovered).toHaveLength(1)

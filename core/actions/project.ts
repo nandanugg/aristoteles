@@ -12,7 +12,7 @@ import type { History } from '../state/history.ts'
 import { staffCheckFacts } from '../derived/project/staff-rows.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
-import { requiredFollowing, companionKind, budgetRaise, directionApplyMove, type MoveInput } from '../state/required-following.ts'
+import { requiredFollowing, companionKind, budgetRaise, directionApplyMove, onboardingAcceptMoves, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, historyAfterEvent, historyBeforeEvent, openingConfiguration, readPosition, withCompletion } from '../state/project.ts'
 import { relayingHostSession } from '../state/act.ts'
@@ -544,26 +544,18 @@ const moveFor = (
         return Result.fail(refuse('WrongMove', Rationale.make('Every onboarding draft must be submitted before activation.')))
       if (onboarding.some(({ questions }) => [...questions.values()].some((question) => question.state._tag === 'Open')))
         return Result.fail(refuse('InvalidInput', Rationale.make('Answer the onboarding questions before activation.')))
-      const accepts = onboarding.filter(({ phase }) => phase._tag === 'WaitingForOwner')
-        .sort((left, right) => Number(left.changedIn) - Number(right.changedIn) || String(left.key).localeCompare(String(right.key)))
-        .map((proposal) => ({
-          line: 'Proposal' as const, key: proposal.key, from: 'WaitingForOwner' as const, move: 'accept' as const, input: {},
-        }))
-      return Result.succeed([...accepts, { ...projectMove, from: 'Onboarding' as const }])
+      return Result.succeed([...onboardingAcceptMoves(project), { ...projectMove, from: 'Onboarding' as const }])
     }
     return Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current project phase.')))
   }
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {
-    if (request.move === 'relay') {
-      // The same act-gate permission the fold checks: the live onboarding host may relay, while
-      // every other phase keeps the bound host session (core/state/act.ts).
-      if (authenticated._tag !== 'Host' ||
-          relayingHostSession(project)?.key !== authenticated.session.key)
-        return Result.fail(wrongActor())
-      return moved({ ...request, from: null })
-    }
-    return moved({ ...request, from: 'Asked' })
+    // The same act-gate permission the fold checks: the live onboarding host may relay, while
+    // every other phase keeps the bound host session (core/state/act.ts).
+    if (authenticated._tag !== 'Host' ||
+        relayingHostSession(project)?.key !== authenticated.session.key)
+      return Result.fail(wrongActor())
+    return moved({ ...request, from: null })
   }
   const current = authenticated._tag === 'Staff' || authenticated._tag === 'Review'
     ? liveSession(project, authenticated.session.key) : null
@@ -766,13 +758,13 @@ const moveFor = (
     }
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
     case 'review': {
-      const { line, key, input: { facts } } = request
+      const { line, key, input: { facts, risk } } = request
       const phase = project.proposals.get(key)?.phase
       if (!current || authenticated._tag !== 'Review' || phase?._tag !== 'Reviewing' ||
           authenticated.line !== line || authenticated.key !== key ||
           phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== current.key ||
           phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-      const input = { queuedIn: authenticated.queuedIn, facts }
+      const input = { queuedIn: authenticated.queuedIn, facts, risk }
       return reviewOutcome(facts) === 'Holds'
         ? moved({ line, key, from: 'Reviewing', move: 'next', input })
         : moved({ line, key, from: 'Reviewing', move: 'sendBack', input })

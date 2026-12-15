@@ -20,9 +20,9 @@ adding anything, work through these steps in order:
 
    | Need | Existing flow |
    | --- | --- |
-   | An approval | A proposal, its review, and the owner's accept |
+   | An approval | A proposal, its review, and for a Major change the owner's accept |
    | A version change | The direction difference check |
-   | A person confirming | The owner reviews a guidance proposal waiting for the owner |
+   | A person confirming | The owner reviews a Major guidance proposal waiting for the owner |
    | Waiting | A `WaitReason` |
    | A failure | `raise`, then a fix |
 2. **Reuse** it as it is, if it fits.

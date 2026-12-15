@@ -15,7 +15,7 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { fold, historyOf } from '../../../state/project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../../../src/store/task.probe.ts'
 
 // Brief 2b G4: returns carry the whole reason and the previous result, and their
@@ -203,7 +203,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject: { _tag: 'Contract', parent: parentKey }, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
+    ...line, move: 'submit', input: { value },
   }, { _tag: 'Staff', session })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -211,7 +211,7 @@ const acceptContract = (
   const phase = assignedReview.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assignedReview.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const beginPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
@@ -277,7 +277,6 @@ test('a single returned part keeps every broken promise in its event, feedback a
       ...line, move: 'submit', input: {
         subject: { _tag: 'Contract', parent: parentKey },
         value: { _tag: 'Contract', promises: promises('replacement'), basis: { _tag: 'None' } },
-        risk: { _tag: 'None' },
       },
     }, { _tag: 'Staff', session })
     const proposal = submitted.state.proposals.get(line.key)
@@ -286,7 +285,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
     const phase = review.state.proposals.get(line.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
     const accepted = yield* cliProposal(journal, review.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
 
     // Both promises are routed to the one part that broke them, in its return event.

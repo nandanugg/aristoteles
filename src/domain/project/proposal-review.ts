@@ -1,8 +1,10 @@
 import { Schema } from 'effect'
 import { Rule } from './direction.ts'
-import type { Risk } from './lines.ts'
-import type { ProposalValue } from './proposal.ts'
-import { FilePath, LineNumber, Name, QuoteText } from './values.ts'
+import type { Proposal, ProposalValue } from './proposal.ts'
+import type { Project } from './records.ts'
+import { guidanceKey, latestGuidance } from './version.ts'
+import { projectStaffing, type StaffingPlan } from './staff.ts'
+import { FilePath, LineNumber, Name, QuoteText, Rationale, type Of } from './values.ts'
 import { guideText, reviewQuestion } from '../../../guides/short.ts'
 
 // Each built-in rule points at the practice file it enforces, and its brief names that file so a
@@ -140,22 +142,83 @@ export const proposalReviewDirection = {
   },
 } as const
 
-// A Direct guidance fix carries this one extra criterion, whichever value it changes. Its
-// review cannot accept the fix unless the reviewer reports an outcome for it. A Risky fix
-// never needs it: the owner judges the whole guidance change, so the review stays with the
-// guidance's own criteria.
-export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F1'),
-  'raised',
-  fromRaised(47, '`Direct` is a small, scoped addition, such as a new rule scoped to some tasks;'),
-  'The fix adds one rule scoped to the builder role and changes no brief, summary, stage, role, artifact or existing rule.',
-  'The fix rewrites an existing rule and removes a stage while judging itself Direct.')
+// The Major rule table: one sentence the review criterion quotes. A change that adds or
+// removes a stage, relation or role, adds or removes staff or changes a staff model, changes
+// the direction's purpose (summary lead), or removes an artifact is Major; everything else is
+// Minor. The engine enforces the structural rules it can see from the two values.
+export const majorRuleText =
+  'A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.'
 
-export const proposalReviewRules = (
-  kind: ProposalValue['_tag'], risk?: Risk,
-): readonly typeof Rule.Type[] => {
+export const changeSizeReviewRule = prompt('F1 Change size', reviewQuestion('F1'),
+  'raised',
+  fromRaised(49, majorRuleText),
+  'The fix adds one rule scoped to the builder role and changes no brief, summary, stage, role, staff or artifact.',
+  'The fix removes a stage while judging itself Minor.')
+
+export const proposalReviewRules = (kind: ProposalValue['_tag']): readonly typeof Rule.Type[] => {
   // A Settings change is the owner's own act, so it has no review rules.
   if (kind === 'Settings') return []
-  return risk?._tag === 'Direct'
-    ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule]
-    : proposalReviewDirection.rules[kind]
+  return [...proposalReviewDirection.rules[kind], changeSizeReviewRule]
+}
+
+const sameStaff = (before: StaffingPlan, after: StaffingPlan): string | undefined => {
+  for (const key of before.staff.keys())
+    if (!after.staff.has(key)) return `A staff member (${key}) is removed.`
+  for (const [key, member] of after.staff) {
+    const prior = before.staff.get(key)
+    if (!prior) return `A staff member (${key}) is added.`
+    if (prior.model !== member.model) return `The staff member ${key} changes model.`
+  }
+  return undefined
+}
+
+const directionMajor = (before: ProposalValue | undefined, after: ProposalValue): string | undefined => {
+  if (after._tag !== 'Direction') return undefined
+  if (before?._tag !== 'Direction') return 'The direction and its stages are added.'
+  if (before.summary.lead !== after.summary.lead) return 'The direction’s purpose (summary lead) changes.'
+  const names = (items: readonly { readonly name: string }[]) => new Set(items.map(({ name }) => name))
+  const beforeStages = names(before.stages)
+  const afterStages = names(after.stages)
+  for (const name of beforeStages) if (!afterStages.has(name)) return `The stage ${name} is removed.`
+  for (const name of afterStages) if (!beforeStages.has(name)) return `The stage ${name} is added.`
+  const beforeByName = new Map(before.stages.map((stage) => [String(stage.name), stage]))
+  for (const stage of after.stages) {
+    const prior = beforeByName.get(String(stage.name))
+    if (prior && prior.role !== stage.role)
+      return `The stage ${stage.name} changes from role ${prior.role} to ${stage.role}.`
+  }
+  const roles = (value: typeof after) => new Set(value.stages.map(({ role }) => String(role)))
+  const beforeRoles = roles(before)
+  const afterRoles = roles(after)
+  for (const role of beforeRoles) if (!afterRoles.has(role)) return `The role ${role} is removed.`
+  for (const role of afterRoles) if (!beforeRoles.has(role)) return `The role ${role} is added.`
+  const relationKey = (relation: (typeof after)['relations'][number]) =>
+    `${relation.name}|${relation.from}|${relation.to}|${relation.kind}`
+  const beforeRelations = new Set(before.relations.map(relationKey))
+  const afterRelations = new Set(after.relations.map(relationKey))
+  for (const relation of beforeRelations) if (!afterRelations.has(relation)) return 'A relation is removed.'
+  for (const relation of afterRelations) if (!beforeRelations.has(relation)) return 'A relation is added.'
+  const beforeArtifacts = names(before.artifacts)
+  const afterArtifacts = names(after.artifacts)
+  for (const name of beforeArtifacts) if (!afterArtifacts.has(name)) return `The artifact ${name} is removed.`
+  return undefined
+}
+
+// The structural part of the Major rule table the engine can check from the proposal and its
+// previous accepted value. A returned reason forces Major: a review judging it Minor is refused.
+export const proposalChangeMajor = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  proposal: Pick<Proposal, 'subject' | 'basis'>,
+): Of<typeof Rationale> | undefined => {
+  const value = proposal.subject.value
+  const reason = (() => {
+    if (value._tag === 'Role') return 'A role is added.'
+    if (value._tag === 'Settings' || value._tag === 'Responsibility' || value._tag === 'Contract')
+      return undefined
+    const basis = proposal.basis._tag === 'Version' ? guidance.get(guidanceKey(proposal.basis.version)) : undefined
+    if (value._tag === 'Direction') return directionMajor(basis ?? latestGuidance(guidance, 'Direction', value.name)?.value, value)
+    const before = basis?._tag === 'Staffing' ? basis : projectStaffing(project, guidance)
+    return before ? sameStaff(before, value) : undefined
+  })()
+  return reason === undefined ? undefined : Rationale.make(reason)
 }

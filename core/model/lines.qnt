@@ -9,6 +9,9 @@ module lines {
 
   type RaiseReason = Tries | Misses | NoRule | TooBig | WrongTask | ContractWrong
   type Review = Waiting | By(int)
+  // The judged size of a proposed change: Minor accepts on its fresh review, Major waits
+  // for the owner.
+  type Risk = Minor | Major
   type Attempt = { number: int, session: int, retries: int, pointedOut: Set[int] }
   type Outcome = { rule: int, breaks: bool, evidence: bool }
   type Result = { result: int, attempt: Attempt }
@@ -164,12 +167,11 @@ module lines {
       else proposal
     | _ => proposal
   }
-  // A hold accepts a Direct fix and sends a Risky one to the owner. The caller names the
-  // judged risk; the onboarding and contract paths keep `false`.
-  pure def proposalFacts(proposal: Proposal, by: int, holds: bool, direct: bool): Proposal = match proposal {
+  // A hold accepts a Minor change on its review and sends a Major one to the owner.
+  pure def proposalFacts(proposal: Proposal, by: int, holds: bool, risk: Risk): Proposal = match proposal {
     | ProposalReview(input) => if (input.review != By(by)) proposal
       else if (holds) proposalMove(proposal, ProposalNext,
-        if (direct) Accepted(input.draft) else WaitingForOwner(input.draft))
+        if (risk == Minor) Accepted(input.draft) else WaitingForOwner(input.draft))
       else proposalMove(proposal, SendBack, Drafting(input.draft))
     | _ => proposal
   }

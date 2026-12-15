@@ -8,7 +8,7 @@ Keep conflicting sources together with the owner's decision or open question.
 
 Prepare drafts against the built-in proposal review direction printed by `work onboard rules`.
 Use work guide roles and work guide staffing to gather the staffing evidence.
-The owner edits and accepts responsibility proposals.
+After activation a fresh review judges a responsibility proposal Minor or Major; the owner decides a Major one through the host.
 
 Name the deliverable and each artifact the project reads or writes: a document region, a data set,
 a repository path, a live runtime. An artifact is declared once in the Direction with its access
@@ -21,8 +21,8 @@ staff.
 
 Finish with the topics covered and omitted, the evidence for the work the project needs, the
 proposed direction scopes and evidence, and the app-harness changes the owner must make. Use
-`work onboard status` for the current project and read basis. The page shows the drafts waiting
-for the owner and the exact versions after owner acceptance.
+`work onboard status` for the current project and read basis. The page shows the drafts
+read-only; the owner tells the host what to change, or a Major proposal waits for the owner.
 
 Name the topics the assessment covered and omitted, so the owner sees the gaps.
 

@@ -5,7 +5,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
@@ -52,7 +52,7 @@ const acceptContract = (journal: Journal, project: Project, proposal: Of<typeof 
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff' as const, session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
       { _tag: 'Staff' as const, session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')
@@ -60,7 +60,7 @@ const acceptContract = (journal: Journal, project: Project, proposal: Of<typeof 
     const phase = assigned.state.proposals.get(proposal)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
     return (yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review' as const, session, ...line, queuedIn: phase.assignment.queuedIn })).state
   })
 const quote = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file: 'first.txt', lines: { first: 1, last: 1 }, text: '7' } }

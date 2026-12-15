@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { projectActCommand } from '../../../../adapters/cli/commands/project.ts'
-import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { hostSessionCredentials, openHostSession } from '../../../../adapters/live/host-session.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { Authority, type AuthenticatedActor } from '../../../actions/project.ts'
@@ -13,7 +12,7 @@ import {
 } from '../../../../src/store/project.probe.ts'
 import {
   Brief, Name, Rationale, ReadPosition, RelayedActKey, StaffSessionKey, StoredEvent, Summary, TaskKey, Words,
-  boundHostSession, relayedRisk, relayedMove, staffedIn, type Of, type Project,
+  boundHostSession, relayedMove, staffedIn, type Of, type Project,
   Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { expectConsistent } from './derivation.probe.ts'
@@ -135,16 +134,7 @@ const relayDrop = (
   key, words,
   move: { _tag: 'Drop', task, why: why('The owner stopped it.'), found: { _tag: 'None' } },
 })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(host) }))
-const acceptFromOwner = (path: string, key: Of<typeof RelayedActKey>, read: Of<typeof ReadPosition>) => {
-  const out: string[] = []
-  const err: string[] = []
-  return Effect.promise(() => runProjectCli(['act', 'accept', key, '--on=' + read], {
-    cwd: dirname(dirname(path)), env: {  }, isTTY: true,
-    out: (line) => out.push(line), err: (line) => err.push(line),
-  })).pipe(Effect.map((status) => ({ status, out: out.join('\n'), err: err.join('\n') })))
-}
-
-test('the owner’s relayed drop of a Raised part is applied as the owner’s own act', () => withJournal((path) =>
+test('the host’s relayed drop of a Raised part applies it as the owner’s own act at once', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state } = yield* raisedPart(journal, yield* activeProject(journal))
@@ -152,25 +142,19 @@ test('the owner’s relayed drop of a Raised part is applied as the owner’s ow
     const host = yield* hostAuthority(path, journal, state)
     const relayed = yield* relayDrop(journal, state, host, partAct, first, 'Stop this part; it is too big.')
     expectConsistent(relayed.state)
-    const asked = relayed.state.acts.get(partAct)
-    if (asked?.phase._tag !== 'Asked') throw new Error('Expected an open ask')
-    expect(relayedRisk(asked.move)._tag).toBe('Risky')
-    expect(String(asked.words)).toBe('Stop this part; it is too big.')
-
-    const accepted = yield* acceptFromOwner(path, partAct, relayed.state.read)
-    expect(accepted.status).toBe(0)
-    expect(accepted.err).toBe('')
-    expect(accepted.out).toContain('Committed event')
+    const act = relayed.state.acts.get(partAct)
+    if (act?.phase._tag !== 'Applied') throw new Error('Expected an applied act')
+    expect(String(act.words)).toBe('Stop this part; it is too big.')
+    expect(relayed.state.tasks.get(first)?.phase._tag).toBe('Dropped')
+    const event = dropOf([relayed.event, ...relayed.following], first)
+    if (!event) throw new Error('Expected the move drop event')
+    expect(event.actor).toEqual({ _tag: 'Human' })
+    expect(Number(act.phase.in)).toBe(event.number)
+    expect(relayedMove(relayed.state, event.number, 'Drop')?.key).toBe(partAct)
 
     const after = yield* readOpenProject(journal)
     expectConsistent(after)
     expect(after.tasks.get(first)?.phase._tag).toBe('Dropped')
-    const event = dropOf((yield* journal.eventsAfter(ReadPosition.make(0))), first)
-    if (!event) throw new Error('Expected the move drop event')
-    expect(event.actor).toEqual({ _tag: 'Human' })
-    const act = after.acts.get(partAct)
-    if (act?.phase._tag !== 'Applied') throw new Error('Expected the applied act')
-    expect(Number(act.phase.in)).toBe(event.number)
     expect(relayedMove(after, event.number, 'Drop')?.key).toBe(partAct)
     for (const mapped of [state, relayed.state, after]) {
       expectConsistent(mapped)
@@ -178,7 +162,7 @@ test('the owner’s relayed drop of a Raised part is applied as the owner’s ow
   }))),
 ))
 
-test('the owner’s relayed drop of a Raised root still drops it', () => withJournal((path) =>
+test('the host’s relayed drop of a Raised root still drops it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const state = yield* raisedRoot(journal, yield* activeProject(journal))
@@ -186,16 +170,15 @@ test('the owner’s relayed drop of a Raised root still drops it', () => withJou
     const host = yield* hostAuthority(path, journal, state)
     const relayed = yield* relayDrop(journal, state, host, rootAct, rootKey, 'Stop the whole task.')
     expectConsistent(relayed.state)
-    const accepted = yield* acceptFromOwner(path, rootAct, relayed.state.read)
-    expect(accepted.status).toBe(0)
-    expect(accepted.err).toBe('')
+    expect(relayed.state.tasks.get(rootKey)?.phase._tag).toBe('Dropped')
+    const event = dropOf([relayed.event, ...relayed.following], rootKey)
+    if (!event) throw new Error('Expected the move drop event')
+    expect(event.actor).toEqual({ _tag: 'Human' })
+    expect(relayedMove(relayed.state, event.number, 'Drop')?.key).toBe(rootAct)
 
     const after = yield* readOpenProject(journal)
     expectConsistent(after)
     expect(after.tasks.get(rootKey)?.phase._tag).toBe('Dropped')
-    const event = dropOf((yield* journal.eventsAfter(ReadPosition.make(0))), rootKey)
-    if (!event) throw new Error('Expected the move drop event')
-    expect(event.actor).toEqual({ _tag: 'Human' })
     expect(relayedMove(after, event.number, 'Drop')?.key).toBe(rootAct)
     for (const mapped of [state, relayed.state, after]) {
       expectConsistent(mapped)

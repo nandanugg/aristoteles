@@ -20,11 +20,13 @@ key: proposal:contract-one
 move: submit
 input:
   subject: { _tag: Contract, parent: task:parent }
-  risk: { _tag: None }
   value: { _tag: Contract, promises: ["The catalog part supplies the checked schema to the report part."], basis: { _tag: None } }
 ```
 
-A contract is accepted by a fresh review with no owner gate. A broken promise is a
+A contract proposal is reviewed like every proposal: a fresh review records the built-in rules
+and the Minor/Major change-size judgement. A Minor contract is accepted by that review with no
+owner gate; a Major one waits for the owner, who decides through the host's relayed `Accept`,
+`SendBack`, or `Remove` with her words (work guide relay). A broken promise is a
 parent-review finding whose text is exactly one promise, and the parent's return carries
 every broken promise with its evidence. It raises the parent with `ContractWrong`, which you
 fix with a new `Contract` proposal through the same path. A partition change needs a new

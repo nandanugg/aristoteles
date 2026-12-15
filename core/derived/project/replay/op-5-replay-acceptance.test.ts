@@ -5,10 +5,11 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
+import { withStaffBrief } from '../../../../adapters/words/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
-import { acceptSettings, acceptStaffing, cliProposal, evidence, settingsValue, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, acceptSettings, acceptStaffing, cliProposal, evidence, settingsValue, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -91,7 +92,7 @@ const pendingFixReview = (journal: Journal) => Effect.gen(function* () {
   })).state
   const submitted = (yield* cliProposal(journal, assessed, {
     line: 'Proposal', key: fixProposal, move: 'submit',
-    input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixValue },
+    input: { subject: { _tag: 'Fix', task: taskKey }, value: fixValue },
   }, { _tag: 'Staff', session })).state
   const proposal = submitted.proposals.get(fixProposal)
   const live = submitted.sessions.get(session.key)
@@ -121,7 +122,7 @@ const pendingContract = (journal: Journal, project: Project, proposal: Of<typeof
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff' as const, session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
       { _tag: 'Staff' as const, session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')
@@ -132,7 +133,7 @@ const reviewContract = (journal: Journal, project: Project, proposal: Of<typeof 
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Expected the contract review')
   return cliProposal(journal, project, {
-    read: project.read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    read: project.read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
 }
 const approve = (journal: Journal, project: Project, key: string) => Effect.gen(function* () {
@@ -249,9 +250,9 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
       const before = state.read
       const actor = { _tag: 'Review' as const, session, line: 'Proposal' as const, key: pending.key,
         queuedIn: pending.phase.assignment.queuedIn }
-      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal), {
+      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief), {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
-        input: { facts: evidence('Holds', 'Contract') },
+        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
       }, actor))
       expect(failed._tag).toBe('Failure')
       expect(yield* journal.eventsAfter(before)).toEqual([])
@@ -259,7 +260,7 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
       // A restart replaces exactly one child and appends no release and no back.
       db.exec('DROP TRIGGER interrupted')
       chmodSync(launched.area, 0o700)
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       const replacement = yield* untilLiveTaskRun(directory, journal, path, assigned.assignment.queuedIn)
       expect(replacement).toHaveLength(1)
@@ -270,13 +271,13 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
         _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn: assigned.assignment.queuedIn },
       })
       // A second reconcile opens no second child and appends nothing.
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(liveTaskRuns(directory, journal, path, assigned.assignment.queuedIn)).toHaveLength(1)
       expect(yield* journal.eventsAfter(before)).toEqual([])
       // The retried acceptance commits once, releases once, and never appends a recheck before it.
-      const accepted = yield* submitThrough(journal, projectRuns(directory, journal), {
+      const accepted = yield* submitThrough(journal, projectRuns(directory, journal, undefined, undefined, withStaffBrief), {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
-        input: { facts: evidence('Holds', 'Contract') },
+        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
       }, actor)
       const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
       expect(appended).toEqual([['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck']])
@@ -333,7 +334,7 @@ test('durableLaunch stops an orphan child and keeps its review Waiting', () => w
       waiting.assignment.queuedIn + 1, { _tag: 'Task', key: parentKey }))
     try {
       const before = yield* readOpenProject(journal)
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       expect(observeBootstrap(directory, orphanRun)).not.toBe('live')
       expect(existsSync(join(launched.area, orphanRun + '.json'))).toBe(false)
       expect(yield* journal.eventsAfter(before.read)).toEqual([])
@@ -360,7 +361,7 @@ test('durableLaunch gives an assigned proposal review exactly one child on the n
     const before = state.read
     // The assignment committed but its child never launched.
     expect(runRecords(directory, journal, path)).toEqual([])
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     const live = runRecords(directory, journal, path).filter(({ key, record }) =>
       record._tag === 'Review' && record.line._tag === 'Proposal' &&
       record.line.key === fixProposal && record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
@@ -368,7 +369,7 @@ test('durableLaunch gives an assigned proposal review exactly one child on the n
     const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
     expect(appended).toEqual([['Proposal', 'release'], ['Proposal', 'assign']])
     // A second poll finds the live child and appends nothing.
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.queuedIn === queuedIn)).toHaveLength(1)
     expect(yield* journal.eventsAfter((yield* readOpenProject(journal)).read)).toEqual([])
@@ -392,7 +393,7 @@ test('durableLaunch gives an assigned contract proposal review exactly one child
     const before = state.read
     // The assignment committed but its child never launched.
     expect(runRecords(directory, journal, path)).toEqual([])
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     const live = runRecords(directory, journal, path).filter(({ key, record }) =>
       record._tag === 'Review' && record.line._tag === 'Proposal' && record.line.key === contractKey &&
       record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
@@ -400,7 +401,7 @@ test('durableLaunch gives an assigned contract proposal review exactly one child
     const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
     expect(appended).toEqual([['Proposal', 'release'], ['Proposal', 'assign']])
     // A second poll finds the live child and appends nothing.
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.line._tag === 'Proposal' &&
       record.line.key === contractKey && record.queuedIn === queuedIn)).toHaveLength(1)
@@ -432,7 +433,7 @@ test('durableLaunch gives an assigned task review exactly one child on the next 
     const queuedIn = phase.assignment.queuedIn
     const before = assigned.read
     expect(runRecords(directory, journal, path)).toEqual([])
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     const live = runRecords(directory, journal, path).filter(({ key, record }) =>
       record._tag === 'Review' && record.line._tag === 'Task' && record.line.key === parentKey &&
       record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
@@ -442,7 +443,7 @@ test('durableLaunch gives an assigned task review exactly one child on the next 
     expect(reopened.read).toBe(before)
     expect(reopened.tasks.get(parentKey)?.phase).toEqual(phase)
     // A second poll finds the live child and opens no second one.
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.line._tag === 'Task' &&
       record.line.key === parentKey && record.queuedIn === queuedIn)).toHaveLength(1)

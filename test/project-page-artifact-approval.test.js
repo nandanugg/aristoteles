@@ -8,11 +8,13 @@ import { dirname } from 'node:path'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
 import { assignProposalReview } from '../core/actions/proposal.ts'
-import { Authority } from '../core/actions/project.ts'
+import { Authority, submit } from '../core/actions/project.ts'
+import { Submission, submissionParty } from '../core/schema/project.ts'
+import { relayingHostSession } from '../core/state/act.ts'
 import { sendTask } from '../core/actions/task.ts'
-import { ApprovedFiles, ContextValue, Direction, Name, ProposalKey, TaskKey, staffedIn } from '../core/schema/project.ts'
+import { ApprovedFiles, ContextValue, Direction, Markdown, Name, ProposalKey, RelayedActKey, StaffSessionKey, TaskKey, boundHostSession, staffedIn } from '../core/schema/project.ts'
 import { create, open, owner, session, staffInput, startSession, withJournal } from '../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk } from '../src/store/proposal.probe.ts'
 import { activateTasks, artifactQuote, draftFor } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -63,12 +65,12 @@ const waitingDirection = (journal, project, key, value) => Effect.gen(function* 
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'Version', version: latestDirection(project) }, value,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Direction') } },
+    input: { facts: evidence('Holds', 'Direction'), risk: majorRisk('An artifact is removed.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   expect(reviewed.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
   return reviewed.state
@@ -112,20 +114,30 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       const words = yield* Effect.promise(() => changes.innerText())
       expect(words).toContain('+ Ledger')
       expect(words).toContain('- Report')
-      yield* Effect.promise(() => dialog.getByRole('button', { name: 'Accept', exact: true }).click())
-      let accepted = yield* readOpenProject(journal)
-      const deadline = Date.now() + 5000
-      while ((accepted.phase._tag !== 'Started' ||
-          !accepted.phase.artifacts.includes(Name.make('Ledger'))) && Date.now() < deadline) {
-        yield* Effect.promise(() => Bun.sleep(25))
-        accepted = yield* readOpenProject(journal)
-      }
+      // The page shows the change read-only: the owner tells the host, which relays Accept.
+      expect(yield* Effect.promise(() => dialog.getByText('Tell the host what you decide.', { exact: true }).count())).toBe(1)
+      for (const action of ['Accept', 'Remove', 'Send back'])
+        expect(yield* Effect.promise(() => dialog.getByRole('button', { name: action, exact: true }).count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()
     }
-    const accepted = yield* readOpenProject(journal)
-    if (accepted.phase._tag !== 'Started') throw new Error('Phase changed')
+    // The page server ends fixture sessions. Start a fresh bound host session, then relay the
+    // owner's acceptance through its host as the read-only page directs.
+    const stopped = yield* readOpenProject(journal)
+    const restarted = yield* startSession(journal, stopped, {
+      key: StaffSessionKey.make('session:' + '2'.repeat(32)), staff: session.staff,
+      address: session.address, staffedIn: staffedIn(stopped),
+    })
+    const host = boundHostSession(restarted.state)
+    if (!host) throw new Error('Missing bound host session for the relay')
+    const relayed = yield* submit(journal, {
+      read: restarted.state.read, line: 'Act', key: RelayedActKey.make('act:accept-artifacts'), _tag: 'relay',
+      move: 'relay', input: { words: Markdown.make('Accept the new direction.'),
+        move: { _tag: 'Accept', proposal: key } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: host }) }))
+    const accepted = relayed.state
+    expect(accepted.phase._tag).toBe('Started')
     // The added artifact joined the set; the earlier approved artifact was not replaced.
     expect(accepted.phase.artifacts).toContain(Name.make('Source'))
     expect(accepted.phase.artifacts).toContain(Name.make('Ledger'))

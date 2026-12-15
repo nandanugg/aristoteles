@@ -6,7 +6,7 @@ import { projectActivationFiles } from '../../adapters/live/activation.ts'
 import { assignProposalReview } from './proposal.ts'
 import { agree } from '../../src/store/project-activation.probe.ts'
 import { acceptDirection, activateTasks, send } from '../../src/store/task.probe.ts'
-import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, majorRisk, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import {
   Direction, ProposalKey, ProposalValue, responsibilityOf, roleOf, rolesOf, RoleKey, StaffingPlan, TaskKey, taskRole,
@@ -29,12 +29,13 @@ const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Projec
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: newRole,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole, risk: { _tag: 'None' } } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing role proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
-  const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { facts: evidence('Holds', 'Role') } },
-    { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
+  const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+    input: { facts: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+  { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
 
@@ -54,7 +55,7 @@ const opened = (journal: Parameters<typeof cliProposal>[0], project: Project, ke
     const draft = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
     } })
-    return yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+    return yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value } })
   })
 const accepts = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>) =>
   cliProposal(journal, project, { line: 'Proposal', key, move: 'accept', input: {} })
@@ -178,7 +179,7 @@ test('activation uses only in-force directions, so a new direction recovers a re
       input: { subject: { _tag: 'Onboarding' }, previous, value: direction },
     })
     const submitV2 = yield* cliProposal(journal, draftV2.state, {
-      line: 'Proposal', key: v2Key, move: 'submit', input: { value: direction, risk: { _tag: 'None' } },
+      line: 'Proposal', key: v2Key, move: 'submit', input: { value: direction },
     })
     const v2 = yield* accepts(journal, submitV2.state, v2Key)
     const activating = yield* agree(journal, v2.state, files)
@@ -268,12 +269,12 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const drafted = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: responsibility,
     } })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value: responsibility, risk: { _tag: 'None' } } })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value: responsibility } })
     const proposal = submitted.state.proposals.get(line.key)
     if (!proposal) throw new Error('Missing responsibility proposal')
     const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds', 'Responsibility') } },
+      input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)

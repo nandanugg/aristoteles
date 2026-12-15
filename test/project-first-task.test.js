@@ -265,7 +265,7 @@ fi
       const line = { line: 'Proposal', key }
       put('draft.yaml', { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' open')
-      put('draft.yaml', { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      put('draft.yaml', { ...line, move: 'submit', input: { value } })
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' submit')
       const phase = (await events()).find(({ number }) => number === submitted.number)?.line
       expect(phase).toBe('Proposal')
@@ -280,59 +280,23 @@ fi
     put('question.yaml', { key: 'question:wording', text: question, owner: { _tag: 'Project' },
       expects: { _tag: 'ShortAnswer' } })
     const asked = await apply(['question', 'owner', await basis(), '--file=question.yaml'], live.token, 'question')
-    const card = browser.page.getByRole('form', { name: question })
-    await card.getByRole('textbox').fill('Use the local wording.')
-    // Hold the snapshot the page asks for before the answer; deliver it only after the
-    // answer has advanced the page, and hold the next event poll so a rewind would stay.
-    let releaseSnapshot
-    let releaseEvents
-    let snapshotRequested
-    let eventsHeld
-    const snapshotHeld = new Promise((resolve) => { releaseSnapshot = resolve })
-    const eventsReleased = new Promise((resolve) => { releaseEvents = resolve })
-    const requested = new Promise((resolve) => { snapshotRequested = resolve })
-    const heldEvent = new Promise((resolve) => { eventsHeld = resolve })
-    let failEvents = true
-    let holdEvents = false
-    await browser.page.route(/\/api\/project\/events\?/u, async (route) => {
-      if (failEvents) {
-        failEvents = false
-        return route.fulfill({ status: 503, headers: { 'cache-control': 'no-store' }, body: '{"code":"Unavailable"}' })
-      }
-      if (holdEvents) { eventsHeld(); await eventsReleased }
-      return route.continue()
-    })
-    let heldSnapshot = false
-    let heldRead = 0
-    await browser.page.route(/\/api\/project\/snapshot$/u, async (route) => {
-      if (heldSnapshot) return route.continue()
-      heldSnapshot = true
-      const response = await route.fetch()
-      const body = await response.text()
-      heldRead = Number(JSON.parse(body).project?.read ?? 0)
-      snapshotRequested()
-      await snapshotHeld
-      return route.fulfill({ response, body })
-    })
-    await requested
+    // The page shows the question read-only; the owner tells the host, which relays Answer.
+    const card = browser.page.getByRole('article', { name: question })
+    await card.waitFor()
+    expect(await card.innerText()).toContain('To answer, tell the host.')
+    expect(await card.locator('form, input, select, textarea, button').count()).toBe(0)
     let started = Date.now()
-    await card.getByRole('button', { name: 'Answer' }).click()
+    const answerResponse = await submit({
+      read: (await state()).read, line: 'Question', owner: { _tag: 'Project' }, key: 'question:wording', _tag: 'answer',
+      move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Use the local wording.' } },
+    })
+    expect(answerResponse.status).toBe(200)
+    const answerBody = await answerResponse.json()
+    const answered = answerBody.events.at(-1).number
+    await browser.read(answered)
     await card.waitFor({ state: 'hidden' })
-    const answered = await browser.readNow()
     expect(answered).toBeGreaterThan(asked.number)
-    expect(answered).toBeGreaterThan(heldRead)
     measures.push(['answer', Date.now() - started])
-    holdEvents = true
-    releaseSnapshot()
-    await heldEvent
-    // The snapshot is older than the answer; the page says the connection failed and
-    // keeps the newer read.
-    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
-    expect(await browser.readNow()).toBe(answered)
-    holdEvents = false
-    releaseEvents()
-    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
-    expect(await browser.readNow()).toBeGreaterThanOrEqual(answered)
     const reply = await ok(['wait', '--on=' + asked.number], live)
     expect(reply).toContain('Answer to project/question:wording')
     expect(reply).toContain('Use the local wording.')
@@ -469,14 +433,16 @@ fi
     await browser.phase('Wrong cut', pipeline.name, 'Raised')
     expect(await ok(['brief', 'task:raise'])).toContain('Reason: WrongTask')
     const wrongCut = await openTask('Wrong cut')
+    await wrongCut.getByText('Tell the host what you decide about this raise: drop the task.', { exact: true }).waitFor()
     expect(await wrongCut.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
-    await wrongCut.getByRole('textbox', { name: 'Why drop this task?' }).fill('The sender will prepare a different brief.')
-    await wrongCut.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Partly')
-    await wrongCut.getByRole('textbox', { name: 'File you looked at' }).fill('sample.md')
-    await wrongCut.getByRole('textbox', { name: 'First line' }).fill('1')
-    await wrongCut.getByRole('textbox', { name: 'Last line' }).fill('1')
-    await wrongCut.getByRole('textbox', { name: 'What it showed' }).fill('Local second result')
-    await wrongCut.getByRole('button', { name: 'Drop task' }).click()
+    expect(await wrongCut.getByRole('button', { name: 'Drop task' }).count()).toBe(0)
+    expect(await wrongCut.locator('form, input, select, textarea').count()).toBe(0)
+    put('act.yaml', {
+      key: 'act:drop-wrong-cut', words: 'Drop the wrong cut and prepare a different brief.',
+      move: { _tag: 'Drop', task: 'task:raise', why: 'The sender will prepare a different brief.',
+        found: { _tag: 'Partly', evidence: [taskEvidence('Local second result')] } },
+    })
+    await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay drop wrong cut')
     await browser.phase('Wrong cut', pipeline.name, 'Dropped')
 
     const raisedKey = 'task:review-fix'
@@ -499,7 +465,7 @@ fi
           ? { ...rule, brief: 'Make the result clear and concise.' } : rule),
       })),
     }
-    put('fix.yaml', { line: 'Proposal', key: 'proposal:fix', move: 'submit', input: { subject: { _tag: 'Fix', task: raisedKey }, risk: { _tag: 'Risky', why: 'It rewrites a rule.' }, value: fixDraft } })
+    put('fix.yaml', { line: 'Proposal', key: 'proposal:fix', move: 'submit', input: { subject: { _tag: 'Fix', task: raisedKey }, value: fixDraft } })
     const beforeFixReview = new Set(readdirSync(captures))
     await apply(['onboard', 'submit', await basis(), '--file=fix.yaml'], live.token, 'submit fix')
     const fixReviewer = await fresh(beforeFixReview)
@@ -507,8 +473,14 @@ fi
     const assignedFix = (await state()).proposals.find(({ key }) => key === 'proposal:fix')
     expect(assignedFix.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     const raisedCard = await openTask(raisedName)
-    await raisedCard.getByRole('textbox', { name: 'Why accept the finished result?' }).fill('The finished example serves the current purpose.')
-    await raisedCard.getByRole('button', { name: 'Take as is' }).click()
+    expect(await raisedCard.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
+    expect(await raisedCard.getByRole('textbox', { name: 'Why accept the finished result?' }).count()).toBe(0)
+    expect(await raisedCard.innerText()).toContain('Tell the host what you decide about this raise')
+    put('act.yaml', {
+      key: 'act:take-as-is', words: 'The finished example serves the current purpose.',
+      move: { _tag: 'TakeAsIs', task: raisedKey, why: 'The finished example serves the current purpose.' },
+    })
+    await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay take as is')
     await browser.phase(raisedName, pipeline.name, 'Done')
     expect(await raisedCard.getByText('Taken as is · The finished example serves the current purpose.').count()).toBe(1)
     expect((await state()).proposals.find(({ key }) => key === 'proposal:fix').phase._tag).toBe('Removed')
@@ -575,8 +547,14 @@ fi
     await report(dropKey, {}, 'claim work before dropping')
     await browser.phase(dropName, pipeline.name, 'Working')
     const dropCard = await openTask(dropName)
-    await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
-    await dropCard.getByRole('button', { name: 'Request drop' }).click()
+    await dropCard.getByText('Tell the host what you decide: request a drop.', { exact: true }).waitFor()
+    expect(await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).count()).toBe(0)
+    expect(await dropCard.getByRole('button', { name: 'Request drop' }).count()).toBe(0)
+    put('act.yaml', {
+      key: 'act:request-drop', words: 'The work is no longer needed.',
+      move: { _tag: 'Drop', task: dropKey, why: 'The work is no longer needed.', found: { _tag: 'None' } },
+    })
+    await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay request drop')
     await dropCard.getByText('Stop requested · dropped by sender · The work is no longer needed.').waitFor()
     const stopTask = await ok(['wait'], live)
     expect(stopTask).toContain('Stop this assignment')

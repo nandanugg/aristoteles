@@ -6,10 +6,11 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { startProjectServer } from '../adapters/web/project-server.ts'
-import { observeSession } from '../core/actions/staff-session.ts'
-import { Brief, Name, Rationale, TaskKey } from '../core/schema/project.ts'
+import { Authority, submit } from '../core/actions/project.ts'
+import { observeSession, readOpenProject } from '../core/actions/staff-session.ts'
+import { Brief, Markdown, Name, Rationale, RelayedActKey, StaffSessionKey, TaskKey, boundHostSession, staffedIn } from '../core/schema/project.ts'
 import {
-  create, host, open, ownerInput, pipeline, session, staffInput, withJournal,
+  create, host, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
@@ -84,21 +85,21 @@ test('a child Sent, Raised or Dropped task names its sender and refuses the owne
           const card = browser.page.getByRole('article', { name: 'Part child-settle', exact: true })
           await card.waitFor()
           await card.locator('.task-open').click()
-          await card.getByText('Dropped', { exact: true }).waitFor()
+          await card.locator('.state', { hasText: 'Dropped' }).waitFor()
           expect(await card.getByRole('button', { name: 'Report the finding', exact: true }).count()).toBe(0)
           await card.getByText('Only the sender, Worker, can report the finding.', { exact: true }).waitFor()
           await card.getByText('the sender reports the finding', { exact: false }).waitFor()
 
           const sent = browser.page.getByRole('article', { name: 'Part child-settle-second', exact: true })
           await sent.locator('.task-open').click()
-          await sent.getByText('Sent', { exact: true }).waitFor()
+          await sent.locator('.state', { hasText: 'Sent' }).waitFor()
           expect(await sent.getByRole('button', { name: 'Drop task', exact: true }).count()).toBe(0)
           expect(await sent.getByRole('textbox', { name: 'Why drop this task?', exact: true }).count()).toBe(0)
           await sent.getByText('Only the sender, Worker, can drop this task.', { exact: true }).waitFor()
 
           const raised = browser.page.getByRole('article', { name: 'Part child-settle-third', exact: true })
           await raised.locator('.task-open').click()
-          await raised.getByText('Raised', { exact: true }).waitFor()
+          await raised.locator('.state', { hasText: 'Raised' }).waitFor()
           expect(await raised.getByRole('button', { name: 'Drop task', exact: true }).count()).toBe(0)
           await raised.getByText('Only the sender, Worker, can drop this task.', { exact: true }).waitFor()
 
@@ -128,7 +129,7 @@ test('a child Sent, Raised or Dropped task names its sender and refuses the owne
     }
   })))))
 
-test('a root Dropped task shows Report the finding and the owner settles it', () =>
+test('a root Dropped task shows the read-only wait and the host relays the settle finding', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -158,19 +159,10 @@ test('a root Dropped task shows Report the finding and the owner settles it', ()
           await browser.read(Number(project.read))
           const card = browser.page.getByRole('article', { name: 'First work', exact: true })
           await card.locator('.task-open').click()
-          await card.getByText('Dropped', { exact: true }).waitFor()
-          await card.getByRole('button', { name: 'Report the finding', exact: true }).waitFor()
-          await card.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Finished')
-          await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('artifact')
-          await card.getByRole('textbox', { name: 'First line', exact: true }).fill('1')
-          await card.getByRole('textbox', { name: 'Last line', exact: true }).fill('1')
-          await card.getByRole('textbox', { name: 'What it showed', exact: true }).fill('7')
-          await card.getByRole('button', { name: 'Report the finding', exact: true }).click()
-          await card.getByText('Found: Finished', { exact: true }).waitFor()
+          await card.locator('.state', { hasText: 'Dropped' }).waitFor()
           expect(await card.getByRole('button', { name: 'Report the finding', exact: true }).count()).toBe(0)
-          const settled = (await (await fetch(new URL('/api/project/snapshot', server.url))).json())
-            .project.tasks.find((task) => task.key === key)
-          expect(settled.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
+          expect(await card.locator('form, input, select, textarea').count()).toBe(0)
+          await card.getByText('Tell the host what you found to settle the drop.', { exact: true }).waitFor()
         } finally {
           await browser.close()
         }
@@ -178,4 +170,21 @@ test('a root Dropped task shows Report the finding and the owner settles it', ()
     } finally {
       server.stop()
     }
+
+    // The page server ends fixture sessions: start a fresh bound host and relay the finding.
+    const stopped = yield* readOpenProject(journal)
+    const restarted = yield* startSession(journal, stopped, {
+      key: StaffSessionKey.make('session:' + '2'.repeat(32)), staff: session.staff,
+      address: session.address, staffedIn: staffedIn(stopped),
+    })
+    const live = boundHostSession(restarted.state)
+    if (!live) throw new Error('Missing bound host session')
+    const settled = yield* submit(journal, {
+      read: restarted.state.read, line: 'Act', key: RelayedActKey.make('act:settle-root-drop'), _tag: 'relay',
+      move: 'relay', input: {
+        words: Markdown.make('The result is finished; settle the drop.'),
+        move: { _tag: 'Drop', task: key, why, found: { _tag: 'Finished', evidence: [artifactQuote] } },
+      },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: live }) }))
+    expect(settled.state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
   })))))

@@ -1,11 +1,11 @@
-// The board's fix card and modal: one Risky header, the fix's difference from the guidance the
-// project has now, the reviewer's facts, and the owner's three proposal moves. The card names
-// the task and keeps its key out of the visible text.
+// The board's fix card and modal: one Major header, the fix's difference from the guidance the
+// project has now, the reviewer's facts, and no owner controls (the page tells the host). The
+// card names the task and keeps its key out of the visible text.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { open, session, staffInput, withJournal, startTestServer } from '../src/store/project.probe.ts'
-import { cliProposal, evidence, settingsValue } from '../src/store/proposal.probe.ts'
+import { cliProposal, evidence, majorRisk, settingsValue } from '../src/store/proposal.probe.ts'
 import { commandOutcomes, promptDirection, reportReview, resultInput, taskKey, taskLine, toWorking } from '../src/store/task.probe.ts'
 import { assignProposalReview } from '../core/actions/proposal.ts'
 import { startChild } from '../core/actions/staff-session.ts'
@@ -31,7 +31,7 @@ const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(func
   return (yield* reportReview(journal, assigned, 'Breaks')).state
 })
 
-test('the board fix card and modal say Risky once and show the diff, facts and moves', () =>
+test('the board fix card and modal say Major once and show the diff and facts with no owner controls', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -51,7 +51,6 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
       ...proposalLine, move: 'submit',
       input: {
         subject: { _tag: 'Fix', task: taskKey },
-        risk: { _tag: 'Risky', why: 'It rewrites the rule.' },
         value: fixDirection,
       },
     }, byPipeline)).state
@@ -61,7 +60,7 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
     const assigned = yield* assignProposalReview(journal, draft, live, state.read)
     state = (yield* cliProposal(journal, assigned.state, {
       ...proposalLine, move: 'review',
-      input: { facts: evidence('Holds', 'Direction', { _tag: 'Risky', why: Rationale.make('It rewrites the rule.') }) },
+      input: { facts: evidence('Holds', 'Direction'), risk: majorRisk('It rewrites the rule.') },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })).state
     expect(state.proposals.get(proposalLine.key)?.phase._tag).toBe('WaitingForOwner')
 
@@ -72,11 +71,12 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
       yield* Effect.promise(() => browser.read(Number(state.read)))
       yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
       const turn = browser.page.locator('section[aria-label="Your turn"]')
-      const header = 'Guidance fix · Risky — It rewrites the rule.'
+      const header = 'Guidance fix · Major — It rewrites the rule.'
       yield* Effect.promise(() => turn.getByText(header, { exact: true }).waitFor())
       expect(yield* Effect.promise(() => turn.getByText('1 of 1 waiting', { exact: true }).count())).toBe(0)
       const cardText = yield* Effect.promise(() => turn.innerText())
-      expect(cardText.match(/Risky/gu)?.length).toBe(1)
+      expect(cardText.match(/Guidance fix · Major/gu)?.length).toBe(1)
+      expect(cardText).toContain('Tell the host what you decide.')
       expect(cardText).toContain('First work')
       expect(cardText).not.toContain('task:sample')
       expect(cardText).not.toContain('proposal:fix')
@@ -85,7 +85,7 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
       const dialog = browser.page.getByRole('dialog', { name: 'Guidance fix' })
       yield* Effect.promise(() => dialog.waitFor())
       const modalText = yield* Effect.promise(() => dialog.innerText())
-      expect(modalText.match(/Risky/gu)?.length).toBe(1)
+      expect(modalText.match(/Guidance fix · Major/gu)?.length).toBe(1)
       expect(modalText).toContain(header)
       expect(modalText).toContain('Changed rules')
       expect(modalText).toContain('Readable result')
@@ -96,11 +96,13 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
       expect(modalText).not.toContain('unchanged criteria keep')
       expect(modalText).toContain('Review facts')
       expect(modalText).toContain('D1 Grounded · Holds')
-      expect(modalText).not.toContain('F1 Direct scope')
+      expect(modalText).toContain('F1 Change size')
+      expect(modalText).toContain('Tell the host what you decide.')
       expect(modalText).not.toContain('task:sample')
       expect(modalText).not.toContain('proposal:fix')
       for (const action of ['Accept', 'Remove', 'Send back'])
-        expect(yield* Effect.promise(() => dialog.getByRole('button', { name: action, exact: true }).count())).toBe(1)
+        expect(yield* Effect.promise(() => dialog.getByRole('button', { name: action, exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => dialog.locator('form, input, textarea').count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

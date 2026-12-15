@@ -3,7 +3,7 @@ import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
   ContractSubject, ContractValue, Direction, EventNumber, Name, ProjectProposal, type AcceptedContract, Proposal, ProposalKey, ProposalValue, Rationale, Standard, Version, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, proposalItem, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, staffOf, subagentCapacity, taskDepth, taskRole, taskStandards,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, latestGuidance, type Of, type Staff, type Task, type Project, type ProposalEvent, type Refusal,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, proposalChangeMajor, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, latestGuidance, type Of, type Staff, type Task, type Project, type ProposalEvent, type Refusal,
   guidanceKey, appliedInOfProject, guidanceOfProject, rememberProjectGuidance } from '../schema/project.ts'
 import { noHistory, type History } from './history.ts'
 
@@ -322,10 +322,8 @@ const applyProposalMoveRaw = (
           }))
       }
       if (event.input.subject._tag !== 'Fix') return wrongMove()
-      const { subject, value, risk } = event.input
+      const { subject, value } = event.input
       if (value._tag === 'Contract') return wrongMove()
-      if (risk._tag === 'None')
-        return Result.fail(refuse('InvalidInput', Rationale.make('Judge the guidance fix Direct or Risky when you submit it.')))
       if (!session || session.staff !== pipelineStaff(project, history.guidance)?.key) return wrongActor()
       const task = project.tasks.get(subject.task)
       if (!activeWork(project) || task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' ||
@@ -335,7 +333,7 @@ const applyProposalMoveRaw = (
       if (!version) return stale()
       return Result.flatMap(validFix(project, history.guidance, task, value, version, 'submit'), (checked) =>
         store({
-          key, subject: { ...subject, value: checked as Of<typeof ProjectProposal>, risk }, basis: { _tag: 'Version', version }, questions: new Map(),
+          key, subject: { ...subject, value: checked as Of<typeof ProjectProposal> }, basis: { _tag: 'Version', version }, questions: new Map(),
           proposer: actor, retryCount: RetryCount.make(0),
           phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
         }))
@@ -396,8 +394,8 @@ const applyProposalMoveRaw = (
   // Only the release below uses it; the fix acceptance keeps its own task resolution.
   const reviewed = stage.subject._tag === 'Fix' ? project.tasks.get(stage.subject.task)
     : stage.subject._tag === 'Contract' ? project.tasks.get(stage.subject.parent) : undefined
-  // A reviewed proposal is accepted by its review when the fix is Direct; a Risky fix waits
-  // for the owner. Both paths share this acceptance and its apply companions.
+  // A Minor proposal is accepted by its review; a Major one waits for the owner. Both paths
+  // share this acceptance and its apply companions.
   const acceptStage = (): Result.Result<Project, Refusal> => {
     const previous = stage.basis._tag === 'Version' ? stage.basis.version
       : stage.basis._tag === 'Present' ? stage.basis.version : undefined
@@ -442,6 +440,11 @@ const applyProposalMoveRaw = (
       move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
   }
   if (event.move === 'remove') {
+    // The owner may remove any proposal waiting for it; the relayed act records the words.
+    if (phase._tag === 'WaitingForOwner') {
+      if (actor._tag !== 'Human') return wrongActor()
+      return move({ _tag: 'Removed' })
+    }
     if (stage.subject._tag === 'Fix' || stage.subject._tag === 'Contract') {
       const linked = project.tasks.get(stage.subject._tag === 'Fix' ? stage.subject.task : stage.subject.parent)
       const terminal = linked !== undefined && (linked.phase._tag === 'Dropped' ||
@@ -456,8 +459,7 @@ const applyProposalMoveRaw = (
         return move({ _tag: 'Removed' })
       return wrongMove()
     }
-    return (event.from === 'Drafting' || event.from === 'WaitingForOwner') &&
-      actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
+    return event.from === 'Drafting' && actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
       ? move({ _tag: 'Removed' }) : wrongMove()
   }
   // A Settings change is the owner's own act. The owner accepts a Drafting Settings draft
@@ -511,24 +513,15 @@ const applyProposalMoveRaw = (
     if (subject.value._tag !== value._tag ||
         (subject.value._tag === 'Responsibility' &&
           (value._tag !== 'Responsibility' || subject.value.role !== value.role))) return wrongMove()
-    const risk = event.input.risk
     if (subject._tag === 'Fix') {
       if (!task) return wrongMove()
-      if (risk._tag === 'None')
-        return Result.fail(refuse('InvalidInput', Rationale.make('Judge the guidance fix Direct or Risky when you submit it.')))
-      // The risk may only go up: a Risky fix, or one the owner returned, stays Risky.
-      if (risk._tag === 'Direct' &&
-          (subject.risk._tag === 'Risky' || (phase._tag === 'Drafting' && phase.feedback._tag === 'Owner')))
-        return Result.fail(refuse('InvalidInput', Rationale.make(
-          'This fix was Risky or the owner sent it back; resubmit it as Risky.')))
       const version = value._tag === 'Direction' ? directionBasis(project, task, history.guidance) : effectiveVersion(history.guidance, value)
       if (!version) return stale()
       return Result.flatMap(validFix(project, history.guidance, task, value, version, 'submit'), (checked) =>
         move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, {
-          subject: { ...subject, value: checked as Of<typeof ProjectProposal>, risk }, basis: { _tag: 'Version', version },
+          subject: { ...subject, value: checked as Of<typeof ProjectProposal> }, basis: { _tag: 'Version', version },
         }))
     }
-    if (risk._tag !== 'None') return wrongMove()
     // After onboarding a Settings change is accepted from its draft, never submitted for
     // a fresh review; an onboarding Settings draft keeps the direct owner path.
     if (value._tag === 'Settings' && project.phase._tag !== 'Onboarding') return wrongMove()
@@ -576,18 +569,22 @@ const applyProposalMoveRaw = (
         return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor, queuedIn: phase.assignment.queuedIn } })
     }
-    const { queuedIn, facts } = event.input
+    const { queuedIn, facts, risk } = event.input
     if (phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== session.key || phase.assignment.queuedIn !== queuedIn)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the proposal’s fresh child.')))
     const draft = proposalReviewText(stage.subject)
-    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag,
-      stage.subject._tag === 'Fix' ? stage.subject.risk : undefined), facts.outcomes) !== 'Complete')
+    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag), facts.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
     if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
         evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and finding.')))
+    const forced = proposalChangeMajor(project, history.guidance, stage)
+    if (forced !== undefined && risk._tag === 'Minor')
+      return Result.fail(refuse('InvalidInput', Rationale.make(`Judge this change Major: ${forced}`)))
     if (reviewOutcome(facts) === 'Holds') {
       if (event.move !== 'next') return wrongMove()
+      if (risk._tag === 'Major')
+        return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts, risk } })
       if (stage.subject.value._tag === 'Contract') {
         if (stage.subject._tag !== 'Contract') return wrongMove()
         const parent = project.tasks.get(stage.subject.parent)
@@ -606,20 +603,12 @@ const applyProposalMoveRaw = (
         if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
         return move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number })
       }
-      if (stage.subject._tag === 'Fix' && stage.subject.risk._tag === 'Direct') {
-        const accepted = acceptStage()
-        if (Result.isSuccess(accepted)) return accepted
-        // A Direct fix whose acceptance is refused still needs an exit: the owner decides,
-        // with the refusal's own reason on the proposal.
-        return move({ _tag: 'WaitingForOwner', queuedIn,
-          review: { _tag: 'Refused', why: Rationale.make('The Direct fix could not be accepted: ' + accepted.failure.why) } })
-      }
-      return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts } })
+      return acceptStage()
     }
     if (event.move !== 'sendBack') return wrongMove()
     const retries = stage.retryCount + 1
     if (!Schema.is(RetryCount)(retries)) return wrongMove()
-    return move({ _tag: 'Drafting', feedback: { _tag: 'Review', facts } }, { retryCount: retries })
+    return move({ _tag: 'Drafting', feedback: { _tag: 'Review', facts, risk } }, { retryCount: retries })
   }
   if (actor._tag !== 'Human') return wrongActor()
   if (event.from !== 'WaitingForOwner') return wrongMove()

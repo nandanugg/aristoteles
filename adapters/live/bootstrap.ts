@@ -11,7 +11,6 @@ import {
 import { guideText } from '../../guides/registry.ts'
 import type { ProjectBootstrap } from './activation.ts'
 
-export const identityBrief = (prompt: string) => prompt
 const projectLaunchKey = (key: Of<typeof StaffSessionKey>): string => {
   const suffix = key.slice('session:'.length)
   if (!/^[a-f0-9]{32}$/u.test(suffix)) throw new Error('Invalid bootstrap launch address')
@@ -211,7 +210,7 @@ const launchFailure = (what: string, command: string, stderr: string) =>
 // The host bootstrap uses the journal's launch identity and the approved staff template.
 export const spawnProjectBootstrap = (
   dir: string, launch: string, nonce: string, staff: Pick<ProjectStaff, 'launch' | 'model' | 'brief'>, project: URL,
-  withBrief: (prompt: string, staff: Pick<ProjectStaff, 'brief'>) => string = identityBrief,
+  withBrief: (prompt: string, staff: Pick<ProjectStaff, 'brief'>) => string,
 ): void => {
   const prompt = withBrief([
     launchOpening('host'),
@@ -248,11 +247,11 @@ export const spawnProjectRun = (
   return Address.Pane.make(pane)
 }
 
-// The live layer stays word-free: higher layers inject the staff brief formatter for the
-// host spawn; the provider's other operations are unchanged.
+// The live layer stays word-free: higher layers inject the required staff brief formatter for
+// the host spawn; the provider's observation and stop operations need no wording.
 export const briefedProjectBootstrap = (
-  dir: string, project: URL, provider: ProjectBootstrap,
-  withBrief: (prompt: string, staff: Pick<ProjectStaff, 'brief'>) => string = identityBrief,
+  dir: string, project: URL, provider: Pick<ProjectBootstrap, 'observe' | 'pane' | 'stop'>,
+  withBrief: (prompt: string, staff: Pick<ProjectStaff, 'brief'>) => string,
 ): ProjectBootstrap => ({
   ...provider,
   spawn: (key, nonce, staff) => Effect.try({

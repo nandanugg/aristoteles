@@ -51,8 +51,7 @@ export const taskProblemWords = (task: Task): readonly Of<typeof Rationale>[] =>
 const changedInOf = ({ subject }: AvailableStep): Of<typeof EventNumber> =>
   subject._tag === 'Task' ? subject.task.changedIn
     : subject._tag === 'Question' ? subject.question.changedIn
-      : subject._tag === 'Act' ? subject.act.changedIn
-        : subject.proposal.changedIn
+      : subject.proposal.changedIn
 
 export type OwnerWait = Readonly<{
   readonly subject: AvailableStep['subject'] | { readonly _tag: 'Project' }

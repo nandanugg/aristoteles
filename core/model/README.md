@@ -21,11 +21,17 @@ Onboarding. Its guard is `acceptsTogether`; the mutant lets one draft be accepte
 `sessionCheck` covers the Session check self-loop: a staff check is recorded only on a Live or
 Paused session and never on Ended. Its guard is `lineGate`; the mutant records a check on Ended.
 
-`fixJudgement` covers the Pipeline's judgement of a guidance fix: a Direct fix is accepted by
-its review hold, and a Risky fix goes to the owner. Once a fix has been Risky, or the owner
-sent it back, a later Direct resubmit is refused; the mutant allows that downgrade. The AI
-task review's duplicate and stale guards (`oneReview`, `current`) are carried by `reviewSlot`,
-which assigns a slot once and refuses a finished child that is not the live run.
+`fixJudgement` covers the judged size of a proposed change: a Minor change is accepted by
+its fresh review when the review holds, while a Major change waits for the owner and never
+auto-accepts. Only a Major review reaches WaitingForOwner. Its guard is `majorGuard`; the
+mutant routes a Major change as Minor and lets it auto-accept. The AI task review's duplicate
+and stale guards (`oneReview`, `current`) are carried by `reviewSlot`, which assigns a slot
+once and refuses a finished child that is not the live run.
+
+`relayedAct` covers the direct relay: a relayed owner act records and applies exactly the
+recorded move once, with no ask, decline or risk phase. A duplicate key, stale basis, another
+actor's relay or an infeasible move is refused. Its guard is `moveGuard`; the mutant applies
+a different move than the recorded one.
 
 - `bun run spec:check` checks the models and exercises the good and mutant instances
   with the Quint simulator.

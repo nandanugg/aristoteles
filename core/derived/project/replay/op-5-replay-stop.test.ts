@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap, stopBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
+import { withStaffBrief } from '../../../../adapters/words/project.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
@@ -160,7 +161,7 @@ test('stopIntentLive leaves one live child and clears duplicate intents', () => 
       writeStop(directory, journal, path, 'a'.repeat(32), fixture.queuedIn)
       writeStop(directory, journal, path, 'b'.repeat(32), fixture.queuedIn)
       const before = yield* readOpenProject(journal)
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       // Exactly the original child remains; no second child was launched.
       expect(records(directory, journal, path).map(({ key }) => key)).toEqual([runKey])
       expect(observeBootstrap(directory, runKey)).toBe('live')
@@ -190,7 +191,7 @@ test('stopIntentStale clears an intent whose review was released', () => withJou
       _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: fixture.queuedIn },
     })
     writeStop(directory, journal, path, 'c'.repeat(32), fixture.queuedIn)
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(records(directory, journal, path)).toEqual([])
     expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
     expect(yield* journal.eventsAfter(before.read)).toEqual([])
@@ -208,7 +209,7 @@ test('stopIntentStale clears an intent whose review is already Done', () => with
     const before = yield* readOpenProject(journal)
     expect(before.tasks.get(taskKey)?.phase._tag).toBe('Done')
     writeStop(directory, journal, path, 'd'.repeat(32), fixture.queuedIn)
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(records(directory, journal, path)).toEqual([])
     expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
     expect(yield* journal.eventsAfter(before.read)).toEqual([])
@@ -234,7 +235,7 @@ test('stopIntentEnded removes an ended record once and still reaches the intent 
       yield* untilEnded(directory, runKey)
       writeStop(directory, journal, path, 'e'.repeat(32), fixture.queuedIn)
       const before = yield* readOpenProject(journal)
-      const first = yield* Effect.result(projectRuns(directory, journal).review)
+      const first = yield* Effect.result(projectRuns(directory, journal, undefined, undefined, withStaffBrief).review)
       expect(Result.isSuccess(first)).toBe(true)
       expect(yield* journal.eventsAfter(before.read)).toEqual([])
       expect(existsSync(join(area, runKey + '.json'))).toBe(false)
@@ -248,7 +249,7 @@ test('stopIntentEnded removes an ended record once and still reaches the intent 
       })
       expect(observeBootstrap(directory, replacement[0]!.key)).toBe('live')
       // A second reconciliation removes nothing else and starts no second child.
-      const second = yield* Effect.result(projectRuns(directory, journal).review)
+      const second = yield* Effect.result(projectRuns(directory, journal, undefined, undefined, withStaffBrief).review)
       expect(Result.isSuccess(second)).toBe(true)
       expect(records(directory, journal, path).map(({ key }) => key)).toEqual([replacement[0]!.key])
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
@@ -274,7 +275,7 @@ test('acceptanceGroupStop opens one replacement for the cohort head after the st
       unlinkSync(join(area, runKey + '.json'))
       writeStop(directory, journal, path, 'f'.repeat(32), fixture.queuedIn, groupHead)
       const before = yield* readOpenProject(journal)
-      yield* projectRuns(directory, journal).review
+      yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
       // One replacement, bound to the cohort head and the group's one entry.
       const replacement = records(directory, journal, path)
       expect(replacement).toHaveLength(1)
@@ -317,7 +318,7 @@ test('acceptanceGroupStop releases every cohort member once and clears the stale
     expect(records(directory, journal, path)).toEqual([])
     // The stale intent is cleared without appending a second release.
     writeStop(directory, journal, path, '0'.repeat(32), groupPlace, groupHead)
-    yield* projectRuns(directory, journal).review
+    yield* projectRuns(directory, journal, undefined, undefined, withStaffBrief).review
     expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
     expect(records(directory, journal, path)).toEqual([])
     const after = yield* readOpenProject(journal)

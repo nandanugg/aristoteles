@@ -15,7 +15,7 @@ export interface WorkProposalReviewPort {
   readonly launch: (lifetime: number) => Promise<void>
   readonly exit: () => Promise<void>
   readonly recover: () => Promise<void>
-  readonly report: (lifetime: number, child: number, holds: boolean) => Promise<'Committed' | 'RetiredSession'>
+  readonly report: (lifetime: number, child: number, holds: boolean, risk: 'Minor' | 'Major') => Promise<'Committed' | 'RetiredSession'>
   readonly accept: (actor: number) => Promise<void>
   readonly observe: () => Promise<Observation>
 }
@@ -57,10 +57,12 @@ export const replayWorkProposalReview = async (trace: Trace, kind: Kind, port: W
       case 'report': {
         const source = picked(step.picks.source)
         const holds = picked(step.picks.holds)
-        if (!Array.isArray(source) || typeof holds !== 'boolean') throw new Error('Missing review facts')
+        const risk = picked(step.picks.risk)
+        if (!Array.isArray(source) || typeof holds !== 'boolean' || (risk !== 'Minor' && risk !== 'Major'))
+          throw new Error('Missing review facts')
         const lifetime = integer(source[0])
         const child = integer(source[1])
-        const applied = await port.report(lifetime, child, holds)
+        const applied = await port.report(lifetime, child, holds, risk)
         const fresh = before.child === child && before.lifetime === lifetime && before.session === 'Live'
         if (kind === 'mutant' && !fresh && after.phase !== before.phase) {
           if (applied !== 'RetiredSession') throw new Error('Production accepted the obsolete review')

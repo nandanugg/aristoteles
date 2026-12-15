@@ -52,13 +52,14 @@ module workProposalReviewCase {
   }
   action report = {
     nondet holds = Set(false, true).oneOf()
+    nondet risk = Set(Minor, Major).oneOf()
     nondet source = Set((1, 1), (1, 2), (2, 2), (2, 3)).oneOf()
     // The report belongs to this review's child and comes from the live host lifetime.
     val belongs = source._2 == state.child and source._1 == state.reviewLifetime
     val served = current(state.session, 1, source._1)
     val fresh = belongs and served
     val accepted = fresh or not(liveGuard) or not(servedGuard)
-    val nextProposal = if (accepted) proposalFacts(state.proposal, 1, holds, false) else state.proposal
+    val nextProposal = if (accepted) proposalFacts(state.proposal, 1, holds, risk) else state.proposal
     all {
       proposalPhase(state.proposal) == ProposalReview(NoPayload), state.child > 0,
       state' = { ...state, proposal: nextProposal, child: if (nextProposal == state.proposal) state.child else 0,

@@ -11,10 +11,10 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, Label, Named, Run } from './direction.ts'
+import { Label, Named, Run } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { Version, versionOf } from './version.ts'
-import { actLine } from './act.ts'
+import { actLine, addBudgetInput } from './act.ts'
 import { Owner, Responsibility, Runner, Staff, StaffCheck, StaffingPlan, Subscription, Usage } from './staff.ts'
 import {
   Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, recordsByKey,
@@ -121,22 +121,21 @@ const proposalOpeningInput = Schema.Union([
   Schema.Struct({ subject: OnboardingKind, previous: ProposalBasis, value: ProjectProposalInput }),
   Schema.Struct({ subject: ContractSubject, previous: ProposalBasis, value: ContractValue }),
 ])
-const DraftRisk = Schema.Union([Risk, Schema.TaggedStruct('None', {})])
-const firstFixProposal = Schema.Struct({ subject: FixKind, value: ProjectProposal, risk: DraftRisk })
-const firstFixProposalInput = Schema.Struct({ subject: FixKind, value: ProjectProposalInput, risk: DraftRisk })
-const firstContractProposal = Schema.Struct({ subject: ContractSubject, value: ContractValue, risk: DraftRisk })
+const firstFixProposal = Schema.Struct({ subject: FixKind, value: ProjectProposal })
+const firstFixProposalInput = Schema.Struct({ subject: FixKind, value: ProjectProposalInput })
+const firstContractProposal = Schema.Struct({ subject: ContractSubject, value: ContractValue })
 const firstProposal = Schema.Union([firstFixProposal, firstContractProposal])
 const firstProposalInput = Schema.Union([firstFixProposalInput, firstContractProposal])
-// A draft's submit may replace its judged risk; a non-Fix draft carries None.
-const proposalDraft = Schema.Struct({ value: ProposalValue, risk: DraftRisk })
-const proposalDraftInput = Schema.Struct({ value: ProposalValueInput, risk: DraftRisk })
+const proposalDraft = Schema.Struct({ value: ProposalValue })
+const proposalDraftInput = Schema.Struct({ value: ProposalValueInput })
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
 const reviewRelease = Schema.Union([
   Schema.TaggedStruct('SessionEnded', session.fields),
   Schema.TaggedStruct('ReviewStopped', { queuedIn: EventNumber }),
 ])
-const reviewFacts = Schema.Struct({ facts: ReviewFacts })
-const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
+// The fresh reviewer reports its facts and its change-size judgement together.
+const proposalReviewInput = Schema.Struct({ facts: ReviewFacts, risk: Risk })
+const proposalReviewReport = Schema.Struct({ ...proposalReviewInput.fields, queuedIn: EventNumber })
 // A raise after an unsettled attempt carries the finding and its observation evidence
 // beside the ordinary evidence for the problem. The engine's Budget raise is its own tag:
 // it carries the reason why and nothing else.
@@ -147,9 +146,6 @@ const workProblem = Schema.Struct({
   found: FoundField,
 })
 const budgetProblem = Schema.TaggedStruct('Budget', { why: Rationale })
-// Extending a run's budget is the owner's act on a Budget raise: each dimension is
-// Unlimited (unchanged) or Limited with max >= 1, and at least one dimension is Limited.
-export const addBudgetInput = Schema.Struct({ value: Budget })
 const stopped = Schema.Union([
   Schema.TaggedStruct('Work', { attempt: AttemptNumber, found: FoundField }),
   Schema.TaggedStruct('Review', { queuedIn: EventNumber, found: FoundField }),
@@ -322,7 +318,7 @@ export const proposalLine = line({
     assign: { to: ['Reviewing'], input: empty, owes: 'Engine' },
     release: { to: ['Reviewing'], input: reviewRelease, owes: 'Engine' },
     remove: { to: ['Removed'], input: empty, owes: 'Engine' },
-    next: { to: ['WaitingForOwner', 'Accepted'], input: proposalReviewReport, submission: { move: 'review', input: reviewFacts } },
+    next: { to: ['WaitingForOwner', 'Accepted'], input: proposalReviewReport, submission: { move: 'review', input: proposalReviewInput } },
     sendBack: { to: ['Drafting'], input: proposalReviewReport },
   } },
   WaitingForOwner: { from: Schema.Literal('WaitingForOwner'), owes: 'Owner', moves: {
@@ -473,16 +469,10 @@ const proposalRequests = [
 const actProtocol = protocol({ line: Schema.Literal('Act'), key: RelayedActKey }, actLine)
 export const ActEvent = Schema.Union([
   actProtocol.event('null', 'relay'),
-  actProtocol.event('Asked', 'accept'),
-  actProtocol.event('Asked', 'decline'),
-  actProtocol.event('Asked', 'withdraw'),
 ])
 export type ActEvent = Of<typeof ActEvent>
 const actRequests = [
   actProtocol.request('null', actLine.null.moves.relay),
-  actProtocol.request('Asked', actLine.Asked.moves.accept),
-  actProtocol.request('Asked', actLine.Asked.moves.decline),
-  actProtocol.request('Asked', actLine.Asked.moves.withdraw),
 ]
 export const StoredEvent = Schema.Union([ProjectEvent, TaskEvent, SessionEvent, QuestionEvent, ProposalEvent, ActEvent])
   .check(Schema.makeFilter((event) => event.read < event.number))

@@ -24,8 +24,7 @@ export const waitIdentity = (wait: OwnerWait): string => {
   const address = subject._tag === 'Project' ? [subject._tag]
     : subject._tag === 'Task' ? [subject._tag, subject.task.key]
       : subject._tag === 'Proposal' ? [subject._tag, subject.proposal.key]
-        : subject._tag === 'Act' ? [subject._tag, subject.act.key]
-          : [subject._tag, subject.owner._tag, subject.owner._tag === 'Project' ? null : subject.owner.key, subject.question.key]
+        : [subject._tag, subject.owner._tag, subject.owner._tag === 'Project' ? null : subject.owner.key, subject.question.key]
   return JSON.stringify([waitKind(wait), address, wait.for])
 }
 

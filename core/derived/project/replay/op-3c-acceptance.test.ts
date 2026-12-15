@@ -8,7 +8,7 @@ import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
-import { acceptStaffing, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
+import { minorRisk, acceptStaffing, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -112,7 +112,7 @@ const pendingContract = (journal: Journal, project: Project, proposal: Of<typeof
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff' as const, session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
       { _tag: 'Staff' as const, session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')
@@ -123,7 +123,7 @@ const reviewContract = (journal: Journal, project: Project, proposal: Of<typeof 
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Expected the contract review')
   return cliProposal(journal, project, {
-    read: project.read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+    read: project.read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
 }
 const approve = (journal: Journal, project: Project, key: string, parent = parentKey) => Effect.gen(function* () {
@@ -173,7 +173,7 @@ const acceptThroughHttp = (server: Awaited<ReturnType<typeof startTestServer>>, 
 })
 
 const acceptanceInput = (read: number, proposal: Of<typeof ProposalKey>) => ({
-  read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+  read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
 })
 const stopArea = (dir: string, _journal: Journal, _path: string) =>
   join(dir, '.work', 'test', 'project-stops')

@@ -17,7 +17,7 @@ import type { Committed, Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
-import { bootstrapPane, identityBrief, observeBootstrap, paneObserved } from './bootstrap.ts'
+import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
 import { recordSessionChecks, staffSessionOperations, type Sessions } from './staff-session.ts'
@@ -166,13 +166,14 @@ export const readProjectRun = (
 
 export const projectRuns = (
   dir: string, journal: Journal,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  refusals?: Readonly<{
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  refusals: Readonly<{
     notStopped: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
     unrecorded: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
-  }>,
-  withBrief: (prompt: string, staff: Pick<Staff, 'brief'>) => string = identityBrief,
+  }> | undefined,
+  withBrief: (prompt: string, staff: Pick<Staff, 'brief'>) => string,
 ) => {
+  const envVars = env ?? process.env
   const name = nameOfDatabase(journal.database)
   const area = runArea(dir, name)
   const file = (key: string) => join(area, key + '.json')
@@ -181,7 +182,7 @@ export const projectRuns = (
   // The project's runner is the latest host session that recorded an address. Before
   // activation there is none, so the command's own runner is the same B70 pick; with neither,
   // a start is refused rather than guessed.
-  const picked = Effect.runSync(Effect.result(currentRunner(env)))
+  const picked = Effect.runSync(Effect.result(currentRunner(envVars)))
   const fallbackRunner: Of<typeof EngineRunner> | null = Result.isSuccess(picked) ? picked.success : null
   const hostRunner = (project: Project): Of<typeof EngineRunner> => {
     const staff = staffOf(project, hostRole(project).key)
@@ -549,7 +550,7 @@ export const projectRuns = (
   // thread): resolving the address proves Started, and the runner's watch proves Watched only
   // when it can read that pane or thread.
   const openingProbe = (): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> => Effect.gen(function* () {
-    const address = yield* currentRunner(env)
+    const address = yield* currentRunner(envVars)
     const checks: Of<typeof StaffCheck>[] = [{ _tag: 'Started' }]
     let watched: 'Done' | 'Unavailable' = 'Unavailable'
     try {
@@ -638,7 +639,7 @@ export const projectRuns = (
             changedIn: EventNumber.make(0),
             address: spawned,
           } as const
-          const usage = readSessionUsage(trialSession, staff, dir, { env, since: startedAt, until: Date.now() })
+          const usage = readSessionUsage(trialSession, staff, dir, { env: envVars, since: startedAt, until: Date.now() })
           if (usage._tag === 'Reported') passed.add('Metered')
         } catch {}
       }
@@ -696,7 +697,7 @@ export const projectRuns = (
       (session, project, startedAt) => {
         const staff = staffOfSession(project, session)
         return staff ? readSessionUsage(session, staff, dir, {
-          since: startedAt, until: Date.now(), env,
+          since: startedAt, until: Date.now(), env: envVars,
         }) : { _tag: 'NotReported' }
       }, refusals),
     review: launchNextReview(dir, journal, reviews),
@@ -779,13 +780,13 @@ export const projectRuns = (
       const project = yield* readOpenProject(journal)
       const binding = boundHostSession(project)
       if (Schema.is(HostCredential)(token) && binding) {
-        const credentials = hostSessionCredentials(dir, journal, liveProjectBootstrap(dir, journal.directory), env)
+        const credentials = hostSessionCredentials(dir, journal, liveProjectBootstrap(dir), envVars)
         return yield* credentials.authenticate(binding.key, token)
       }
       const key = /^run\.([a-f0-9]{32})\.[a-f0-9]{64}$/u.exec(token)?.[1]
       if (!key) return yield* Effect.fail(retired())
       const run = yield* Effect.mapError(perform(() => read(key)), retired)
-      const address = yield* Effect.result(currentRunner(env))
+      const address = yield* Effect.result(currentRunner(envVars))
       const hostMarker = readCurrentHost(dir, name)
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
         Result.isSuccess(address) && sameRunner(hostMarker.address, address.success)

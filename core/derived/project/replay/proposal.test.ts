@@ -5,7 +5,7 @@ import { launchNextReview, type Reviews } from '../../../../adapters/live/propos
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, majorRisk, minorRisk } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks } from '../../../../src/store/task.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../../../src/store/question.probe.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
@@ -21,9 +21,6 @@ const fixtures = join(import.meta.dir, 'traces')
 const key = ProposalKey.make('proposal:document')
 const line = { line: 'Proposal', key } as const
 const second = { ...session, key: StaffSessionKey.make('session:2') }
-const purpose = `"brief": ${JSON.stringify(direction.brief)}`
-const purposeLine = proposalText(direction).split('\n').findIndex((line) => line.includes(purpose)) + 1
-const misplaced = { _tag: 'Quote', file: 'proposal.json', lines: { first: purposeLine, last: purposeLine }, text: purpose }
 
 test('work proposal review is registered with all three witness fixtures', () => {
   expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain(check)
@@ -38,7 +35,7 @@ test('an onboarding proposal reaches the owner with review None and no fresh chi
     const draft = { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' as const }, previous: { _tag: 'None' as const }, value: direction } }
     const openedProposal = yield* cliProposal(journal, live.state, draft, staffAuthorityOf())
     const submitted = yield* cliProposal(journal, openedProposal.state,
-      { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }, staffAuthorityOf())
+      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
     expect(submitted.state.proposals.get(key)?.phase).toMatchObject({
       _tag: 'WaitingForOwner', review: { _tag: 'None' },
     })
@@ -49,7 +46,7 @@ test('an onboarding proposal reaches the owner with review None and no fresh chi
     const returned = yield* cliProposal(journal, submitted.state,
       { ...line, move: 'sendBack', input: { why: 'Say less.' } })
     const again = yield* cliProposal(journal, returned.state,
-      { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }, staffAuthorityOf())
+      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
     expect(again.state.proposals.get(key)?.phase).toMatchObject({
       _tag: 'WaitingForOwner', review: { _tag: 'None' },
     })
@@ -62,7 +59,14 @@ for (const kind of kinds) test('work proposal review — ' + kind, () => withJou
     const opened = yield* create(journal)
     const active = yield* activateTasks(journal, opened.state)
     const live = yield* startFixtureSession(journal, active)
-    yield* cliProposal(journal, live.state, { line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } }, staffAuthorityOf())
+    const acceptedDirection = [...active.proposals.values()].find((proposal) =>
+      proposal.phase._tag === 'Accepted' && proposal.subject.value._tag === 'Direction')?.subject.value
+    if (acceptedDirection?._tag !== 'Direction') throw new Error('Missing the accepted direction')
+    const value = acceptedDirection
+    const purpose = `"brief": ${JSON.stringify(value.brief)}`
+    const purposeLine = proposalText(value).split('\n').findIndex((line) => line.includes(purpose)) + 1
+    const misplaced = { _tag: 'Quote', file: 'proposal.json', lines: { first: purposeLine, last: purposeLine }, text: purpose }
+    yield* cliProposal(journal, live.state, { line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } }, staffAuthorityOf())
     const snapshot = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
     const trace = readTrace(join(fixtures, check + '-' + kind + '.itf.json.gz'), check, kind)
@@ -75,7 +79,7 @@ for (const kind of kinds) test('work proposal review — ' + kind, () => withJou
     yield* Effect.promise(() => replayWorkProposalReview(trace, kind, {
       submit: async () => {
         const view = await project()
-        await Effect.runPromise(cliProposal(journal, view, { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } },
+        await Effect.runPromise(cliProposal(journal, view, { ...line, move: 'submit', input: { value } },
           staffAuthorityOf(lifetime === 1 ? session : second)))
       },
       launch: async (expected) => {
@@ -95,13 +99,15 @@ for (const kind of kinds) test('work proposal review — ' + kind, () => withJou
         await Effect.runPromise(startSession(journal, view, { key: second.key, staff: staff.key, address: second.address, staffedIn: staffedIn(view) }))
         lifetime = 2
       },
-      report: async (source, child, holds) => {
+      report: async (source, child, holds, risk) => {
         const view = await project()
         const entry = runs.get(child) ?? { session: source === 1 ? session : second, queuedIn: EventNumber.make(1) }
         const passing = evidence('Holds')
         const facts = holds ? passing : { ...passing, outcomes: passing.outcomes.map((outcome) =>
           outcome.criterion.name === 'D10 Guidance placement' ? { ...outcome, _tag: 'Breaks', evidence: misplaced } : outcome) }
-        const outcome = await Effect.runPromise(Effect.result(cliProposal(journal, view, { ...line, move: 'review', input: { facts } }, { _tag: 'Review', ...line, ...entry })))
+        const outcome = await Effect.runPromise(Effect.result(cliProposal(journal, view, {
+          ...line, move: 'review', input: { facts, risk: risk === 'Minor' ? minorRisk : majorRisk() },
+        }, { _tag: 'Review', ...line, ...entry })))
         if (Result.isSuccess(outcome)) return 'Committed'
         expect(outcome.failure.code).toBe('RetiredSession')
         expect((await project()).read).toBe(view.read)

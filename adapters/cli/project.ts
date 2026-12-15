@@ -9,7 +9,7 @@ import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory, recordStaffCheck } from '../../core/actions/staff-session.ts'
 import { taskViewerModel } from '../../core/actions/task.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -33,7 +33,7 @@ import {
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { resolveProjectFromArgv } from './work-project.ts'
-import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
+import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -459,7 +459,7 @@ const projectCommand = (
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
     const journal = yield* openProjectJournal(directory, name, 'Write', env)
     const provider = briefedProjectBootstrap(
-      io.cwd, journal.directory, liveProjectBootstrap(io.cwd, journal.directory), withStaffBrief)
+      io.cwd, journal.directory, liveProjectBootstrap(io.cwd), withStaffBrief)
     if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider, env), subject, env[NONCE_ENV])]
     const operations = projectActivationOperations(io.cwd, journal, provider)
     yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
@@ -625,7 +625,7 @@ const projectCommand = (
     yield* requireTools(['tmux'])
     yield* resumeProjectActivation(journal,
       projectActivationOperations(io.cwd, journal, briefedProjectBootstrap(
-        io.cwd, journal.directory, liveProjectBootstrap(io.cwd, journal.directory), withStaffBrief)), act)
+        io.cwd, journal.directory, liveProjectBootstrap(io.cwd), withStaffBrief)), act)
     return ['Activation updated.']
   }
   if (command === 'wait' && !act && !subject && known(['on'])) {
@@ -688,8 +688,7 @@ const projectCommand = (
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       return [...updates, 'Draft for review (proposal.json)', proposalReviewText(proposal.subject),
         proposalReviewDirection.name,
-        JSON.stringify(proposalReviewRules(proposal.subject.value._tag,
-          proposal.subject._tag === 'Fix' ? proposal.subject.risk : undefined), null, 2),
+        JSON.stringify(proposalReviewRules(proposal.subject.value._tag), null, 2),
         guideText('pointer/Review', { key: proposal.key, read: view.read }),
         continuation(view.read),
       ]
@@ -712,7 +711,6 @@ const projectCommand = (
     }
     const { subject, read: basis } = step
     if (subject._tag === 'Question') return [...updates, ...projectQuestionWords(subject, basis), follow]
-    if (subject._tag === 'Act') return [...updates, relayedActWords(view, subject.act), follow]
     if (subject._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + subject.proposal.key + ' is due.', follow]
     const task = subject.task
     const brief = (subject: Task) => projectTaskWords(view, subject, null, history, events,
@@ -781,14 +779,6 @@ const projectCommand = (
   if (command === 'act') {
     if (act === 'relay' && !subject && known(['on', 'file']))
       return commitWords(yield* projectActCommand(journal, 'relay', undefined, basis, yield* file()).pipe(asActor))
-    if (act === 'accept' && subject && known(['on'])) {
-      yield* requireOwnerTerminal()
-      return commitWords(yield* projectActCommand(journal, 'accept', subject, basis).pipe(asActor))
-    }
-    if ((act === 'decline' || act === 'withdraw') && subject && known(['on', 'why'])) {
-      if (act === 'decline') yield* requireOwnerTerminal()
-      return commitWords(yield* projectActCommand(journal, act, subject, basis, undefined, parsed.one('why')).pipe(asActor))
-    }
     return yield* Effect.fail(invalid())
   }
   if (command === 'stopped' && act && !subject && known(['on', 'file'])) {
@@ -896,8 +886,8 @@ const projectCommand = (
     const name = parsed.one('file') ?? 'the input file'
     const content = yield* file()
     if (Schema.is(ProposalKey)(act)) {
-      const facts = yield* decode(ReviewFacts, yield* yaml(content, name))
-      const result = yield* write({ read: basis, line: 'Proposal', key: act, _tag: 'review', move: 'review', input: { facts } })
+      const input = yield* decode(Schema.Struct({ facts: ReviewFacts, risk: Risk }), yield* yaml(content, name))
+      const result = yield* write({ read: basis, line: 'Proposal', key: act, _tag: 'review', move: 'review', input })
       yield* Effect.result(runs.review)
       return [words(result.event)]
     }

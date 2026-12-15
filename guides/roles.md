@@ -12,8 +12,8 @@ brief, the deliverable and artifact it names, and the checks in its direction.
   overscoped, identify how its work should be split by meaning and deliverable (work guide
   split).
 - Look for causes in the direction or task scope when review repeatedly returns work. The
-  pipeline reports its evidence and proposed guidance changes. The owner edits and accepts the
-  role responsibility through the proposal review flow.
+  pipeline reports its evidence and proposed guidance changes. After activation a fresh review
+  judges a responsibility proposal Minor or Major; the owner decides a Major one through the host's relayed act.
 
 A responsibility says what kind of work the role does.
 Say what the role does as a verb and its object, as widely as the work allows.
@@ -45,10 +45,12 @@ new Work role. The proposal value is a Role: its name, its `icon`, and the same 
 introduction, and duties a responsibility proposal carries. The proposal key names the new role
 key, so `proposal:builder` adds `role:builder`. R1–R3 review the value like a responsibility.
 
-Accepting the Role adds one role to the project. It never changes or removes another role; an
-accepted Responsibility proposal edits a role, and no proposal deletes one. The new role is
-uncovered until a staffing proposal assigns it to staff. No task may be sent to a stage whose
-role has no staff.
+Accepting the Role adds one role to the project. A role addition is always Major: the fresh
+review records its facts and the owner decides through the host, which relays `Accept`,
+`SendBack`, or `Remove` with her words. The page shows the waiting proposal as its change
+only. Accepting the Role never changes or removes another role; an accepted Responsibility
+proposal edits a role, and no proposal deletes one. The new role is uncovered until a staffing
+proposal assigns it to staff. No task may be sent to a stage whose role has no staff.
 
 ## A complete responsibility proposal
 

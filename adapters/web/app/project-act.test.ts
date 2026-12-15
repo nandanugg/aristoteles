@@ -1,13 +1,14 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
+import { type VNode } from 'preact'
 import {
-  DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  Address, Evidence, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, rememberProjectGuidance, roleProposal, staffing, type ProposalValue,
-  Staff, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, Words,
+  DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LineNumber, Lines, Markdown,
+  Address, Evidence, Name, PartDraft, PartitionDraft, PartOrder, Project, ProposalKey, QuoteText, Rationale,
+  RelayedAct, RelayedActKey, Role, RoleKey, StaffSessionKey, Summary, TaskKey, TokenCount, Words,
   type ActMove, type Of,
 } from '../../../core/schema/project.ts'
-import { backEffectLines, declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
+import { actCard, actEffectLines, backEffectLines, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
 
 const why = (text: string) => Rationale.make(text)
 
@@ -81,65 +82,27 @@ describe('a drop ask', () => {
 })
 
 const owner = Owner.make({ _tag: 'Human' })
-const worker = Staff.make({
-  _tag: 'Staff', key: StaffKey.make('staff:worker'), name: Name.make('Worker'),
-  model: ModelName.make('test-model'), launch: LaunchText.make('agent'), brief: { _tag: 'None' },
-  subagents: { _tag: 'Present', count: SubagentCount.make(1), model: ModelName.make('test-model'), roles: [RoleKey.make('role:host')] },
-  roles: [RoleKey.make('role:host')],
-  subscription: SubscriptionKey.make('subscription:local'), why: why('The fixture staff.'),
-  checks: [{ _tag: 'Started' }],
-})
-const subscription = Schema.decodeUnknownSync(Subscription)({
-  key: 'subscription:local', account: 'test', plan: 'fixed',
-  usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
-})
-const workerSession = StaffSessionKey.make('session:worker')
-const sessions = new Map([[workerSession, Starting.make({
-  _tag: 'Starting', key: workerSession, staff: worker.key, staffedIn: EventNumber.make(1),
-  startedIn: EventNumber.make(1), changedIn: EventNumber.make(1),
-})]])
 const hostRole = Schema.decodeUnknownSync(Role)({
   key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg',
-  responsibility: {
-    number: 1, acceptedIn: 1,
-    value: { summary: { lead: 'Review work.', points: ['Review work.'] }, introduction: 'Start with evidence.', duties: ['Check output'] },
-  },
 })
 const pipelineRole = Schema.decodeUnknownSync(Role)({
   key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg',
-  responsibility: {
-    number: 1, acceptedIn: 1,
-    value: { summary: { lead: 'Guide work.', points: ['Guide work.'] }, introduction: 'Read the evidence.', duties: ['Check output'] },
-  },
 })
 const project = Schema.decodeUnknownSync(Project)({
   owner, roles: { host: hostRole, pipeline: pipelineRole, work: [] },
   openedIn: EventNumber.make(1),
-  proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [],
-  phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: ReadPosition.make(4),
+  proposals: [], sessions: [], tasks: [], questions: [], acts: [],
+  phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: 4,
 })
-const roleValue = (role: Role, summary: string, introduction: string, duties: readonly string[]) =>
-  Schema.decodeUnknownSync(roleProposal)({
-    _tag: 'Role', name: role.name, icon: role.icon, summary: { lead: summary, points: [summary] },
-    introduction, duties,
-  })
-const guidance = new Map<Of<typeof Name>, ProposalValue>([
-  [Name.make('Role/role:host@1'), roleValue(hostRole, 'Review work.', 'Start with evidence.', ['Check output'])],
-  [Name.make('Role/role:pipeline@1'), roleValue(pipelineRole, 'Guide work.', 'Read the evidence.', ['Check output'])],
-  [Name.make('Staffing/staffing@1'), Schema.decodeUnknownSync(staffing)({
-    _tag: 'Staffing', staff: [worker], subscriptions: [subscription],
-  })],
-])
-rememberProjectGuidance(project, guidance)
-const declined = RelayedAct.make({
-  key: RelayedActKey.make('act:drop'),
+const relayer = StaffSessionKey.make('session:' + '1'.repeat(32))
+const applied = RelayedAct.make({
+  key: RelayedActKey.make('act:remove'),
   move: {
-    _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved on.'),
-    found: { _tag: 'None' },
+    _tag: 'Remove', proposal: ProposalKey.make('proposal:waiting'), why: why('The owner withdrew it.'),
   },
-  words: Markdown.make('Drop it, please.'),
-  relayedBy: workerSession, askedIn: EventNumber.make(3), changedIn: EventNumber.make(4),
-  phase: { _tag: 'Declined', why: why('The work stays.'), by: { _tag: 'Human' } },
+  words: Markdown.make('Remove that draft, please.'),
+  relayedBy: relayer, askedIn: EventNumber.make(3), changedIn: EventNumber.make(4),
+  phase: { _tag: 'Applied', in: EventNumber.make(5) },
 })
 
 describe('an accepted new role', () => {
@@ -179,13 +142,51 @@ describe('a back ask', () => {
   })
 })
 
-describe('a declined act', () => {
-  test('names the owner who declined or the staff who withdrew', () => {
-    expect(declinedActWords(project, declined, { _tag: 'Human' }))
-      .toBe('Declined by the owner: The work stays.')
-    expect(declinedActWords(project, declined, { _tag: 'Session', key: workerSession }))
-      .toBe('Withdrawn by Worker: The work stays.')
-    expect(declinedActWords(project, declined, undefined))
-      .toBe('Declined: The work stays.')
+describe('relayed acts that apply at once', () => {
+  test('names a relayed Remove, AddBudget and Start in the act effect lines', () => {
+    const remove = actEffectLines(project, applied.move).join('\n')
+    expect(remove).toContain('Remove the proposal proposal:waiting: The owner withdrew it.')
+    const addBudget = actEffectLines(project, {
+      _tag: 'AddBudget', task: TaskKey.make('task:draft'),
+      value: { tokens: { _tag: 'Limited', max: TokenCount.make(100) }, minutes: { _tag: 'Unlimited' } },
+    }).join('\n')
+    expect(addBudget).toContain('Add budget to task:draft')
+    expect(addBudget).toContain('Budget · 100 tokens · unlimited minutes')
+    expect(actEffectLines(project, { _tag: 'Start' }).join('\n'))
+      .toBe('Accept and activate the onboarding drafts.')
+  })
+
+  test('the act card is read-only history with no Yes/No control', () => {
+    const renderedText = (node: unknown): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(renderedText).join('')
+      if (node !== null && typeof node === 'object') {
+        const vnode = node as VNode<Record<string, unknown>>
+        if (typeof vnode.type === 'function')
+          return renderedText((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props))
+        return renderedText(vnode.props?.children ?? '')
+      }
+      return ''
+    }
+    const interactive = (node: unknown): string[] => {
+      if (Array.isArray(node)) return node.flatMap(interactive)
+      if (node !== null && typeof node === 'object') {
+        const vnode = node as VNode<Record<string, unknown>>
+        if (typeof vnode.type === 'function')
+          return interactive((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props))
+        const here = typeof vnode.type === 'string' && ['button', 'input', 'select', 'textarea', 'form'].includes(vnode.type)
+          ? [vnode.type] : []
+        return [...here, ...interactive(vnode.props?.children ?? '')]
+      }
+      return []
+    }
+    const card = actCard({ act: applied, project }, applied.key)
+    const text = renderedText(card)
+    expect(text).toContain('Relayed owner act · Applied')
+    expect(text).toContain('Remove that draft, please.')
+    expect(text).toContain('Remove the proposal proposal:waiting: The owner withdrew it.')
+    expect(text).not.toContain('Yes')
+    expect(text).not.toContain('Why no?')
+    expect(interactive(card)).toEqual([])
   })
 })

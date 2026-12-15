@@ -48,9 +48,7 @@ export const onboardingStaff = (props: {
           </div>
           <div class="sf">
             <span class="lbl">${staffInstructionLabel}</span>
-            ${member.brief._tag === 'Present'
-              ? html`<span>${staffInstructionWords(member)}</span>`
-              : html`<span class="none">${staffInstructionWords(member)}</span>`}
+            <span class=${member.brief._tag === 'None' ? 'none' : undefined}>${staffInstructionWords(member)}</span>
           </div>
         </article>`
       })}
