@@ -124,10 +124,16 @@ change-size judgement; it never edits the draft. A Minor proposal is accepted by
 Major proposal waits for the owner: the page shows its change (the diff) only, with no accept,
 send-back, or remove control. The owner decides in conversation with the host, which relays
 `Accept`, `SendBack` with her words, or `Remove` with her words. The owner never reviews Task
-results. The Major rule is: a change is Major when the direction's purpose (summary lead)
-changes, a stage, relation or role is added or removed, a staff member is added, removed or
-changes model, or an artifact is removed; every other change is Minor. A Role proposal is
-always Major. Settings stays the owner's own act through a relayed `Settings`.
+results. The Major rule is that a change is Major when it:
+
+- changes what the direction is for;
+- adds or removes a stage, relation or role (a renamed stage is a removal and an addition);
+- changes the role of a stage;
+- adds or removes a staff member or changes a staff member's model;
+- removes an artifact.
+
+Every other change is Minor. A Role proposal is always Major. Settings stays the owner's own act
+through a relayed `Settings`.
 
 The Project page is read-only after onboarding. It shows what waits on the owner — Major
 proposals, open questions, raised tasks, budget-waiting runs — and says to tell the host; it
