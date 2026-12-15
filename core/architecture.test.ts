@@ -291,7 +291,7 @@ const highRisk: Readonly<Record<string, string>> = {
   serialReuseFacts: 'serial-reuse.test.ts',
   contractAdmission: 'contract-admission.test.ts',
   unsettledAttempt: 'unsettled-attempt.test.ts',
-  restartUnsettled: 'op-5-replay-unsettled.test.ts',
+  restartUnsettled: 'unsettled-replay.test.ts',
   relayedAct: 'relayed-act.test.ts',
 }
 
@@ -328,7 +328,7 @@ describe('model check structure', () => {
     // window, so moving the call just outside the loop fails.
     const loopCall: Readonly<Record<string, string>> = {
       'host-fifo.test.ts': 'expectConsistent(current)',
-      'op-5-replay-unsettled.test.ts': 'expectConsistent(project)',
+      'unsettled-replay.test.ts': 'expectConsistent(project)',
     }
     for (const [row, file] of Object.entries(highRisk)) {
       expect(rows).toContain(row)
