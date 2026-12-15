@@ -20,6 +20,7 @@ import { liveTaskCommands } from '../live/task-commands.ts'
 import { folderProjectsResponse, listFolderProjects, openFolderProject } from './folder-projects.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 import { watchStopped } from './project-stop.ts'
+import { createUsageCache, encodeUsage, usageReport } from './project-usage.ts'
 import { terminalRequest } from './project-terminal.ts'
 import { readThreadNames } from './thread-read.ts'
 
@@ -188,6 +189,7 @@ export const startProjectServer = async (
   const script = built.outputs[0]
   if (!built.success || !script) throw new Error('Could not build the Project page.')
   const commands = liveTaskCommands(dir)
+  const usageCache = createUsageCache()
   const launch = Effect.scoped(Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, name, 'Write', vars)
     yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal,
@@ -280,6 +282,10 @@ export const startProjectServer = async (
             return Effect.succeed(Response.json({ threads }, { headers: { 'cache-control': 'no-store' } }))
           })
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
+          case '/api/project/usage': return yield* Effect.flatMap(readProject(journal), (project) =>
+            Effect.promise(async () => Response.json(encodeUsage(await usageReport(
+              project, { directory: dir, env: vars, name: String(name) }, usageCache,
+            )), { headers: { 'cache-control': 'no-store' } })))
           case '/api/project/events': {
             const text = url.searchParams.get('after')
             const after = Number(text)
