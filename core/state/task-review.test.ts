@@ -6,10 +6,11 @@ import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   CommandOutcome, ContractText, Direction, LiveSession, ProposalKey, ReadPosition, StaffKey, StaffSessionKey, TaskKey,
-  acceptedContract, applicableContract, staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project,
+  acceptedContract, applicableContract, staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Task,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
-import { fold } from './project.ts'
+import { applyEvent, fold, historyOf } from './project.ts'
+import { reusable } from './parent-review.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../../src/store/project.probe.ts'
@@ -663,4 +664,294 @@ test('opening a replacement contract draft leaves acceptedContract on the previo
       },
     }, { _tag: 'Staff', session: makerSession })
     expect(acceptedContract(drafted.state, parentKey)).toEqual(before)
+  })))))
+
+const reusePiece = TaskKey.make('task:reuse-piece')
+const reuseOtherPiece = TaskKey.make('task:reuse-other')
+const reuseHistory = (journal: Journal) => Effect.map(
+  journal.eventsAfter(ReadPosition.make(0)),
+  (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())),
+)
+const reuseCollection = (phase: Task['phase']) => phase._tag === 'ReadyToReview' && phase.result._tag === 'CollectedResults'
+  ? phase.result : phase._tag === 'Reviewing' && phase.result._tag === 'CollectedResults' ? phase.result : undefined
+const reuseFacts = (project: Project, key: Of<typeof TaskKey>, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
+  outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) => ({
+    _tag: verdict, criterion, evidence,
+  })),
+  findings: [],
+})
+const finishReusePart = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, result: ReturnType<typeof wholeFile>,
+  evidence: unknown, live = session,
+) => Effect.gen(function* () {
+  const phase = project.tasks.get(key)?.phase
+  const working = phase?._tag === 'Working' ? project
+    : (yield* staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} }, live)).state
+  const current = working.tasks.get(key)?.phase
+  if (current?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const written = yield* staffInput(journal, {
+    ...taskLine(key), read: working.read, move: 'next',
+    input: { attempt: current.attempt.number, answer: 'Checked result', files: [result] },
+  }, live)
+  const ready = yield* recordTaskCommands(journal, key, written.state.read, [])
+  const reviewer = yield* assignedReview(journal, ready.state, key)
+  const completed = yield* submitReview(journal, reviewer, key, reuseFacts(reviewer, key, evidence))
+  return { ...completed, before: reviewer }
+})
+const openSerialSplit = (journal: Journal, after: readonly Of<typeof TaskKey>[]) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, serialDirection)
+  const { key, ...draft } = draftFor(active)
+  return (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: { ...draft, _tag: 'Partition', partition: serialSplit(serialPart(serialFirst), serialPart(serialSecond, after)) },
+  })).state
+})
+const openSerialHandoff = (journal: Journal, after: readonly Of<typeof TaskKey>[]) => Effect.gen(function* () {
+  const staffed = yield* sharedStaffing(journal)
+  const active = yield* activateTasks(journal, staffed, pairedDirection)
+  const live = (yield* launchStaff(journal, active, 1, 2)).state
+  const worker = live.sessions.get(workerSessionKey)
+  if (worker?._tag !== 'Live') throw new Error('Expected the maker session')
+  const { key, ...draft } = draftFor(active)
+  const opened = (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: {
+      ...draft, _tag: 'Partition',
+      partition: serialSplit(serialPart(serialFirst), serialPart(serialSecond, after, 'Begin the handoff')),
+    },
+  })).state
+  return { state: opened, worker }
+})
+const prepareSerialReturn = (journal: Journal, splitState: Project, live = session) => Effect.gen(function* () {
+  const doneFirst = yield* finishReusePart(journal, splitState, serialFirst, wholeFile('A1\nFACT\nC1', 3), lineQuote(3, 'C1'))
+  const firstReference = { task: serialFirst, doneIn: doneFirst.event.number }
+  const doneLater = yield* finishReusePart(journal, doneFirst.state, serialSecond, wholeFile('B1\nFACT\nC1', 1), lineQuote(2, 'FACT'), live)
+  const laterReference = { task: serialSecond, doneIn: doneLater.event.number }
+  const reviewer = yield* assignedReview(journal, doneLater.state, taskKey)
+  const returned = yield* submitReview(journal, reviewer, taskKey, reuseFacts(
+    reviewer, taskKey, { ...lineQuote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
+  return { state: returned.state, firstReference, laterReference }
+})
+const reuseRepairs = {
+  Unrelated: { file: wholeFile('B1\nFACT\nC1repair', 3), quote: lineQuote(1, 'B1') },
+  SameLine: { file: wholeFile('A1rep\nFACT\nC1', 1), quote: lineQuote(1, 'A1rep') },
+  ChangedFact: { file: wholeFile('B1\nOVER\nC1', 2), quote: lineQuote(1, 'B1') },
+} as const
+const repairSerialFirst = (journal: Journal, state: Project, repair: keyof typeof reuseRepairs) =>
+  finishReusePart(journal, state, serialFirst, reuseRepairs[repair].file, reuseRepairs[repair].quote)
+const returnDonePartOnBreak = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* openSerialHandoff(journal, [serialFirst])
+  const doneFirst = yield* finishReusePart(journal, opened.state, serialFirst, wholeFile('A1\nFACT\nC1', 1), lineQuote(1, 'A1'))
+  const doneSecond = yield* finishReusePart(journal, doneFirst.state, serialSecond, wholeFile('B1\nFACT\nC1', 1), lineQuote(1, 'B1'), opened.worker)
+  const secondReference = { task: serialSecond, doneIn: doneSecond.event.number }
+  const reviewer = yield* assignedReview(journal, doneSecond.state, taskKey)
+  const paused = (yield* observeSession(journal, reviewer, workerSessionKey, 'Paused')).state
+  const returned = yield* submitReview(journal, paused, taskKey, reuseFacts(
+    paused, taskKey, { ...lineQuote(1, 'B1'), source: { _tag: 'Part', ...secondReference } }, 'Breaks'))
+  return { returned, worker: opened.worker, secondReference }
+})
+
+test('reviewing a reassembled parent after an unrelated serial repair completes the parent to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, [serialFirst]))
+    const repeated = yield* repairSerialFirst(journal, prepared.state, 'Unrelated')
+    const collection = reuseCollection(repeated.state.tasks.get(taskKey)!.phase)!
+    const reviewer = yield* assignedReview(journal, repeated.state, taskKey)
+    const evidence = { ...lineQuote(3, 'C1repair'), source: { _tag: 'Part', ...collection.results[0]! } }
+    const closed = yield* submitReview(journal, reviewer, taskKey, reuseFacts(reviewer, taskKey, evidence))
+    expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(closed.state)
+  })))))
+
+test('a serial repair that leaves the later part’s changed line untouched reuses the later result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, [serialFirst]))
+    const repeated = yield* finishReusePart(journal, prepared.state, serialFirst, wholeFile('A1\nFACT\nC1repair', 3), lineQuote(3, 'C1repair'))
+    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
+    expect(repeated.state.tasks.get(serialSecond)?.phase._tag).toBe('Done')
+    const history = yield* reuseHistory(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(serialSecond)!)).toBe('Reuse')
+  })))))
+
+test('returning a serial part on a Reuse invalidation leaves its retryCount unchanged', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, [serialFirst]))
+    const retries = prepared.state.tasks.get(serialSecond)!.retryCount
+    const repeated = yield* repairSerialFirst(journal, prepared.state, 'SameLine')
+    const history = yield* reuseHistory(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(serialSecond)!)).toBe('ReviewAgain')
+    expect(repeated.state.tasks.get(serialSecond)!.retryCount).toBe(retries)
+  })))))
+
+test('returning a serial part on a Reuse invalidation keeps its pinned direction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, [serialFirst]))
+    const pinned = prepared.state.tasks.get(taskKey)!.direction
+    const repeated = yield* repairSerialFirst(journal, prepared.state, 'ChangedFact')
+    const history = yield* reuseHistory(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(serialSecond)!)).toBe('ReviewAgain')
+    expect(repeated.state.tasks.get(serialSecond)!.direction).toEqual(pinned)
+  })))))
+
+test('reworking a serial part returned after a SameLine repair re-collects the parent with both fresh Done references', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, [serialFirst]))
+    const repeated = yield* repairSerialFirst(journal, prepared.state, 'SameLine')
+    const fresh = yield* finishReusePart(journal, repeated.state, serialSecond, wholeFile('B2\nFACT\nC1', 1), lineQuote(2, 'FACT'))
+    expect(fresh.state.tasks.get(serialSecond)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(Number(fresh.state.tasks.get(serialSecond)!.changedIn)).toBeGreaterThan(Number(repeated.event.number))
+    expect(reuseCollection(fresh.state.tasks.get(taskKey)!.phase)!.results).toEqual([
+      { task: serialFirst, doneIn: repeated.event.number },
+      { task: serialSecond, doneIn: fresh.event.number },
+    ])
+    expect(reusable(fresh.state, yield* reuseHistory(journal), fresh.state.tasks.get(taskKey)!, fresh.state.tasks.get(serialSecond)!)).toBe('Reuse')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(fresh.state)
+  })))))
+
+test('reworking a serial part returned after a ChangedFact repair re-collects the parent with both fresh Done references', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, [serialFirst]))
+    const repeated = yield* repairSerialFirst(journal, prepared.state, 'ChangedFact')
+    const fresh = yield* finishReusePart(journal, repeated.state, serialSecond, wholeFile('B2\nOVER\nC1', 1), lineQuote(2, 'OVER'))
+    expect(fresh.state.tasks.get(serialSecond)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(Number(fresh.state.tasks.get(serialSecond)!.changedIn)).toBeGreaterThan(Number(repeated.event.number))
+    expect(reuseCollection(fresh.state.tasks.get(taskKey)!.phase)!.results).toEqual([
+      { task: serialFirst, doneIn: repeated.event.number },
+      { task: serialSecond, doneIn: fresh.event.number },
+    ])
+    expect(reusable(fresh.state, yield* reuseHistory(journal), fresh.state.tasks.get(taskKey)!, fresh.state.tasks.get(serialSecond)!)).toBe('Reuse')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(fresh.state)
+  })))))
+
+test('an independent later part is reused when an earlier part repairs the same line', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareSerialReturn(journal, yield* openSerialSplit(journal, []))
+    const repeated = yield* repairSerialFirst(journal, prepared.state, 'SameLine')
+    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
+    expect(repeated.state.tasks.get(serialSecond)?.phase).toEqual(prepared.state.tasks.get(serialSecond)?.phase)
+    expect(reuseCollection(repeated.state.tasks.get(taskKey)!.phase)!.results).toEqual([
+      { task: serialFirst, doneIn: repeated.event.number }, prepared.laterReference,
+    ])
+    const history = yield* reuseHistory(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(serialSecond)!)).toBe('Reuse')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(repeated.state)
+  })))))
+
+test('a serial Reuse return for a part whose worker session has Ended moves it to Sent with no feedback', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openSerialHandoff(journal, [serialFirst])
+    const prepared = yield* prepareSerialReturn(journal, opened.state, opened.worker)
+    const retries = prepared.state.tasks.get(serialSecond)!.retryCount
+    const pinned = prepared.state.tasks.get(taskKey)!.direction
+    const ended = (yield* observeSession(journal, prepared.state, workerSessionKey, 'Ended')).state
+    const repeated = yield* repairSerialFirst(journal, ended, 'SameLine')
+    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[serialSecond, 'Done', 'back']])
+    expect(repeated.state.tasks.get(serialSecond)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
+    expect(repeated.state.tasks.get(serialSecond)!.retryCount).toBe(retries)
+    expect(repeated.state.tasks.get(serialSecond)!.direction).toEqual(pinned)
+    const history = yield* reuseHistory(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(serialSecond)!)).toBe('ReviewAgain')
+  })))))
+
+test('a serial Reuse return on a split later part moves it through Split to Reviewing with its own collected parts', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openSerialHandoff(journal, [serialFirst])
+    let state = (yield* staffInput(journal, {
+      ...taskLine(serialSecond), read: opened.state.read, move: 'split',
+      input: serialSplit(serialPart(reusePiece, [], 'Begin the handoff'), serialPart(reuseOtherPiece, [], 'Begin the handoff')),
+    })).state
+    const doneFirst = yield* finishReusePart(journal, state, serialFirst, wholeFile('A1\nFACT\nC1', 3), lineQuote(3, 'C1'))
+    const firstReference = { task: serialFirst, doneIn: doneFirst.event.number }
+    const donePiece = yield* finishReusePart(journal, doneFirst.state, reusePiece, wholeFile('P\nFACT\nC1', 1), lineQuote(2, 'FACT'), opened.worker)
+    const pieceReference = { task: reusePiece, doneIn: donePiece.event.number }
+    const doneOther = yield* finishReusePart(journal, donePiece.state, reuseOtherPiece, wholeFile('O\nFACT', 1, 'other.txt'), lineQuote(2, 'FACT', 'other.txt'), opened.worker)
+    const otherReference = { task: reuseOtherPiece, doneIn: doneOther.event.number }
+    const segment = yield* assignedReview(journal, doneOther.state, serialSecond)
+    const segmentEvidence = { ...lineQuote(1, 'P'), source: { _tag: 'Part', ...pieceReference } }
+    const segmentDone = yield* submitReview(journal, segment, serialSecond, reuseFacts(segment, serialSecond, segmentEvidence))
+    const rootReviewer = yield* assignedReview(journal, segmentDone.state, taskKey)
+    const returned = yield* submitReview(journal, rootReviewer, taskKey, reuseFacts(
+      rootReviewer, taskKey, { ...lineQuote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
+    state = returned.state
+    const repeated = yield* repairSerialFirst(journal, state, 'SameLine')
+    expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move])).toEqual([
+      [serialSecond, 'Done', 'back'],
+      [serialSecond, 'Split', 'next'],
+      [serialSecond, 'ReadyToReview', 'next'],
+    ])
+    expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
+    const collection = repeated.state.tasks.get(serialSecond)?.phase
+    expect(collection).toMatchObject({
+      _tag: 'Reviewing', result: { _tag: 'CollectedResults', results: [pieceReference, otherReference], feedback: { _tag: 'None' } },
+    })
+    const history = yield* reuseHistory(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(serialSecond)!)).toBe('ReviewAgain')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(repeated.state)
+  })))))
+
+test('reporting a task with only empty file contents is refused with InvalidEvidence without appending events', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const splitState = yield* openSerialSplit(journal, [serialFirst])
+    const working = yield* staffInput(journal, { ...taskLine(serialFirst), read: splitState.read, move: 'next', input: {} })
+    const refused = yield* Effect.result(staffInput(journal, {
+      ...taskLine(serialFirst), read: working.state.read, move: 'next',
+      input: { attempt: 1, answer: 'Checked result', files: [{ path: sharedFile, image: { _tag: 'Present', contents: '' }, changed: [] }] },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(working.state.tasks.get(serialFirst)?.phase).toMatchObject({ _tag: 'Working' })
+    expect(yield* journal.eventsAfter(working.state.read)).toEqual([])
+  })))))
+
+test('returning a Done part on a parent review Break records the scoped part citation on its Done.back event', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { returned, secondReference } = yield* returnDonePartOnBreak(journal)
+    const returnedEvent = returned.following[0]
+    if (returnedEvent?.line !== 'Task' || returnedEvent.from !== 'Done' || returnedEvent.move !== 'back' ||
+        !('_tag' in returnedEvent.input) || returnedEvent.input._tag !== 'Break')
+      throw new Error('Expected the part’s own break event')
+    expect(returnedEvent.input.breaks[0]).toMatchObject({ evidence: { source: { _tag: 'Part', ...secondReference } } })
+  })))))
+
+test('picking up a Done part returned after a Break starts attempt 2 on the resumed worker session', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { returned, worker } = yield* returnDonePartOnBreak(journal)
+    const reset = (yield* observeSession(journal, returned.state, workerSessionKey, 'Live')).state
+    const picked = (yield* staffInput(journal, { ...taskLine(serialSecond), read: reset.read, move: 'next', input: {} }, worker)).state
+    expect(picked.tasks.get(serialSecond)?.phase).toMatchObject({
+      _tag: 'Working', attempt: { number: 2, actor: { key: workerSessionKey } },
+    })
+  })))))
+
+test('completing a resumed attempt after a Done Break records attempt 2 in the Done result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { returned, worker } = yield* returnDonePartOnBreak(journal)
+    const reset = (yield* observeSession(journal, returned.state, workerSessionKey, 'Live')).state
+    const picked = (yield* staffInput(journal, { ...taskLine(serialSecond), read: reset.read, move: 'next', input: {} }, worker)).state
+    const continued = yield* finishReusePart(journal, picked, serialSecond, wholeFile('B2\nFACT\nC1', 1), lineQuote(1, 'B2'), worker)
+    const phase = continued.state.tasks.get(serialSecond)?.phase
+    if (phase?._tag !== 'Done' || phase.result._tag !== 'Attempt') throw new Error('Expected the second result')
+    expect(Number(phase.result.attempt.number)).toBe(2)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(continued.state)
   })))))

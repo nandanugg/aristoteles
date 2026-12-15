@@ -14,7 +14,8 @@ import { recordTaskCommands } from '../actions/task.ts'
 import {
   ApprovedFiles, Artifact, Direction, EventNumber, Name, ProposalKey, ProposalValue, Projection, ReadPosition, Staff, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey, acceptedVersion, taskReviewCriteria, type LiveSession, type Of, type Project,
 } from '../schema/project.ts'
-import { applyEvent, continueFolded, fold, foldWithHistory, readPosition, type Folded } from './project.ts'
+import { applyEvent, continueFolded, fold, foldWithHistory, historyOf, readPosition, type Folded } from './project.ts'
+import { resolveResult } from './parent-review.ts'
 
 const initial = ReadPosition.make(0)
 const encode = Schema.encodeSync(StoredEvent)
@@ -222,9 +223,42 @@ const prepareSerialRepair = (journal: Journal) => Effect.gen(function* () {
     suffix: [repaired.event, ...repaired.following],
     before: repaired.before,
     state: repaired.state,
+    firstReference: { task: serialFirst, doneIn: doneFirst.event.number },
+    repairedReference: { task: serialFirst, doneIn: repaired.event.number },
     snapshot: journalGuidance(journal).snapshot(),
   }
 })
+
+test('resolveResult preserves an earlier Done result from journal history after a later Done on the same task', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { events, state, firstReference, repairedReference, snapshot } = yield* prepareSerialRepair(journal)
+    expect(state.tasks.get(serialFirst)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(Number(state.tasks.get(serialFirst)!.changedIn)).toBeGreaterThan(Number(firstReference.doneIn))
+    const history = Result.getOrThrow(historyOf(events, snapshot))
+    expect(history.completed.get(firstReference.doneIn)).toMatchObject({
+      task: serialFirst, result: { result: { _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }] } },
+    })
+    expect(resolveResult(state, history, firstReference)?.result).toMatchObject({
+      _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }],
+    })
+    expect(resolveResult(state, history, repairedReference)?.result).toMatchObject({
+      _tag: 'Attempt', files: [{ image: { contents: 'B1\nFACT\nC1repair' } }],
+    })
+  })))))
+
+test('openPageProject restores historical Done results across a page reload', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { events, state, firstReference, repairedReference, snapshot } = yield* prepareSerialRepair(journal)
+    const history = Result.getOrThrow(historyOf(events, snapshot))
+    const response = yield* projectSnapshot(journal)
+    const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => response.json()), () => {}))
+    const restored = page.current()
+    if (!restored) throw new Error('Expected the reloaded project')
+    expect(resolveResult(restored, page.history(), firstReference)).toEqual(resolveResult(state, history, firstReference))
+    expect(resolveResult(restored, page.history(), repairedReference)).toEqual(resolveResult(state, history, repairedReference))
+  })))))
 
 test('continueFolded extends a foldWithHistory prefix with a journal suffix to the same projection as folding from scratch', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
