@@ -95,18 +95,3 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
     if (kind === 'fault') expect(yield* observe()).toMatchObject({ task: 'Requested', session: 'Paused' })
   }))),
 ))
-
-test('drop pause witness — an ended session closes without a stop', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const working = (yield* toWorking(journal)).state
-    const baseline = ReadPosition.make(working.read)
-    const requested = (yield* ownerInput(journal, { line: 'Task', key: taskKeyOf(working), read: working.read,
-      move: 'drop', input: { why: 'The intended work has changed.' } })).state
-    const paused = (yield* observeSession(journal, requested, session.key, 'Paused')).state
-    const ended = (yield* observeSession(journal, paused, session.key, 'Ended')).state
-    expect(ended.tasks.get(taskKeyOf(working))?.phase._tag).toBe('Dropped')
-    expect(['Pickup', ...(yield* journal.eventsAfter(baseline)).flatMap((event) => nameOf(event) ?? [])])
-      .toEqual(['Pickup', 'Request', 'End', 'Close'])
-  }))),
-))

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
-import { readOpenProject, startChild } from '../actions/staff-session.ts'
+import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../actions/task.ts'
 import { questionsFor } from '../derived/project/next-step.ts'
 import {
@@ -12,7 +12,7 @@ import { journalGuidance, type Journal } from '../services/project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { acceptSettings, cliProposal, direction as baseDirection, evidence as proposalEvidence, majorRisk, settingsValue } from '../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine,
+  activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine, toWorking,
 } from '../../src/store/task.probe.ts'
 import { fold } from './project.ts'
 
@@ -265,4 +265,25 @@ test('Accepting a direction proposal that removes an artifact appends a Recheck 
     expect(accepted.state.phase.artifacts).toContain(Name.make('Source'))
     expect(accepted.state.phase.artifacts).toContain(Name.make('Ledger'))
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(accepted.state)
+  })))))
+
+test('Observing a paused worker session as Ended closes a Requested drop task via a required Task.close following move in the same transaction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const key = [...working.tasks.keys()][0]!
+    const requested = (yield* ownerInput(journal, {
+      line: 'Task', key, read: working.read,
+      move: 'drop', input: { why: 'The intended work has changed.' },
+    })).state
+    const paused = (yield* observeSession(journal, requested, session.key, 'Paused')).state
+    const ended = yield* observeSession(journal, paused, session.key, 'Ended')
+    expect(ended.following).toMatchObject([
+      { line: 'Task', key, from: 'Requested', move: 'close', input: { session: session.key } },
+    ])
+    expect(ended.state.tasks.get(key)?.phase._tag).toBe('Dropped')
+    expect((yield* journal.eventsAfter(paused.read)).map(({ line, move }) => [line, move])).toEqual([
+      ['Session', 'next'], ['Task', 'close'],
+    ])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
   })))))
