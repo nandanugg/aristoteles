@@ -114,7 +114,7 @@ const pipelineRole = Schema.decodeUnknownSync(Role)({
 const project = Schema.decodeUnknownSync(Project)({
   owner, roles: { host: hostRole, pipeline: pipelineRole, work: [] },
   openedIn: EventNumber.make(1),
-  proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [], checks: [],
+  proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [],
   phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: ReadPosition.make(4),
 })
 const roleValue = (role: Role, summary: string, introduction: string, duties: readonly string[]) =>

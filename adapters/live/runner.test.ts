@@ -70,6 +70,7 @@ const show = (threadId: string, values: {
   readonly pendingRequestCount?: number
   readonly settled?: boolean
   readonly error?: string | null
+  readonly messages?: readonly { readonly role: 'user' | 'assistant' | 'system'; readonly text: string }[]
 } = {}) => JSON.stringify({
   thread: {
     threadId,
@@ -79,7 +80,7 @@ const show = (threadId: string, values: {
     settledAt: values.settled === true ? '2026-12-07T00:00:00.000Z' : null,
     link: 'https://app.t3.codes/threads/example/' + threadId,
   },
-  messages: [],
+  messages: values.messages ?? [],
   error: values.error ?? null,
 })
 const environmentId = (home: string, value = 'environment-1') => {
@@ -99,7 +100,10 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
   process.env.T3_STUB_LOG = join(home, 'log')
   process.env.T3_STUB_THREAD = 'thread-1'
   process.env.T3_STUB_SHOW = join(home, 'show.json')
-  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', {
+    status: 'completed', activeRunId: null, settled: true,
+    messages: [{ role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' }],
+  }))
 
   expect(t3ThreadStart(binary, project, 'a prompt')).toEqual({
     threadId: Address.Thread.make('thread-1'), projectId: Name.make('project'), runId: Name.make('run:1'),
@@ -107,6 +111,9 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
   const shown = t3ThreadShow(binary, project, 'thread-1')
   expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date) })
   expect(String(shown?.thread.threadId)).toBe('thread-1')
+  expect(shown?.messages.map(({ role, text }) => ({ role, text: String(text) }))).toEqual([
+    { role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' },
+  ])
   expect(t3Settled(shown!.thread)).toBe(true)
   expect(t3Ended(shown!.thread)).toBe(false)
   expect(t3Ended({ ...shown!.thread, status: 'failed' })).toBe(true)

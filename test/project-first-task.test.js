@@ -181,21 +181,24 @@ exec sleep 90
     expect(live.introduction).toContain(host.responsibility.value.introduction)
     expect(live.introduction).toContain('No accepted directions yet.')
     const introducedAt = (await state()).read
+    const bodyLines = live.body.split('\n')
+    const startedCheck = 'Event ' + introducedAt + ' · Session ' + live.key + ' · Live · check Started.'
+    // The acknowledgement prints its two committed events before the section wait prints.
+    expect(bodyLines.slice(0, 2)).toEqual([
+      'Committed event ' + (introducedAt - 1) + '.',
+      'Committed event ' + introducedAt + '.',
+    ])
+    expect(bodyLines[2]).toBe('Event ' + (introducedAt - 1) + ' · Session ' + live.key + ' · Live.')
+    expect(bodyLines[3]).toBe(startedCheck)
     const waited = (await ok(['wait', '--noguide'], live)).trimEnd()
-    const waitedLines = waited.split('\n')
-    const introAt = waitedLines.findIndex((line) => line.startsWith('Session introduction for '))
-    expect(introAt).toBeGreaterThan(0)
-    const bodyLines = live.body.split('\n').filter((line) => !line.startsWith('Committed event '))
-    const bodyIntroAt = bodyLines.findIndex((line) => line.startsWith('Session introduction for '))
-    expect(bodyIntroAt).toBeGreaterThan(0)
-    // The launch probes may record Answered/Watched after the acknowledgement.
-    const liveChecks = / · check (?:Watched|Answered)\.$/u
-    expect(waitedLines.slice(0, introAt).filter((line) => !liveChecks.test(line)))
-      .toEqual(bodyLines.slice(0, bodyIntroAt))
-    expect(waitedLines.slice(introAt, -1)).toEqual(bodyLines.slice(bodyIntroAt, -1))
-    expect(waitedLines.at(-1)).toBe('Continue with work wait <token> --on=' + introducedAt)
+    expect(waited).toBe(bodyLines.slice(2).join('\n'))
+    expect(waited.split('\n')[1]).toBe(startedCheck)
+    expect(waited).not.toContain('check Watched')
+    expect(waited).not.toContain('check Answered')
+    expect(live.continuation).toBe('--on=' + introducedAt)
+    expect(live.body.split('\n').at(-1)).toBe('Continue with work wait <token> --on=' + introducedAt)
     expect((await ok(['wait', live.continuation, '--noguide'], live)).trim())
-      .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
+      .toContain('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
     expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()

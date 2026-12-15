@@ -125,7 +125,7 @@ test('current ack, rejected edits and durable binding are checked against actual
       line: 'Project', from: 'Activating', move: 'next', input: { session: hostKey(1) },
       number: committed.event.number + 1, read: committed.event.number,
     }, {
-      line: 'Session', key: hostKey(1), from: 'Live', move: 'report', input: { _tag: 'Started' },
+      line: 'Session', key: hostKey(1), from: 'Live', move: 'check', input: { check: { _tag: 'Started' } },
     }])
     const { history } = yield* readProjectWithHistory(f.journal)
     const sessionOnly = Result.getOrThrow(applyEvent(before, committed.event, history))
@@ -184,7 +184,7 @@ test('a live onboarding host keeps the Activating confirm and launch candidate u
     expect(committed.following).toMatchObject([{
       line: 'Project', from: 'Activating', move: 'next', input: { session: key },
     }, {
-      line: 'Session', key, from: 'Live', move: 'report', input: { _tag: 'Started' },
+      line: 'Session', key, from: 'Live', move: 'check', input: { check: { _tag: 'Started' } },
     }])
     expect(committed.state.phase._tag).toBe('Active')
   }))),

@@ -1,16 +1,18 @@
 import { afterEach, expect, test } from 'bun:test'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
-import { Address, StaffSessionKey, TokenCount, staffedIn, type StaffCheck } from '../../core/schema/project.ts'
+import { Address, Rationale, ReadPosition, StaffSessionKey, TokenCount, staffedIn, type StaffCheck, type Of, type StaffKey } from '../../core/schema/project.ts'
 import { readOpenProject, recordStaffCheck } from '../../core/actions/staff-session.ts'
-import { create, open, session, staff, startSession, withJournal } from '../../src/store/project.probe.ts'
-import { sharedStaffing } from '../../src/store/staff-session.probe.ts'
+import { create, open, ownerInput, session, staff, startSession, withJournal } from '../../src/store/project.probe.ts'
+import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
+import { promptDirection, taskKey, toWorking } from '../../src/store/task.probe.ts'
+import { digest, type Journal } from '../../core/services/project.ts'
+import { runProjectCli } from '../cli/project.ts'
 import { staffSessionOperations } from './staff-session.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 import { staffCheckStatusWords } from '../words/project.ts'
-import { dirname } from 'node:path'
 import { bootstrapSocket } from './bootstrap.ts'
 import { projectRuns } from './project-runs.ts'
 
@@ -23,7 +25,42 @@ afterEach(() => {
 })
 const mux = (dir: string, ...args: string[]) =>
   Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
-const booted = (dir: string) => {
+const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+const otherStaff = () => {
+  const key = [...initialStaffing().staff.keys()].find((candidate) => candidate !== staff.key)
+  if (!key) throw new Error('Missing the non-host staff')
+  return key
+}
+const factsOf = (journal: Journal, staffKey: Of<typeof StaffKey>) => Effect.gen(function* () {
+  const project = yield* readOpenProject(journal)
+  const events = yield* journal.eventsAfter(ReadPosition.make(0))
+  return staffCheckFacts(project, events, staffKey).map(({ _tag }) => _tag)
+})
+
+// A pane running a non-shell responder answers the probe with a real reply line.
+const bootedResponder = (dir: string) => {
+  const run = session.key.slice('session:'.length)
+  const script = join(dir, 'respond.mjs')
+  writeFileSync(script, [
+    "import { createInterface } from 'node:readline'",
+    "console.log('ready')",
+    "const lines = createInterface({ input: process.stdin })",
+    "lines.on('line', (line) => {",
+    '  const marker = /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.exec(line)?.[0]',
+    "  if (marker) console.log('reply ' + marker + ' ok')",
+    '})',
+    '',
+  ].join('\n'))
+  expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + run, '-c', dir,
+    '--', process.execPath, script).exitCode).toBe(0)
+  const pane = mux(dir, 'list-panes', '-t', '=boot-' + run, '-F', '#{pane_id}').stdout.toString().trim()
+  for (let index = 0; index < 100; index++) {
+    if (mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString().includes('ready')) return pane
+    Bun.sleepSync(20)
+  }
+  throw new Error('The pane never printed ready')
+}
+const bootedShell = (dir: string) => {
   const run = session.key.slice('session:'.length)
   expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + run, '-c', dir,
     '--', 'bash', '--noprofile', '--norc', '-i').exitCode).toBe(0)
@@ -42,64 +79,89 @@ test('a check report records a per-staff fact once and the status derives Ready 
     const live = yield* startSession(journal, opened.state, {
       key: session.key, staff: session.staff, address: session.address, staffedIn: staffedIn(opened.state),
     })
-    const facts: StaffCheck['_tag'][] = ['Started', 'Answered', 'Watched', 'Stopped', 'Counted']
+    const facts: StaffCheck['_tag'][] = ['Started', 'Answered', 'Watched', 'Stopped', 'Metered']
     let state = live.state
     for (const [index, tag] of facts.entries()) {
       const checked = yield* recordStaffCheck(journal, state, session.key, { _tag: tag })
       expect(checked).not.toBeNull()
       state = checked!.state
-      expect(staffCheckFacts(state, staff.key)).toHaveLength(index + 1)
-      expect(String(staffCheckStatusWords(state, staff))).toBe(index === facts.length - 1 ? 'Ready' : `${index + 1} of 5 checks`)
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      expect(staffCheckFacts(state, events, staff.key).map(({ _tag }) => _tag)).toEqual(facts.slice(0, index + 1))
+      expect(String(staffCheckStatusWords(state, events, staff))).toBe(index === facts.length - 1 ? 'Ready' : `${index + 1} of 5 checks`)
     }
-    expect(staffCheckOpen(state, staff.key)).toEqual([])
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(staffCheckOpen(state, events, staff.key)).toEqual([])
     expect(yield* recordStaffCheck(journal, state, session.key, { _tag: 'Started' })).toBeNull()
     const stored = yield* readOpenProject(journal)
-    expect(stored.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual(facts)
+    expect('checks' in stored).toBe(false)
+    expect(staffCheckFacts(stored, events, staff.key).map(({ _tag }) => _tag)).toEqual(facts)
   })))))
 
 test('a live pane session records Watched and a real message round trip for Answered', async () => {
   await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = join(path, '..', '..')
-    const pane = booted(dir)
+    const dir = dirname(dirname(path))
+    const pane = bootedResponder(dir)
     try {
       const journal = yield* open(path)
-      const opened = yield* create(journal)
-      yield* startSession(journal, opened.state, {
-        key: session.key, staff: session.staff,
-        address: { _tag: 'Pane', id: Address.Pane.make(pane) }, staffedIn: staffedIn(opened.state),
+      const project = yield* sharedStaffing(journal)
+      const other = otherStaff()
+      yield* startSession(journal, project, {
+        key: session.key, staff: other,
+        address: { _tag: 'Pane', id: Address.Pane.make(pane) }, staffedIn: staffedIn(project),
       })
       const runs = projectRuns(dir, journal, {})
-      const checked = yield* runs.sessions.check(session.key)
-      expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual(['Watched', 'Answered'])
-      expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString()).not.toContain('aristoteles-check-')
+      yield* runs.sessions.check(session.key)
+      expect(yield* factsOf(journal, other)).toEqual(['Answered', 'Watched'])
+      expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString())
+        .toMatch(/reply aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8} ok/u)
     } finally {
       mux(dir, 'kill-server')
     }
   }))))
 })
 
-// A fake tmux isolates send and capture failures the same way the bootstrap probes do:
-// the pane's screen answers captures while the one command under test fails or never shows
-// the marker.
+// A fake tmux isolates send, capture and pane metadata failures the same way the bootstrap
+// probes do. State files let capture advance from the echo line to a reply after Enter.
+type FakePaneMode = 'send-fails' | 'no-reply-echo' | 'reply' | 'shell' | 'dead'
 const withFakePane = async <A>(
-  mode: 'send-fails' | 'no-read-back',
+  mode: FakePaneMode,
   run: (log: string) => Promise<A>,
 ): Promise<A> => {
   const root = mkdtempSync(join(tmpdir(), 'staff-check-pane-'))
   roots.push(root)
   const bin = join(root, 'bin')
+  const state = join(root, 'state')
   const log = join(root, 'log')
   mkdirSync(bin)
+  mkdirSync(state)
+  const meta = mode === 'shell' ? '0 bash' : mode === 'dead' ? '1 bun' : '0 bun'
+  const baseline = mode === 'shell' ? "printf 'bash-5.3$ \\n'" : "printf 'ready\\n'"
+  const sendLine = mode === 'send-fails'
+    ? "        printf 'send failed\\n' >&2; exit 1"
+    : mode === 'reply' || mode === 'no-reply-echo'
+      ? `        printf '%s' "$6" > '${state}/probe'\n        printf '$ %s\\n' "$6" > '${state}/echo'`
+      : '        :'
+  const enterLine = mode === 'reply'
+    ? `        if [ -f '${state}/probe' ]; then\n          probe=$(cat '${state}/probe')\n          marker=\${probe#echo }\n          printf 'reply %s ok\\n' "$marker" > '${state}/reply'\n        fi`
+    : '        :'
   writeFileSync(join(bin, 'tmux'), [
     '#!/bin/sh',
     `printf '%s\\n' "$*" >> '${log}'`,
     'case "$1" in',
-    '  list-panes) exit 1 ;;',
-    `  capture-pane) printf 'bash-5.3$ \\n'; exit 0 ;;`,
+    '  capture-pane)',
+    `    if [ -f '${state}/reply' ]; then cat '${state}/reply'; exit 0; fi`,
+    `    if [ -f '${state}/echo' ]; then cat '${state}/echo'; exit 0; fi`,
+    `    ${baseline}; exit 0 ;;`,
+    `  display-message) printf '${meta}\\n'; exit 0 ;;`,
     '  send-keys)',
-    mode === 'send-fails'
-      ? '    case " $* " in *" -l "*) printf "send failed\\n" >&2; exit 1 ;; esac'
-      : '    :',
+    '    case " $* " in',
+    `      *" -l "*)`,
+    sendLine,
+    '        exit 0 ;;',
+    `      *" Enter"*)`,
+    enterLine,
+    '        exit 0 ;;',
+    '    esac',
     '    exit 0 ;;',
     'esac',
     'exit 0',
@@ -117,84 +179,202 @@ const withFakePane = async <A>(
     else process.env.TMUX = previousTmux
   }
 }
+const fakeCheck = (mode: FakePaneMode) => withFakePane(mode, (log) => withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const dir = dirname(dirname(path))
+  const journal = yield* open(path)
+  const project = yield* sharedStaffing(journal)
+  const other = otherStaff()
+  yield* startSession(journal, project, {
+    key: session.key, staff: other,
+    address: { _tag: 'Pane', id: Address.Pane.make('%3') }, staffedIn: staffedIn(project),
+  })
+  const runs = projectRuns(dir, journal, {})
+  yield* runs.sessions.check(session.key)
+  return { facts: yield* factsOf(journal, other), calls: readFileSync(log, 'utf8') }
+})))))
 
-for (const mode of ['send-fails', 'no-read-back'] as const) test('a pane refuses Answered without a round trip (' + mode + ')', () =>
-  withFakePane(mode, (log) => withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = join(path, '..', '..')
-    const journal = yield* open(path)
-    const opened = yield* create(journal)
-    yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff,
-      address: { _tag: 'Pane', id: Address.Pane.make('%3') }, staffedIn: staffedIn(opened.state),
-    })
-    const runs = projectRuns(dir, journal, {})
-    const checked = yield* runs.sessions.check(session.key)
-    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual(['Watched'])
-    const calls = readFileSync(log, 'utf8')
-    expect(calls).toContain('send-keys')
-    expect(calls.includes('BSpace')).toBe(mode === 'no-read-back')
-  }))))))
+for (const mode of ['send-fails', 'no-reply-echo'] as const) test('a pane refuses Answered without a reply and sends no cleanup (' + mode + ')', async () => {
+  const { facts, calls } = await fakeCheck(mode)
+  expect(facts).toEqual(['Watched'])
+  expect(calls).toContain('send-keys')
+  expect(calls.includes('Enter')).toBe(mode === 'no-reply-echo')
+  expect(calls).not.toContain('BSpace')
+})
 
-const t3Stub = (home: string, mode: 'reflect' | 'silent' | 'send-fails') => {
+test('a pane records Answered on a reply line after Enter and cleans up only then', async () => {
+  const { facts, calls } = await fakeCheck('reply')
+  expect(facts).toEqual(['Answered', 'Watched'])
+  expect(calls).toContain('Enter')
+  expect(calls).toContain('BSpace')
+})
+
+for (const mode of ['shell', 'dead'] as const) test('Watched rejects a dead shell prompt or dead pane (' + mode + ')', async () => {
+  const { facts, calls } = await fakeCheck(mode)
+  expect(facts).toEqual([])
+  expect(calls).toContain('display-message')
+  expect(calls).not.toContain('BSpace')
+})
+
+test('a live shell prompt does not record Watched', async () => {
+  await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(dirname(path))
+    const pane = bootedShell(dir)
+    try {
+      const journal = yield* open(path)
+      const project = yield* sharedStaffing(journal)
+      const other = otherStaff()
+      yield* startSession(journal, project, {
+        key: session.key, staff: other,
+        address: { _tag: 'Pane', id: Address.Pane.make(pane) }, staffedIn: staffedIn(project),
+      })
+      const runs = projectRuns(dir, journal, {})
+      yield* runs.sessions.check(session.key)
+      expect(yield* factsOf(journal, other)).not.toContain('Watched')
+    } finally {
+      mux(dir, 'kill-server')
+    }
+  }))))
+})
+
+const t3Stub = (home: string, mode: 'reply' | 'echo' | 'before' | 'send-fails') => {
   const versions = join(home, 'runtime', 'versions', '0.1.14')
   mkdirSync(versions, { recursive: true })
   const file = join(versions, 't3')
-  writeFileSync(file, [
-    '#!/bin/sh',
-    'case "$1 $2" in',
-    mode === 'send-fails'
-      ? '  "thread send") printf "send refused\\n" >&2; exit 1 ;;'
-      : mode === 'reflect'
-        ? '  "thread send") printf \'{"thread":{"threadId":"%s","status":"running","activeRunId":"run:1","pendingRequestCount":0,"settledAt":null,"link":"https://app.t3.codes/threads/e/1"},"messages":[{"role":"user","text":"%s"}],"error":null}\\n\' "$3" "$4" > "$T3_STUB_SHOW"; printf \'{"threadId":"%s","runId":"run:1","delivery":"started"}\\n\' "$3" ;;'
-        : '  "thread send") printf \'{"threadId":"%s","runId":"run:1","delivery":"started"}\\n\' "$3" ;;',
-    '  "thread show") cat "$T3_STUB_SHOW" ;;',
-    'esac',
-    '',
-  ].join('\n'))
-  chmodSync(file, 0o755)
+  const script = join(home, 't3-stub.mjs')
+  const log = join(home, 'log')
+  writeFileSync(script, `
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+const [command, sub, thread, message] = process.argv.slice(2)
+const showPath = process.env.T3_STUB_SHOW
+const mode = ${JSON.stringify(mode)}
+appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n')
+const marker = /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.exec(message ?? '')?.[0] ?? ''
+if (command === 'thread' && sub === 'show') {
+  try { process.stdout.write(readFileSync(showPath, 'utf8')) } catch { process.exit(1) }
+} else if (command === 'thread' && sub === 'send') {
+  if (mode === 'send-fails') { process.stderr.write('send refused\\n'); process.exit(1) }
+  const current = JSON.parse(readFileSync(showPath, 'utf8'))
+  const user = { role: 'user', text: message }
+  if (mode === 'reply') current.messages = [...current.messages, user, { role: 'assistant', text: 'reply ' + marker + ' ok' }]
+  else if (mode === 'before') current.messages = [...current.messages, { role: 'assistant', text: 'reply ' + marker + ' ok' }, user]
+  else current.messages = [...current.messages, user]
+  writeFileSync(showPath, JSON.stringify(current))
+  process.stdout.write(JSON.stringify({ threadId: thread, runId: 'run:1', delivery: 'started' }) + '\\n')
+} else {
+  process.exit(1)
 }
-const show = (thread: string, messages: readonly string[] = []) => JSON.stringify({
+`)
+  writeFileSync(file, `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(script)} "$@"\n`)
+  chmodSync(file, 0o755)
+  return log
+}
+const show = (thread: string, messages: readonly { readonly role: 'user' | 'assistant' | 'system'; readonly text: string }[] = []) => JSON.stringify({
   thread: {
     threadId: thread, status: 'running', activeRunId: 'run:1', pendingRequestCount: 0,
     settledAt: null, link: 'https://app.t3.codes/threads/e/1',
   },
-  messages: messages.map((text) => ({ role: 'user', text })),
+  messages,
   error: null,
 })
 
 for (const [mode, expected] of [
-  ['reflect', ['Watched', 'Answered']],
-  ['silent', ['Watched']],
+  ['reply', ['Answered', 'Watched']],
+  ['echo', ['Watched']],
+  ['before', ['Watched']],
   ['send-fails', ['Watched']],
-] as const) test('a T3 thread records Watched and Answered only on a real message round trip (' + mode + ')', () => withJournal((path) =>
+] as const) test('a T3 thread records Answered only on an assistant reply after the sent message (' + mode + ')', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const home = mkdtempSync(join(tmpdir(), 'staff-check-t3-'))
     roots.push(home)
-    t3Stub(home, mode)
+    const log = t3Stub(home, mode)
     process.env.T3CODE_HOME = home
     process.env.T3_STUB_SHOW = join(home, 'show.json')
     // A leftover message with the old deterministic marker cannot stand in for a send.
-    writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', ['aristoteles-check-11111111']))
+    writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', [
+      { role: 'user', text: 'aristoteles-check-11111111' },
+      { role: 'assistant', text: 'reply aristoteles-check-11111111 ok' },
+    ]))
     const journal = yield* open(path)
-    const opened = yield* create(journal)
+    const project = yield* sharedStaffing(journal)
+    const other = otherStaff()
     const address = {
       _tag: 'Thread' as const, thread: Address.Thread.make('thread-1'),
       environment: Address.Environment.make('environment-1'),
     }
-    yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff, address, staffedIn: staffedIn(opened.state),
+    yield* startSession(journal, project, {
+      key: session.key, staff: other, address, staffedIn: staffedIn(project),
     })
-    const runs = projectRuns(join(path, '..', '..'), journal, { T3CODE_HOME: home })
-    const checked = yield* runs.sessions.check(session.key)
-    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual([...expected])
-    if (mode === 'reflect')
-      expect(readFileSync(process.env.T3_STUB_SHOW, 'utf8')).toMatch(/aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
+    const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home })
+    yield* runs.sessions.check(session.key)
+    expect(yield* factsOf(journal, other)).toEqual([...expected])
+    const calls = readFileSync(log, 'utf8')
+    expect(calls).toContain('thread send')
+    if (mode === 'reply') {
+      expect(calls).toMatch(/reply with aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
+      expect(readFileSync(process.env.T3_STUB_SHOW!, 'utf8'))
+        .toMatch(/"role":"assistant"[^}]*aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
+    }
   })))))
 
-test('a pause count and a confirmed stop record Counted and Stopped for the staff', () => withJournal((path) =>
+test('the host session is watched but never answer-probed', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const home = mkdtempSync(join(tmpdir(), 'staff-check-host-'))
+    roots.push(home)
+    const log = t3Stub(home, 'reply')
+    process.env.T3CODE_HOME = home
+    process.env.T3_STUB_SHOW = join(home, 'show.json')
+    writeFileSync(process.env.T3_STUB_SHOW, show('host-thread'))
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    yield* startSession(journal, opened.state, {
+      key: session.key, staff: staff.key,
+      address: {
+        _tag: 'Thread', thread: Address.Thread.make('host-thread'),
+        environment: Address.Environment.make('environment-1'),
+      },
+      staffedIn: staffedIn(opened.state),
+    })
+    const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home })
+    yield* runs.sessions.check(session.key)
+    expect(yield* factsOf(journal, staff.key)).toEqual(['Watched'])
+    expect(readFileSync(log, 'utf8')).not.toContain('thread send')
+  })))))
+
+test('the Answered probe runs once at launch and never from observe', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* sharedStaffing(journal)
+    const other = otherStaff()
+    const key = StaffSessionKey.make('session:answered-once')
+    let watches = 0
+    let answers = 0
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, {
+      reconcile: () => Effect.void,
+      launch: () => Effect.succeed({
+        _tag: 'Thread' as const, thread: Address.Thread.make('thread-once'),
+        environment: Address.Environment.make('environment-1'),
+      }),
+      stop: () => Effect.void,
+      observe: () => Effect.succeed('Running'),
+      child: () => Effect.void,
+      watch: () => Effect.sync(() => { watches += 1; return 'Done' as const }),
+      answer: () => Effect.sync(() => { answers += 1; return 'Unavailable' as const }),
+    })
+    const launched = yield* operations.launch(other, key, staffedIn(project))
+    expect(launched.state.sessions.get(key)?._tag).toBe('Live')
+    expect([watches, answers]).toEqual([1, 1])
+    yield* operations.check(key)
+    expect([watches, answers]).toEqual([1, 1])
+    yield* operations.observe(key)
+    expect([watches, answers]).toEqual([1, 1])
+    expect(yield* factsOf(journal, other)).toEqual(['Started', 'Watched'])
+  })))))
+
+test('a pause count records Metered, and ending a session never records Stopped', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const other = otherStaff()
     const key = StaffSessionKey.make('session:counted-stopped')
     let fact: 'Running' | 'Paused' | 'Ended' = 'Running'
     const operations = staffSessionOperations(dirname(dirname(path)), journal, {
@@ -206,12 +386,57 @@ test('a pause count and a confirmed stop record Counted and Stopped for the staf
       watch: () => Effect.succeed('Unavailable'),
       answer: () => Effect.succeed('Unavailable'),
     }, undefined, () => ({ _tag: 'Reported', tokens: TokenCount.make(42) }))
-    yield* operations.launch(staff.key, key, staffedIn(project))
+    yield* operations.launch(other, key, staffedIn(project))
     fact = 'Paused'
-    const paused = yield* operations.observe(key)
-    expect(paused?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toContain('Counted')
+    yield* operations.observe(key)
+    expect(yield* factsOf(journal, other)).toContain('Metered')
     fact = 'Ended'
-    const ended = yield* operations.end(key)
-    expect(ended?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag))
-      .toEqual(['Started', 'Counted', 'Stopped'])
+    yield* operations.end(key)
+    const ended = yield* factsOf(journal, other)
+    expect(ended).toEqual(['Started', 'Metered'])
+    expect(ended).not.toContain('Stopped')
+  })))))
+
+test('only the staff stopped confirmation records Stopped after a stop request', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection)).state
+    const requested = yield* ownerInput(journal, {
+      read: working.read, line: 'Task', key: taskKey, move: 'drop',
+      input: { why: Rationale.make('The work is no longer needed.') },
+    })
+    expect(requested.state.tasks.get(taskKey)?.phase._tag).toBe('Requested')
+    const dir = dirname(dirname(path))
+    const runKey = session.key.slice('session:'.length)
+    const token = 'run.' + runKey + '.' + '5'.repeat(64)
+    const area = join(dir, '.work', 'test', 'project-runs')
+    mkdirSync(area, { recursive: true })
+    writeFileSync(join(area, runKey + '.json'), JSON.stringify({
+      _tag: 'Staff', session: { _tag: 'Session', key: session.key },
+      verifier: digest(token), proof: digest('test'),
+    }))
+    expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + runKey, 'sleep', '60').exitCode).toBe(0)
+    try {
+      writeFileSync(join(dir, 'stopped.yaml'), Bun.YAML.stringify({
+        _tag: 'NotStarted',
+        evidence: [{
+          source: { _tag: 'None' },
+          observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' },
+        }],
+      }))
+      const out: string[] = []
+      const err: string[] = []
+      const code = yield* Effect.promise(() => runProjectCli(
+        ['stopped', taskKey, '--on=' + requested.state.read, '--file=stopped.yaml'], {
+          cwd: dir, env: { ...process.env, ARISTOTELES_TOKEN: token }, isTTY: false,
+          out: (line) => out.push(line), err: (line) => err.push(line),
+        }))
+      expect(err).toEqual([])
+      expect(code).toBe(0)
+      const project = yield* readOpenProject(journal)
+      expect(project.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+      expect(yield* factsOf(journal, staff.key)).toContain('Stopped')
+    } finally {
+      mux(dir, 'kill-server')
+    }
   })))))

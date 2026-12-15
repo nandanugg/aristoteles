@@ -358,7 +358,7 @@ sleep 30
     expect(after.length).toBe(before.length + 1)
     expect(after.at(-1)).toMatchObject({
       line: 'Session', from: 'Ended', move: 'report',
-      input: { _tag: 'Reported', tokens: 1200 },
+      input: { usage: { _tag: 'Reported', tokens: 1200 } },
     })
 
     // Reading the view again is a read: no event, the same derivation.
