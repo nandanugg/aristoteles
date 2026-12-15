@@ -202,7 +202,7 @@ const fakeCheck = (mode: FakePaneMode) => withFakePane(mode, (log) => withJourna
   return { facts: yield* factsOf(journal, other), calls: readFileSync(log, 'utf8') }
 })))))
 
-for (const mode of ['send-fails', 'no-reply-echo'] as const) test('a pane refuses Answered without a reply and sends no cleanup (' + mode + ')', async () => {
+for (const mode of ['send-fails', 'no-reply-echo'] as const) test('a pane refuses Answered without a reply (' + mode + ')', async () => {
   const { facts, calls } = await fakeCheck(mode)
   expect(facts).toEqual(['Started', 'Watched'])
   expect(calls).toContain('send-keys')
@@ -210,21 +210,22 @@ for (const mode of ['send-fails', 'no-reply-echo'] as const) test('a pane refuse
   expect(calls).not.toContain('BSpace')
 })
 
-test('a pane records Answered on a reply line after Enter and cleans up only then', async () => {
+test('a pane records Answered on a reply line after Enter', async () => {
   const { facts, calls } = await fakeCheck('reply')
   expect(facts).toEqual(['Started', 'Answered', 'Watched'])
   expect(calls).toContain('Enter')
-  expect(calls).toContain('BSpace')
-})
-
-for (const mode of ['shell', 'dead'] as const) test('Watched rejects a dead shell prompt or dead pane (' + mode + ')', async () => {
-  const { facts, calls } = await fakeCheck(mode)
-  expect(facts).toEqual(['Started'])
-  expect(calls).toContain('display-message')
   expect(calls).not.toContain('BSpace')
 })
 
-test('a live shell prompt does not record Watched', async () => {
+for (const mode of ['shell', 'dead'] as const) test('Watched rejects a dead shell prompt or dead pane and skips the answer probe (' + mode + ')', async () => {
+  const { facts, calls } = await fakeCheck(mode)
+  expect(facts).toEqual(['Started'])
+  expect(calls).toContain('display-message')
+  expect(calls).not.toContain('send-keys')
+  expect(calls).not.toContain('aristoteles-check')
+})
+
+test('a live shell prompt records neither Watched nor Answered', async () => {
   await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const dir = dirname(dirname(path))
     const pane = bootedShell(dir)
@@ -238,27 +239,45 @@ test('a live shell prompt does not record Watched', async () => {
       })
       const runs = projectRuns(dir, journal, {})
       yield* runs.sessions.check(session.key)
-      expect(yield* factsOf(journal, other)).not.toContain('Watched')
+      expect(yield* factsOf(journal, other)).toEqual(['Started'])
     } finally {
       mux(dir, 'kill-server')
     }
   }))))
 })
 
-const t3Stub = (home: string, mode: 'reply' | 'echo' | 'before' | 'send-fails') => {
+const t3Stub = (home: string, mode: 'reply' | 'echo' | 'before' | 'delayed' | 'send-fails') => {
   const versions = join(home, 'runtime', 'versions', '0.1.14')
   mkdirSync(versions, { recursive: true })
   const file = join(versions, 't3')
   const script = join(home, 't3-stub.mjs')
   const log = join(home, 'log')
+  const delay = join(home, 'delay.json')
   writeFileSync(script, `
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 const [command, sub, thread, message] = process.argv.slice(2)
 const showPath = process.env.T3_STUB_SHOW
+const delayPath = ${JSON.stringify(delay)}
 const mode = ${JSON.stringify(mode)}
 appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n')
 const marker = /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.exec(message ?? '')?.[0] ?? ''
 if (command === 'thread' && sub === 'show') {
+  if (mode === 'delayed') {
+    let pending = null
+    try { pending = JSON.parse(readFileSync(delayPath, 'utf8')) } catch {}
+    if (pending !== null && pending.remaining > 0) {
+      const remaining = pending.remaining - 1
+      if (remaining === 0) {
+        const current = JSON.parse(readFileSync(showPath, 'utf8'))
+        const asked = current.messages.findLast((item) => item.role === 'user' &&
+          /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.test(item.text))
+        const askedMarker = /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.exec(asked?.text ?? '')?.[0] ?? ''
+        if (askedMarker !== '') current.messages = [...current.messages, { role: 'assistant', text: 'reply ' + askedMarker + ' ok' }]
+        writeFileSync(showPath, JSON.stringify(current))
+      }
+      writeFileSync(delayPath, JSON.stringify({ remaining }))
+    }
+  }
   try { process.stdout.write(readFileSync(showPath, 'utf8')) } catch { process.exit(1) }
 } else if (command === 'thread' && sub === 'send') {
   if (mode === 'send-fails') { process.stderr.write('send refused\\n'); process.exit(1) }
@@ -266,7 +285,10 @@ if (command === 'thread' && sub === 'show') {
   const user = { role: 'user', text: message }
   if (mode === 'reply') current.messages = [...current.messages, user, { role: 'assistant', text: 'reply ' + marker + ' ok' }]
   else if (mode === 'before') current.messages = [...current.messages, { role: 'assistant', text: 'reply ' + marker + ' ok' }, user]
-  else current.messages = [...current.messages, user]
+  else {
+    current.messages = [...current.messages, user]
+    if (mode === 'delayed') writeFileSync(delayPath, JSON.stringify({ remaining: 3 }))
+  }
   writeFileSync(showPath, JSON.stringify(current))
   process.stdout.write(JSON.stringify({ threadId: thread, runId: 'run:1', delivery: 'started' }) + '\\n')
 } else {
@@ -288,6 +310,7 @@ const show = (thread: string, messages: readonly { readonly role: 'user' | 'assi
 
 for (const [mode, expected] of [
   ['reply', ['Started', 'Answered', 'Watched']],
+  ['delayed', ['Started', 'Answered', 'Watched']],
   ['echo', ['Started', 'Watched']],
   ['before', ['Started', 'Watched']],
   ['send-fails', ['Started', 'Watched']],
@@ -322,6 +345,11 @@ for (const [mode, expected] of [
       expect(calls).toMatch(/reply with aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
       expect(readFileSync(process.env.T3_STUB_SHOW!, 'utf8'))
         .toMatch(/"role":"assistant"[^}]*aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
+    }
+    if (mode === 'delayed') {
+      // The first shows after the send have no assistant reply; the poll keeps reading
+      // until the reply lands rather than reading once.
+      expect(calls.match(/^thread show /gmu)?.length ?? 0).toBeGreaterThanOrEqual(3)
     }
   })))))
 
@@ -377,6 +405,31 @@ test('the Answered probe runs once at launch and never from observe', () => with
     yield* operations.observe(key)
     expect([watches, answers]).toEqual([1, 1])
     expect(yield* factsOf(journal, other)).toEqual(['Started', 'Watched'])
+  })))))
+
+test('a check whose watch is Unavailable never answer-probes even when an answer would succeed', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const other = otherStaff()
+    const key = StaffSessionKey.make('session:watch-unavailable')
+    let answers = 0
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, {
+      reconcile: () => Effect.void,
+      launch: () => Effect.succeed({
+        _tag: 'Thread' as const, thread: Address.Thread.make('thread-unwatched'),
+        environment: Address.Environment.make('environment-1'),
+      }),
+      stop: () => Effect.void,
+      observe: () => Effect.succeed('Running'),
+      child: () => Effect.void,
+      watch: () => Effect.succeed('Unavailable' as const),
+      answer: () => Effect.sync(() => { answers += 1; return 'Done' as const }),
+    })
+    yield* operations.launch(other, key, staffedIn(project))
+    yield* operations.check(key)
+    expect(answers).toBe(0)
+    expect(yield* factsOf(journal, other)).toEqual(['Started'])
   })))))
 
 test('a pause count records Metered, and ending a session never records Stopped', () => withJournal((path) =>
