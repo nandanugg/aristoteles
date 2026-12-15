@@ -9,7 +9,7 @@ import { expect, test } from 'bun:test'
 import { join, resolve } from 'node:path'
 import { Effect } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
-import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
+import { dropRequiresFinding } from './derivation.probe.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import {
   create, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
