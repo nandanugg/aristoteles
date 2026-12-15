@@ -46,7 +46,7 @@ export const CommitSubmission = Context.Reference<(
 // The live adapter observes the opening host address and runs a staff trial through its
 // runner seam. There is no fake default: callers provide the live probe (CLI/page) or a
 // test service.
-export const StaffProbe = Context.Reference<Readonly<{
+const StaffProbe = Context.Reference<Readonly<{
   readonly opening: () => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
   readonly trial: (staff: Omit<Staff, 'checks'>, project: Project) => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
 }>>('project/StaffProbe', {
@@ -55,6 +55,11 @@ export const StaffProbe = Context.Reference<Readonly<{
     trial: () => Effect.fail(refuse('Unavailable', Rationale.make('The staff trial probe is unavailable.'))),
   }),
 })
+
+export const withStaffProbe = (probe: Readonly<{
+  readonly opening: () => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
+  readonly trial: (staff: Omit<Staff, 'checks'>, project: Project) => Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal>
+}>) => Effect.provideService(StaffProbe, probe)
 
 type BuildMove = (state: Projection, events: readonly StoredEvent[], history: History) => Result.Result<MoveInput, Refusal>
 type BuildMoves = (state: Projection, events: readonly StoredEvent[], history: History) =>
@@ -348,7 +353,7 @@ const sameStaffConfig = (left: Omit<Staff, 'checks'>, right: Omit<Staff, 'checks
     right.subagents.roles.every((role) => leftRoles.has(role))
 }
 
-export type PreparedSubmission = Readonly<{
+type PreparedSubmission = Readonly<{
   readonly projectOpen: Of<typeof projectLine.null.moves.open.input> | undefined
   readonly proposalOpen: Of<typeof proposalLine.null.moves.open.input> | undefined
   readonly proposalFirst: Of<typeof proposalLine.null.moves.submit.input> | undefined
@@ -358,19 +363,19 @@ const emptyPrepared: PreparedSubmission = {
   projectOpen: undefined, proposalOpen: undefined, proposalFirst: undefined, proposalDraft: undefined,
 }
 
-export const prepareSubmission = (
+const prepareSubmission = (
   request: Submission, project: Projection, history: History, events: readonly StoredEvent[],
 ): Effect.Effect<PreparedSubmission, Refusal> =>
   Effect.gen(function* () {
     const probe = yield* StaffProbe
     if (request.line === 'Project' && request.move === 'open') {
       const passed = normalizeChecks(yield* probe.opening())
-      if (!passed.some(({ _tag }) => _tag === 'Started') || !passed.some(({ _tag }) => _tag === 'Watched'))
+      if (!passed.some(({ _tag }) => _tag === 'Started'))
         return yield* Effect.fail(refuse('Unavailable', Rationale.make(
           'Open the project from a tmux pane or T3 Code thread so the host can be observed.')))
       const staff = Schema.decodeUnknownSync(Staff)({
         ...request.input.staff,
-        checks: [{ _tag: 'Started' }, { _tag: 'Watched' }],
+        checks: passed,
       })
       return { ...emptyPrepared, projectOpen: { ...request.input, staff } }
     }
@@ -1070,6 +1075,8 @@ export const submitChecked = (
     const submitted = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
       yield* waitForLock(commitLock, COMMIT, dir)
       const loaded = yield* load
+      if (request.read > (loaded.state ? loaded.state.read : ReadPosition.make(0)))
+        return yield* Effect.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
       const prepared = yield* prepareSubmission(request, loaded.state, loaded.history, loaded.events)
       const source = guidanceSource(journal, loaded.events)
       const isOpen = request.line === 'Project' && request.move === 'open' && loaded.state === null

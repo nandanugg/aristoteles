@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { acknowledgeSession, reserveSession } from '../../core/actions/staff-session.ts'
-import { Authority, StaffProbe, submit } from '../../core/actions/project.ts'
+import { Authority, submit, withStaffProbe } from '../../core/actions/project.ts'
 import { boundHostSession, staffedIn,
   LiveSession, Owner, OpeningRole, ReadPosition, Subscription, Rationale, refuse,
   type EventNumber, type Runner, type Refusal, type Project, type StaffKey, type StaffSessionKey,
@@ -80,14 +80,14 @@ export const ownerInput = (journal: Journal, input: unknown) =>
     Effect.provideService(Authority, {
       actor: Effect.succeed({ _tag: 'Human', actor: human } as const),
     }),
-    Effect.provideService(StaffProbe, staffProbe),
+    withStaffProbe(staffProbe),
   )
 export const staffInput = (journal: Journal, input: unknown, live = session) =>
   submit(journal, pretrialInput(input)).pipe(
     Effect.provideService(Authority, {
       actor: Effect.succeed({ _tag: 'Staff', session: live } as const),
     }),
-    Effect.provideService(StaffProbe, staffProbe),
+    withStaffProbe(staffProbe),
   )
 export const create = (journal: Journal, roles: readonly Of<typeof OpeningRole>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: { host, pipeline, work: roles }, staff: openingStaff(initialStaff), subscription } })
 export const startFixtureSession = (journal: Journal, state: Projection, live = session) => {

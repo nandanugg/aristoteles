@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { projectOnboard } from '../../adapters/cli/commands/project.ts'
-import { Authority, StaffProbe, type AuthenticatedActor } from '../../core/actions/project.ts'
+import { Authority, withStaffProbe, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
@@ -110,7 +110,7 @@ export const cliProposal = (
   review?: Parameters<typeof projectOnboard>[3],
 ) => projectOnboard(journal, project.read, Bun.YAML.stringify(pretrialInput(input)), review).pipe(
   Effect.provideService(Authority, { actor: Effect.succeed(auth) }),
-  Effect.provideService(StaffProbe, staffProbe),
+  withStaffProbe(staffProbe),
 )
 export const proposeStaffing = (
   journal: Journal, project: Project, plan: StaffingPlan, key: Of<typeof ProposalKey>,

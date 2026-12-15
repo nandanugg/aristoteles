@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DateTime, Effect, Exit, Result, Schema } from 'effect'
-import { Authority, CommitSubmission, StaffProbe, submit, syncGuidance, type AuthenticatedActor } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, submit, syncGuidance, withStaffProbe, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
@@ -256,7 +256,7 @@ const openHostProject = (
   const runs = projectRuns(io.cwd, journal, io.env)
   return yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
-    Effect.provideService(StaffProbe, runs.staffProbe),
+    withStaffProbe(runs.staffProbe),
   )
 })
 
@@ -445,7 +445,7 @@ const projectCommand = (
     const runs = projectRuns(io.cwd, journal, env)
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
-      Effect.provideService(StaffProbe, runs.staffProbe),
+      withStaffProbe(runs.staffProbe),
     )
     return [words(result.event)]
   }
@@ -497,7 +497,7 @@ const projectCommand = (
     : ownerShell() ? activationOwner(journal) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
-    Effect.provideService(StaffProbe, runs.staffProbe),
+    withStaffProbe(runs.staffProbe),
   )
   const requireOwner = Effect.flatMap(actor, (by) => by._tag === 'Human' ? Effect.void : Effect.fail(denied()))
   let loaded = yield* Effect.result(readProject(journal))

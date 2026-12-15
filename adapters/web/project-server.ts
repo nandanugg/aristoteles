@@ -4,7 +4,7 @@ import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { Cause, Effect, Exit, Result, Schema, type Scope } from 'effect'
-import { Authority, CommitSubmission, StaffProbe, syncGuidance } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, syncGuidance, withStaffProbe } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
 import { ProjectName, ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
@@ -251,7 +251,7 @@ export const startProjectServer = async (
           }), (credential) => runs.authenticate(credential))
         const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
           Effect.provideService(Authority, { actor }),
-          Effect.provideService(StaffProbe, runs.staffProbe),
+          withStaffProbe(runs.staffProbe),
         )
         yield* actor
         switch (url.pathname) {
