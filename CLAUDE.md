@@ -102,9 +102,10 @@ declined act.
   names its stage for its worker role and stores the reviewer role the sender chooses (any
   role, including its own for self-review); relations impose no completion count, and the
   reviewer is always a Role. There is one person, the owner, and no other identity. The page
-  takes no owner decision after onboarding, only theme and sound; owner steps go through the
-  host's relayed acts (`Answer`, `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`,
-  `SendBack`, `Back`, `TryAgain`, `Settings`, `Split`) and apply at once.
+  takes no owner decision after onboarding, only browser-local display preferences (theme,
+  animation, and sound on alerts); owner steps go through the host's relayed acts (`Answer`,
+  `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`, `SendBack`, `Back`, `TryAgain`,
+  `Settings`, `Split`) and apply at once.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
   waits are listed in `core/derived/project/owner-waits.ts`; the page shows them read-only with
   "tell the host" wording.
@@ -182,7 +183,11 @@ and records no staff pid.
   snapshot lives beside the projection, never in the journal as copies, and roles/staffing are
   read through it.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
-  (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
+  (`adapters/web/app/`). `adapters/web/app/work-shell.ts` is the new work page shell (onboarding,
+  live work view, projects page, liveness, usage, alerts and the lost-connection banner) and
+  `adapters/web/app/project-main.ts` routes the legacy hash screens (`board`, `staff`,
+  `directions`, `waits`, `terminal`) to `adapters/web/app/project-shell.ts`.
+  `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
   sessions and T3 Code threads, launches, markers, usage reading and provider quota readers.
   `adapters/words/`: the shown wording.
 - `guides/`: the end-user topics and their registry (`registry.ts`). `skills/aristoteles/`: the

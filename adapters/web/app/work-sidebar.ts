@@ -9,7 +9,7 @@ import {
 } from '../../../core/schema/project.ts'
 import { icon, icons } from './icons.ts'
 import { ticketColour } from './ticket-colour.ts'
-import { ALERT_EVENTS, useDisplayPreferences } from './theme.ts'
+import { ALERT_EVENTS, type DisplayPreferencesControls } from './theme.ts'
 import {
   finishedTaskLineWords, sidebarAlertEventWords, sidebarAlertEventsLegendWords,
   sidebarAnimationLabelWords, sidebarAnimationNoteWords, sidebarCloseWords,
@@ -57,13 +57,14 @@ export const finishedTasks = (
     .slice(0, FINISHED_TASKS_LIMIT)
 }
 
-function WorkSidebar({ project, events, openTask, onClose }: {
+function WorkSidebar({ project, events, openTask, onClose, display }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
   readonly openTask: (key: Of<typeof TaskKey>) => void
   readonly onClose: () => void
+  readonly display: DisplayPreferencesControls
 }) {
-  const { preferences, setTheme, setAnimation, setSound, setAlert, testSound } = useDisplayPreferences()
+  const { preferences, setTheme, setAnimation, setSound, setAlert, testSound } = display
   const close = useRef<HTMLButtonElement>(null)
   // The listener is attached before paint, so an Escape pressed as soon as the drawer appears
   // is never lost to a passive effect's later flush.
@@ -80,7 +81,7 @@ function WorkSidebar({ project, events, openTask, onClose }: {
   const finished = finishedTasks(project, events)
   const soundOn = preferences.sound === 'on'
   return html`<div class="scrim" onClick=${onClose}></div>
-    <aside class="prefs" aria-label=${sidebarHeadingWords}>
+    <aside class="prefs" id="prefs" aria-label=${sidebarHeadingWords}>
       <div class="prh">
         <span class="crumb2">${icon(icons.folder, 18)}<b>${sidebarHeadingWords}</b></span>
         <button class="btn" type="button" ref=${close} onClick=${onClose}>${sidebarCloseWords}</button>

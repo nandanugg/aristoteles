@@ -2092,3 +2092,21 @@ body:has(.wk) .conn-banner,
 .wp-shell[data-stale="true"] .wk .rel.flowing path.vis {
   animation-play-state: paused;
 }
+
+/* The new shell fills the window; the lost-connection banner shrinks the work view. */
+@media (min-width: 1101px) {
+  .wp-shell:has(.wk) {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .wp-shell:has(.wk) > .wp-topbar,
+  .wp-shell:has(.wk) > .conn-banner { flex: none; }
+
+  .wp-shell:has(.wk) > .wk {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}

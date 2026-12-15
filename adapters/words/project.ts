@@ -1639,3 +1639,18 @@ export const workCanvasTruncateWords = (text: string, max: number): string => {
   const chars = Array.from(text)
   return chars.length <= max ? text : chars.slice(0, Math.max(1, max - 1)).join('') + '…'
 }
+
+// ---- work page shell
+// The stacked-tasks modal and the staff card's liveness warning. The shell composes no shown
+// wording itself; Quiet asks the owner to check that staff and Gone says it stops answering.
+export const taskStackModalTitleWords = (count: number): string =>
+  count === 1 ? '1 task waiting' : `${count} tasks waiting`
+export const taskStackListWords = 'Tasks in this stack'
+export const staffLivenessCardWords = (state: StaffLiveness): string | undefined => {
+  switch (state._tag) {
+    case 'Waiting':
+    case 'Active': return undefined
+    case 'Quiet': return `Quiet since ${historyTimeWords(state.since)} · check that staff`
+    case 'Gone': return `Stops answering since ${historyTimeWords(state.since)} · check the pane or thread`
+  }
+}
