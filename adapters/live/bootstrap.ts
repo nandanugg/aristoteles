@@ -108,8 +108,8 @@ export const watchPane = (dir: string, launch: string, pane: string): 'Done' | '
 
 // Send an echo probe with Enter. The typed echo line is recorded before Enter, and a line
 // that merely ends with the probe text is still the input echo, never the reply. Only a
-// reply line containing the marker that appears after the send satisfies the probe. Clean up
-// the typed probe only after that reply, never on failure where it could edit the owner's typing.
+// reply line containing the marker that appears after the send satisfies the probe. Enter
+// already submitted the probe, so no cleanup keys are sent.
 export const answerPane = (dir: string, launch: string, pane: string, marker: string): 'Done' | 'Unavailable' => {
   const probe = `echo ${marker}`
   const before = paneCall(dir, launch, pane, ['capture-pane', '-p'])
@@ -129,20 +129,48 @@ export const answerPane = (dir: string, launch: string, pane: string, marker: st
   }
   const entered = paneCall(dir, launch, pane, ['send-keys', 'Enter'])
   if (entered === null) return 'Unavailable'
-  let seen = false
   for (let attempt = 0; attempt < 25; attempt++) {
     const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
     const reply = captured?.split('\n').some((line) =>
       line.includes(marker) && !beforeLines.has(line) && !echoedLines.has(line) &&
       !line.trimEnd().endsWith(probe))
-    if (reply === true) { seen = true; break }
+    if (reply === true) return 'Done'
     Bun.sleepSync(20)
   }
-  if (seen) {
-    const backspaces = Array.from({ length: probe.length }, () => 'BSpace')
-    paneCall(dir, launch, pane, ['send-keys', ...backspaces])
+  return 'Unavailable'
+}
+
+// Ask a trial staff pane to stop the cooperative way. The request line is sent with Enter;
+// only a reply line containing "stopped" that appears after the send and is not the input
+// echo confirms the staff stopped. No cleanup keys are sent.
+export const stopRequestPane = (dir: string, launch: string, pane: string): 'Done' | 'Unavailable' => {
+  const request = 'Aristoteles staff trial: stop now and reply stopped.'
+  const before = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+  if (before === null) return 'Unavailable'
+  const beforeLines = new Set(before.split('\n').filter((line) => line.includes('stopped')))
+  const sent = paneCall(dir, launch, pane, ['send-keys', '-l', '--', request])
+  if (sent === null) return 'Unavailable'
+  const echoedLines = new Set<string>()
+  for (let attempt = 0; attempt < 10 && echoedLines.size === 0; attempt++) {
+    const echoed = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+    if (echoed !== null) {
+      for (const line of echoed.split('\n')) {
+        if (line.includes('stopped') && !beforeLines.has(line)) echoedLines.add(line)
+      }
+    }
+    if (echoedLines.size === 0) Bun.sleepSync(20)
   }
-  return seen ? 'Done' : 'Unavailable'
+  const entered = paneCall(dir, launch, pane, ['send-keys', 'Enter'])
+  if (entered === null) return 'Unavailable'
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+    const confirmed = captured?.split('\n').some((line) =>
+      line.includes('stopped') && !beforeLines.has(line) && !echoedLines.has(line) &&
+      !line.trimEnd().endsWith(request))
+    if (confirmed === true) return 'Done'
+    Bun.sleepSync(20)
+  }
+  return 'Unavailable'
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const commandFor = (staff: Pick<ProjectStaff, 'launch' | 'model'>, launch: string, prompt: string) => {
