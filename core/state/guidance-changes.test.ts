@@ -5,7 +5,8 @@ import { assignProposalReview } from '../actions/proposal.ts'
 import { startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
-  ContractText, Direction, ProposalKey, ReadPosition, TaskKey, taskReviewCriteria,
+  ContractText, Direction, DirectionVersion, ProposalKey, ReadPosition, TaskKey, acceptedVersion,
+  promptCriteriaIn, taskPromptCriteria, taskReviewCriteria,
   type Of, type Project,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
@@ -13,7 +14,10 @@ import { recheckUnaffected } from './guidance-changes.ts'
 import { fold } from './project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, minorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
-import { activateTasks, draftFor, reviewAs } from '../../src/store/task.probe.ts'
+import {
+  acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs,
+  taskKey, taskLine, toWorking,
+} from '../../src/store/task.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
@@ -205,4 +209,87 @@ test('accepting a subsequent contract leaves an unreviewed Sent sibling in Sent'
       throw new Error('Expected the sibling to wait in Sent before accepting the next contract')
     const state = yield* acceptContract(journal, afterV2, parentKey, ProposalKey.make('proposal:sibling-v3'), 'v3')
     expect(state.tasks.get(second)?.phase._tag).toBe('Sent')
+  })))))
+
+const revisedPrompt = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard, rules: standard.rules.map((item) => ({ ...item, brief: text })),
+  })),
+})
+const promptV2 = revisedPrompt('Use clearer wording.')
+const promptV3 = revisedPrompt('Use the clearest wording.')
+const latestAcceptedDirection = (project: Project): Of<typeof DirectionVersion> => {
+  let found: Of<typeof DirectionVersion> | undefined
+  let latest = 0
+  for (const proposal of project.proposals.values()) {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') continue
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
+  }
+  return found ?? project.tasks.get(taskKey)!.direction
+}
+const promptFacts = (project: Project, key: Of<typeof TaskKey>) => ({
+  outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) =>
+    ({ _tag: 'Holds' as const, criterion, evidence: artifactQuote })),
+  findings: [],
+})
+const recheckChangedFacts = (project: Project, key: Of<typeof TaskKey>) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.basis._tag !== 'Recheck') throw new Error('Expected a recheck basis')
+  return {
+    outcomes: promptCriteriaIn(taskPromptCriteria(project, project.tasks.get(key)!), phase.basis.changed)
+      .map((criterion) => ({ _tag: 'Holds' as const, criterion, evidence: artifactQuote })),
+    findings: [],
+  }
+}
+const submitReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
+  const live = project.sessions.get(phase.assignment.actor.key)
+  if (live?._tag !== 'Live') throw new Error('Expected the live review session')
+  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { facts } }).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, { line: 'Task', key }, live)) }),
+  )
+}
+const assignedDirectionRecheck = (journal: Journal) => Effect.gen(function* () {
+  const working = yield* toWorking(journal, promptDirection)
+  const reported = yield* staffInput(journal, resultInput(working.state.read))
+  const ready = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
+  const reviewer = (yield* startChild(journal, ready.state, taskKey, session, 'Review')).state
+  const done = (yield* submitReview(journal, reviewer, taskKey, promptFacts(reviewer, taskKey))).state
+  const rechecking = yield* acceptDirection(journal, done, promptV2, latestAcceptedDirection(done))
+  return (yield* startChild(journal, rechecking, taskKey, session, 'Review')).state
+})
+
+test('accepting a newer direction while a recheck is assigned releases it in the same append onto a Recheck basis with the newest changed rule', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const beforeAssign = yield* assignedDirectionRecheck(journal)
+    const before = beforeAssign.read
+    const state = yield* acceptDirection(journal, beforeAssign, promptV3, latestAcceptedDirection(beforeAssign))
+    const phase = state.tasks.get(taskKey)?.phase
+    if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+      throw new Error('Expected ReadyToReview with a Recheck basis')
+    expect(phase.basis.changed.map((criterion) =>
+      criterion._tag === 'Contract' ? criterion.text : criterion.brief).join()).toContain('Use the clearest wording.')
+    expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
+      ['Proposal', 'accept'], ['Task', 'release'], ['Task', 'recheck'],
+    ])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
+  })))))
+
+test('reviewing a superseded direction recheck against its newest changed criteria completes the task as Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const assignedV2 = yield* assignedDirectionRecheck(journal)
+    const superseded = yield* acceptDirection(journal, assignedV2, promptV3, latestAcceptedDirection(assignedV2))
+    const ready = yield* recordTaskCommands(journal, taskKey, superseded.read, [])
+    const assignedV3 = (yield* startChild(journal, ready.state, taskKey, session, 'Review')).state
+    const done = (yield* submitReview(journal, assignedV3, taskKey, recheckChangedFacts(assignedV3, taskKey))).state
+    expect(done.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
   })))))

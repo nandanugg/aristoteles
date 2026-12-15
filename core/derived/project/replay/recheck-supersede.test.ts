@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { journalGuidance } from '../../../services/project.ts'
+import { journalGuidance, type Journal } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -9,7 +9,6 @@ import {
   Direction, DirectionVersion, TaskKey, acceptedVersion, promptCriteriaIn, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal,
 } from '../../../schema/project.ts'
-import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { open, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import {
@@ -17,10 +16,8 @@ import {
 } from '../../../../src/store/task.probe.ts'
 import { readTrace, registeredChecks } from './driver.ts'
 
-// B18 residual: an acceptance while a recheck of the same task is open supersedes it in the
-// same append — release, discard, one recheck against the newest guidance; a late report from
-// the released review is refused. `recheckSupersede.qnt` is the model; this file replays its
-// witnesses through the real fold.
+// Model-conformance bridge for `core/model/checks/recheckSupersede.qnt`: replays the
+// registered `recheckSupersede` witness traces through the real journal and fold.
 const revised = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
@@ -127,8 +124,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
           }
           case 'refuseStale': {
             // A stale acceptance fails validation before any stop; the journal keeps the
-            // assigned review and its child. The live transport regression
-            // (op-3c-acceptance) drives the actual refused HTTP acceptance.
+            // assigned review and its child.
             expect(state.tasks.get(taskKey)?.phase).toMatchObject({
               _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn },
             })
@@ -185,37 +181,3 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
         expect(finished).toBe(false)
       }
     })))), 30_000)
-
-// An acceptance stops the assigned recheck's fresh child (the app confirms the process) and
-// releases it in the same append: the newest basis is dispatched and the old child's report
-// cannot merge.
-test('an acceptance releases the assigned recheck on the newest basis in its own append', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    let state = yield* openRecheck(journal)
-    state = yield* assigned(journal, state, taskKey)
-    const child = state.tasks.get(taskKey)?.phase
-    if (child?._tag !== 'Reviewing' || child.assignment._tag !== 'Assigned')
-      throw new Error('Expected the fresh review child')
-    const before = state.read
-    state = yield* accept(journal, state, v3)
-    expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
-    expect(basisOf(state).changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : criterion.brief).join()).toContain('Use the clearest wording.')
-    // The release and the one new recheck land with the acceptance, never after a separate stop.
-    expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
-      ['Proposal', 'accept'], ['Task', 'release'], ['Task', 'recheck'],
-    ])
-    // The released child's late report is refused, never merged into the new basis.
-    const late = yield* Effect.result(submit(journal, {
-      ...taskLine, key: taskKey, read: state.read, move: 'review',
-      input: { facts: { outcomes: [], findings: [] } },
-    }).pipe(Effect.provideService(Authority, {
-      actor: Effect.succeed({ _tag: 'Review' as const, session, queuedIn: child.assignment.queuedIn, ...taskLine }),
-    })))
-    expect(late).toMatchObject({ _tag: 'Failure' })
-    const ready = yield* recordTaskCommands(journal, taskKey, state.read, [])
-    state = yield* assigned(journal, ready.state, taskKey)
-    state = (yield* reviewed(journal, state, taskKey, changedFacts(state, taskKey))).state
-    expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)
-  })))), 30_000)
