@@ -6,7 +6,7 @@ import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
   Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, projectStaffing, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
-  type Of, type Project, type Proposal as ProjectProposal, type VersionNumber,
+  type Of, type Project, type VersionNumber,
   type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
@@ -215,15 +215,6 @@ export const settingsRemove = async (
   return Result.isFailure(removed) ? removed.failure : null
 }
 
-const pendingWords = (phase: ProjectProposal['phase']): string => {
-  switch (phase._tag) {
-    case 'Drafting': return 'A settings change is a draft. The form edits it.'
-    case 'Reviewing': return 'A settings change is with the host for review.'
-    case 'WaitingForOwner': return 'A settings change waits for your acceptance.'
-    default: return ''
-  }
-}
-
 function Settings({ project, guidance, submit }: {
   readonly project: Project
   readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
@@ -231,22 +222,19 @@ function Settings({ project, guidance, submit }: {
 }) {
   const current = settingsOf(project, guidance)
   const accepted = settingsVersion(project, guidance)
-  const active = activeSettings(project)
-  const pending = pendingSettings(project)
-  const draft = settingsDraft(project)
-  // Editing the draft starts from the draft's own value, not from the accepted one.
-  const shown = draft?.subject.value._tag === 'Settings' ? draft.subject.value : current
-  const mine = draft?.proposer._tag === 'Human'
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)
-  const removeDraft = async () => {
-    if (busy) return
-    setBusy(true)
-    try {
-      setFailure(await settingsRemove(project, submit))
-    } finally { setBusy(false) }
-  }
-  if (active) return html`<section class="gear-section" aria-label="Project settings">
+  if (project.phase._tag !== 'Started') return html`<section class="gear-section" aria-label="Project settings">
+    <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
+    <div class="kv"><span class="k">Version</span><span class="v">${accepted
+      ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
+      : 'Built-in defaults'}</span></div>
+    <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
+    <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
+    <p class="muted">These settings are read-only here during onboarding; settings change through
+      the host.</p>
+  </section>`
+  return html`<section class="gear-section" aria-label="Project settings">
     <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
     <div class="kv"><span class="k">Version</span><span class="v">${accepted
       ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
@@ -270,42 +258,6 @@ function Settings({ project, guidance, submit }: {
         value=${current.hostWait} required /></label>
       <button class="btn primary" disabled=${busy}>Apply settings</button>
     </form>
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
-  </section>`
-  return html`<section class="gear-section" aria-label="Project settings">
-    <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
-    <div class="kv"><span class="k">Version</span><span class="v">${accepted
-      ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
-      : 'Built-in defaults'}</span></div>
-    <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
-    <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
-    <p class="muted">A setting changes only by an accepted proposal. An attempt keeps the retry
-      limit it began under.</p>
-    ${draft ? html`<p class="muted" role="status">${mine
-      ? 'The form edits the draft; sending it returns it to the host for review.'
-      : 'This draft waits for its proposer. Remove it to unblock a new settings change.'}</p>` : null}
-    ${draft && !mine ? html`<div class="review-actions">
-      <button class="btn" type="button" disabled=${busy} onClick=${() => void removeDraft()}>Remove draft</button>
-    </div>` : null}
-    <form onSubmit=${async (event: SubmitEvent) => {
-      event.preventDefault()
-      const form = event.currentTarget
-      if (!(form instanceof HTMLFormElement) || busy || (draft !== undefined && !mine)) return
-      setBusy(true)
-      try {
-        setFailure(await settingsSubmit(project, new FormData(form), submit))
-      } finally { setBusy(false) }
-    }}>
-      <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
-        value=${shown.retryLimit} disabled=${draft !== undefined && !mine} required /></label>
-      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="1" step="1"
-        value=${shown.hostWait} disabled=${draft !== undefined && !mine} required /></label>
-      <button class="btn primary" disabled=${busy || (draft !== undefined && !mine)}>${draft
-        ? 'Send the draft for review' : 'Send for review'}</button>
-    </form>
-    ${pending.some(({ phase }) => phase._tag !== 'Drafting')
-      ? html`<p class="muted" role="status">${pending.filter(({ phase }) => phase._tag !== 'Drafting')
-        .map(({ phase }) => pendingWords(phase)).join(' ')}</p>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </section>`
 }
