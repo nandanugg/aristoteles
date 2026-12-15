@@ -65,7 +65,7 @@ export { SharedNotice }
 export type { Legacy as ReExportedLegacy }
 export const Notice = Schema.TaggedStruct('Notice', { key: Schema.String, count: Count })
 export type RenamedCopy = { readonly _tag: 'Notice'; readonly key: RoleKey; readonly count: Count }
-export type Projection = { readonly count: Count }
+export type CountView = { readonly count: Count }
 export type ThroughAlias = { readonly legacy: Legacy }
 export type BrowserPrimitive = { label: string }
 export const inferredRawView = () => ({ label: 'widened', count: 3 })
@@ -94,7 +94,7 @@ const rules = (file: string, declaration: string): string[] =>
 test('checked brands, templates, tagged phases and map keys are admitted', () => {
   for (const name of ['RoleKey', 'Count', 'Notice', 'Good', 'Assignment', 'decodeCount', 'NestedTag'])
     expect({ declaration: name, rules: rules(DOMAIN, name) }).toEqual({ declaration: name, rules: [] })
-  for (const name of ['Projection', 'inferredCheckedView', 'renderCount'])
+  for (const name of ['CountView', 'inferredCheckedView', 'renderCount'])
     expect(rules(BROWSER, name)).toEqual([])
 })
 

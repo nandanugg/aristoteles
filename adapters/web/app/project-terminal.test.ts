@@ -1,9 +1,11 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
+import { Schema } from 'effect'
 import { options, toChildArray, type VNode } from 'preact'
-import { Effect } from 'effect'
-import { readOpenProject } from '../../../core/actions/staff-session.ts'
-import { create, open, session, startFixtureSession, withJournal } from '../../../src/store/project.probe.ts'
+import {
+  Address, Name, Project, ProposalValue, Role, Staff, StaffSessionKey, Subscription,
+  rememberProjectGuidance, type Of,
+} from '../../../core/schema/project.ts'
 import { newHistoryText, terminalDialog } from './project-terminal.ts'
 
 describe("the pane's scrollback", () => {
@@ -87,26 +89,61 @@ const textOf = (node: unknown): string => {
   return ''
 }
 
-test('the pane terminal dialog renders watch-only', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const created = yield* create(journal)
-    yield* startFixtureSession(journal, created.state)
-    const project = yield* readOpenProject(journal)
-    const view = terminalDialog({ project, sessionKey: session.key, onClose: () => {} })
-    const tree = expandNode(view)
-    const dialog = findNodes(tree, (node) => node.props.role === 'dialog')[0]!
-    expect(dialog.props['aria-label']).toBe('Terminal · Worker')
-    const bar = findNodes(dialog.props.children, (node) =>
-      typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('term-bar'))[0]!
-    expect(textOf(bar)).toContain('Worker · pane %2')
-    expect(textOf(bar)).toContain('runs · connecting')
-    expect(findNodes(dialog.props.children, (node) =>
-      ['form', 'input', 'select', 'textarea'].includes(String(node.type)))).toHaveLength(0)
-    expect(findNodes(dialog.props.children, (node) =>
-      node.type === 'button' && /page up|page down|write|send/iu.test(String(node.props.title ?? node.props.children ?? ''))))
-      .toHaveLength(0)
-    const buttons = findNodes(dialog.props.children, (node) => node.type === 'button')
-      .map((node) => String(node.props['aria-label'] ?? textOf(node)))
-    expect(buttons).toEqual(expect.arrayContaining(['Close', 'Fit to box']))
-  })))))
+const role = (key: string, name: string) => Schema.decodeUnknownSync(Role)({
+  key: 'role:' + key, name, icon: `https://example.test/roles/${key}.svg`,
+})
+const hostRole = role('host', 'Host')
+const pipelineRole = role('pipeline', 'Pipeline')
+const workerRole = role('worker', 'Worker')
+const sessionKey = StaffSessionKey.make('session:' + '1'.repeat(32))
+const subscription = Schema.decodeUnknownSync(Subscription)({
+  key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
+  sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
+})
+const worker = Schema.decodeUnknownSync(Staff)({
+  _tag: 'Staff', key: 'staff:worker', name: 'Worker', model: 'test-model', launch: 'agent',
+  brief: { _tag: 'None' }, subagents: { _tag: 'None' }, roles: [workerRole.key],
+  why: 'Works.', subscription: subscription.key, checks: [{ _tag: 'Started' }],
+})
+const guidance = new Map<Of<typeof Name>, ProposalValue>([
+  [Name.make('Staffing/staffing@1'), {
+    _tag: 'Staffing', staff: new Map([[worker.key, worker]]),
+    subscriptions: new Map([[subscription.key, subscription]]),
+  }],
+])
+
+const terminalFixture = (): Project => {
+  const project = Schema.decodeUnknownSync(Project)({
+    owner: { _tag: 'Human' },
+    roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole], removed: [] },
+    openedIn: 1, proposals: [], tasks: [], questions: [], acts: [],
+    sessions: [{
+      _tag: 'Live', key: sessionKey, staff: worker.key, staffedIn: 1, startedIn: 1, changedIn: 1,
+      address: { _tag: 'Pane', id: Address.Pane.make('%2') },
+    }],
+    phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },
+    changedIn: 20, read: 20,
+  })
+  rememberProjectGuidance(project, guidance)
+  return project
+}
+
+test('the pane terminal dialog renders watch-only', () => {
+  const project = terminalFixture()
+  const view = terminalDialog({ project, sessionKey, onClose: () => {} })
+  const tree = expandNode(view)
+  const dialog = findNodes(tree, (node) => node.props.role === 'dialog')[0]!
+  expect(dialog.props['aria-label']).toBe('Terminal · Worker')
+  const bar = findNodes(dialog.props.children, (node) =>
+    typeof node.props.class === 'string' && node.props.class.split(/\s+/u).includes('term-bar'))[0]!
+  expect(textOf(bar)).toContain('Worker · pane %2')
+  expect(textOf(bar)).toContain('runs · connecting')
+  expect(findNodes(dialog.props.children, (node) =>
+    ['form', 'input', 'select', 'textarea'].includes(String(node.type)))).toHaveLength(0)
+  expect(findNodes(dialog.props.children, (node) =>
+    node.type === 'button' && /page up|page down|write|send/iu.test(String(node.props.title ?? node.props.children ?? ''))))
+    .toHaveLength(0)
+  const buttons = findNodes(dialog.props.children, (node) => node.type === 'button')
+    .map((node) => String(node.props['aria-label'] ?? textOf(node)))
+  expect(buttons).toEqual(expect.arrayContaining(['Close', 'Fit to box']))
+})
