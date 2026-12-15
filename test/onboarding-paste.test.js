@@ -73,8 +73,15 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     browser = await openProjectPage(url.href)
     await browser.read(Number(project.read))
     await browser.page.getByRole('heading', { name: 'Set up test', exact: true }).waitFor()
-    for (const name of ['Directions', 'Roles', 'Staffing', 'Activation'])
-      await browser.page.getByRole('tab', { name, exact: true }).waitFor()
+    // The page opens on the first step of the view-only stepper: Directions, Roles, Staff,
+    // Workflow and Activate. There are no tabs and no per-step acceptance.
+    await browser.page.getByRole('heading', { name: '1. Directions', exact: true }).waitFor()
+    const stepper = browser.page.locator('.stepper')
+    for (const name of ['Directions', 'Roles', 'Staff', 'Workflow', 'Activate'])
+      await stepper.getByText(name, { exact: true }).waitFor()
+    await browser.page.getByText('To change anything, tell the host.', { exact: true }).waitFor()
+    await browser.page.getByText('The host is drafting the directions.', { exact: true }).waitFor()
+    expect(await browser.page.getByRole('tab').count()).toBe(0)
     expect(await (await run(['stop', '--noguide'])).code).toBe(0)
   } finally {
     if (browser) await browser.close().catch(() => {})

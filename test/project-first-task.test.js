@@ -343,19 +343,30 @@ fi
 
 
     const button = (name) => browser.page.getByRole('button', { name, exact: true })
-    await browser.page.getByRole('tab', { name: 'Activation', exact: true }).click()
+    // The view-only stepper walks the drafted steps to the one acceptance.
+    for (const [name, heading] of [
+      ['Draft roles', '2. Roles'],
+      ['Draft staff', '3. Staff'],
+      ['Draft the workflow', '4. Workflow'],
+      ['Review everything', '5. Activate'],
+    ]) {
+      await button(name).click()
+      await browser.page.getByRole('heading', { name: heading, exact: true }).waitFor()
+    }
     started = Date.now()
     await button('Accept and activate').click()
-    await browser.page.getByText('Waiting for the host to acknowledge activation.').waitFor({ timeout: 1000 }).catch(() => {})
     await browser.page.locator('.board-page').waitFor({ timeout: 10000 })
-    await browser.page.getByRole('button', { name: 'Onboarding', exact: true }).click()
-    await browser.page.getByRole('tab', { name: 'Activation', exact: true }).click()
-    await button('Start work').waitFor()
+    // Start work stays with the owner: the gear's Settings panel carries the activation control.
+    await browser.page.locator('button[aria-label="Settings"]').click()
+    const settings = browser.page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('button', { name: 'Start work', exact: true }).waitFor()
     measures.push(['activation to binding', Date.now() - started])
     started = Date.now()
-    await button('Start work').click()
+    await settings.getByRole('button', { name: 'Start work', exact: true }).click()
     // Work is on the board once the project is Started; the page follows the phase live.
     await browser.page.locator('.board-page').waitFor()
+    await browser.page.keyboard.press('Escape')
+    await settings.waitFor({ state: 'hidden' })
     measures.push(['start work', Date.now() - started])
     const hostToken = await until(() => existsSync(join(captures, 'host')) && readFileSync(join(captures, 'host'), 'utf8').trim(), 'host credential')
     expect(readFileSync(join(captures, 'host.intro'), 'utf8')).toContain('Accepted direction ' + drafted.name)

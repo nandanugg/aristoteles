@@ -129,9 +129,21 @@ test('the served page draws a staffing-proposal question on Onboarding and Waits
     await ok(['question', 'owner', '--on=' + (await project.snapshot()).project.read, '--file=question.yaml'], token)
     const read = (await project.snapshot()).project.read
     await browser.read(read)
-    // A proposal question sits in its own step, which is locked until the directions settle;
+    // An open proposal question sits above the onboarding stepper, whatever step is shown;
     // the Waits screen carries the same question while it is due.
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
+    const stepper = browser.page.locator('.stepper')
+    const questions = browser.page.locator('section.onboarding-questions')
+    await questions.waitFor()
+    const onboardingForm = questions.getByRole('form', { name: 'Which staffing plan?' })
+    await onboardingForm.waitFor()
+    await onboardingForm.getByText('Proposal · Staffing', { exact: true }).waitFor()
+    expect(await browser.page.evaluate(() => {
+      const asked = document.querySelector('.onboarding-questions')
+      const steps = document.querySelector('.stepper')
+      return asked !== null && steps !== null &&
+        (asked.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    })).toBe(true)
 
     // The same card on the Waits screen reads the proposal too; both call sites used to
     // omit the project prop and threw during render.
@@ -144,6 +156,8 @@ test('the served page draws a staffing-proposal question on Onboarding and Waits
 
     await browser.page.getByRole('button', { name: 'Onboarding', exact: true }).click()
     await browser.page.getByRole('heading', { name: /Set up /u }).waitFor()
+    await stepper.waitFor()
+    await onboardingForm.waitFor()
     expect(await browser.page.locator('.page-status').textContent()).toBe('')
     // The Waits screen still carries the question after the redraw.
     await browser.page.getByRole('button', { name: /^Waits for you/u }).click()

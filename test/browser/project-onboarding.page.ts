@@ -11,9 +11,8 @@ const root = document.querySelector('main')!
 const send = (input: Submission) => postProjectSubmission(url('/submissions'), url('/snapshot'), page, input)
 let page: PageProject
 const draw = (project: Projection) => render(project ? onboardingView({
-  project, history: page.history(), submit: send,
+  project, history: page.history(), events: page.events(), submit: send,
   markerFiles: async () => (await fetch(url('/activation-files'))).json(),
-  openDirection: () => {},
 }) : null, root)
 const snapshot = await fetch(url('/snapshot'))
 page = Result.getOrThrow(openPageProject(await snapshot.json(), draw))

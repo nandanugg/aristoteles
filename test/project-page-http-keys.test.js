@@ -1,8 +1,8 @@
 // The page opened over plain http on a non-loopback address has no `crypto.randomUUID`: it
 // exists only in a secure context. Every new map key must come from `crypto.getRandomValues`
-// instead. This deletes randomUUID in the browser, then drives the draft forms that mint a key
-// (staffing, settings), checks the onboarding role modal has no revision controls, and checks
-// each submission reached the journal through the page or its HTTP route.
+// instead. This deletes randomUUID in the browser, draws the view-only onboarding page, sends
+// the settings draft that mints a key from the gear, and checks host-side proposals reached the
+// journal through the owner HTTP route.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
@@ -38,20 +38,14 @@ test('the page draws and submits without crypto.randomUUID', () =>
       yield* Effect.promise(() => page.waitForFunction(
         (read) => Number(document.querySelector('#app')?.getAttribute('data-read') ?? 0) >= read,
         Number(active.read)))
-      // The page drew: no draw or connection problem, and each arrow marker has its own DOM id
-      // in the staffing sketch.
+      // The page drew: no draw or connection problem. The view-only onboarding opens on its
+      // first step and the direction sequence draws each arrow marker with its own DOM id.
       const pageStatus = yield* Effect.promise(() => page.locator('.page-status').textContent())
       expect(pageStatus).toBe('')
-      // The stepwise page opens Directions first; drive its Continue buttons so Staffing is open
-      // even when an accepted direction still leaves a step to pass.
-      yield* Effect.promise(() => page.getByRole('tab', { name: 'Directions', exact: true }).waitFor())
-      const continueTo = async (name) => {
-        const button = page.getByRole('button', { name, exact: true })
-        if (await button.count()) await button.dispatchEvent('click')
-      }
-      yield* Effect.promise(() => continueTo('Continue to roles'))
-      yield* Effect.promise(() => continueTo('Continue to staffing'))
-      yield* Effect.promise(() => page.getByRole('tab', { name: 'Staffing', exact: true }).dispatchEvent('click'))
+      yield* Effect.promise(() => page.getByRole('heading', { name: '1. Directions', exact: true }).waitFor())
+      yield* Effect.promise(() => page.getByText('View only · changes go through the host', { exact: true }).waitFor())
+      expect(yield* Effect.promise(() => page.locator('.stepper button').count())).toBe(5)
+      expect(yield* Effect.promise(() => page.getByRole('tab').count())).toBe(0)
       const markers = yield* Effect.promise(() => page.locator('marker').evaluateAll((nodes) => nodes.map((node) => node.id)))
       expect(markers.length).toBeGreaterThan(0)
       expect(new Set(markers).size).toBe(markers.length)
@@ -69,28 +63,8 @@ test('the page draws and submits without crypto.randomUUID', () =>
         throw new Error('Did not observe a new ' + tag + ' proposal')
       })
 
-      // A staffing change: edit a staff card and send the arrangement as a proposal.
-      const beforeStaffing = proposals(yield* readOpenProject(journal), 'Staffing')
-      const staffing = page.getByRole('region', { name: 'Staffing', exact: true })
-      yield* Effect.promise(() => staffing.getByRole('button', {
-        name: /^Increase allowed subagents for /u }).first().dispatchEvent('click'))
-      yield* Effect.promise(() => staffing.getByRole('button', { name: 'Send the staffing for review', exact: true })
-        .dispatchEvent('click'))
-      yield* untilNew('Staffing', beforeStaffing)
-
-      // A role's responsibility change: onboarding revisions go through the host, so the role
-      // modal has no Revise form or button. A direct API submission still reaches the journal
-      // through the same owner HTTP route.
-      yield* Effect.promise(() => page.getByRole('tab', { name: 'Roles', exact: true }).dispatchEvent('click'))
-      const card = page.locator('section[aria-label="Roles"] button.review-card').first()
-      yield* Effect.promise(() => card.dispatchEvent('click'))
-      const roleModal = page.locator('.modal')
-      yield* Effect.promise(() => roleModal.waitFor())
-      expect(yield* Effect.promise(() => roleModal.getByRole('button', { name: 'Revise', exact: true }).count())).toBe(0)
-      expect(yield* Effect.promise(() => roleModal.getByRole('heading', { name: 'What should change?', exact: true }).count())).toBe(0)
-      expect(yield* Effect.promise(() => roleModal.locator('form').count())).toBe(0)
-      yield* Effect.promise(() => page.keyboard.press('Escape'))
-      yield* Effect.promise(() => roleModal.waitFor({ state: 'hidden' }))
+      // A role's responsibility change is host work: the page has no role editor. A direct API
+      // submission still reaches the journal through the same owner HTTP route.
       const currentProject = yield* readOpenProject(journal)
       const responsibility = {
         _tag: 'Responsibility', role: currentProject.roles.host.key,
