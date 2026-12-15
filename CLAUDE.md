@@ -135,6 +135,9 @@ stop: `Working.stop` asks, the staff confirms `stopped`, and aristoteles records
 `t3 thread show --json` reports `activeRunId` null, `pendingRequestCount` 0 and settled. Usage
 for a thread comes from `~/.t3/userdata/statev2.sqlite` and the native Claude transcript or
 Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the resolved `t3`.
+Provider quota (Claude OAuth usage endpoint, Codex rollouts, T3 provider state) is a live,
+best-effort read by `adapters/live/provider-quota.ts` with the shared `Quota`/`Provider` types
+in `core/derived/project/quota.ts`; it is never stored in the journal.
 
 ## Where things live
 
@@ -146,7 +149,8 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - `core/state/`: the fold (`project.ts`, `task.ts`), history (`history.ts`) and the required
   following moves (`required-following.ts`).
 - `core/derived/project/`: the derived questions: `next-step.ts`, `waits.ts`, `owner-waits.ts`,
-  `usage.ts` and `review.ts`. Model conformance replays are in `core/derived/project/replay/`.
+  `usage.ts`, `quota.ts` and `review.ts`. Model conformance replays are in
+  `core/derived/project/replay/`.
 - `core/model/`: the Quint models (`lines.qnt`, `people.qnt`, `activation.qnt`), the checks
   (`core/model/checks/` and `core/model/checks/registry.tsv`) and the runners (`spec.sh`, `tlc.sh`,
   `run-checks.sh`). See `core/model/README.md`.
@@ -157,7 +161,7 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   read through it.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
   (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
-  sessions and T3 Code threads, launches, markers and usage reading.
+  sessions and T3 Code threads, launches, markers, usage reading and provider quota readers.
   `adapters/words/`: the shown wording.
 - `guides/`: the end-user topics and their registry (`registry.ts`). `skills/aristoteles/`: the
   end-user skill.

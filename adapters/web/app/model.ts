@@ -13,6 +13,7 @@ export { staffingRows, subscriptionsInUse, subscriptionsOf } from '../../../core
 export type { StaffSessionRow, StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 export { proposalActions } from '../../../core/derived/project/review.ts'
 export type { ProposalAction } from '../../../core/derived/project/review.ts'
+export type { Provider, Quota, QuotaWindow } from '../../../core/derived/project/quota.ts'
 import type { StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 
 export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): readonly Of<typeof Markdown>[] => [

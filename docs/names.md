@@ -52,6 +52,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Pane`, `Thread`, `Environment`, `Runner`, `Web` |
 | Tag | `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Activation` |
+| Tag | `Claude`, `Codex`, `T3` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `check`, `checks`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
@@ -68,6 +69,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `wait`, `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
 | Field | `removed`, `returnedAfterMajor` |
+| Field | `readAt`, `resetsAt`, `used`, `windows` |
 
 `Host`, `Pipeline`, and `Work` remain tags for line parties and raised causes; a `Role` carries no
 `_tag`, since its place under `Roles.host`, `Roles.pipeline`, or `Roles.work` names it.
@@ -99,6 +101,8 @@ table above only.
 | Limit | `Limit<T>` = `Unlimited | Limited { max }`: one shape for every dimension that is absent or capped |
 | Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `Availability` = tagged `Available | Used` for the budget meter and `Task.automaticRetry`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); `ActiveRunCount` = non-negative integer (`countFrom(0)`) count of current Working work items under a run root; each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
+| Provider | `Provider` = `'Claude' | 'Codex' | 'T3'`: the provider a staff member's quota is read from, or the T3 Code runner for a thread |
+| Provider quota | `Quota` = `Unavailable | Reported { readAt, windows: { usageWindow, used, resetsAt }[] }`: one live read per provider; `Unavailable` means the provider's usage cannot be read, `Reported` has at least one window with `used` a share 0..1 of the window ending at `resetsAt` |
 | Staff checks | `Staff.checks: NonEmptyArray(StaffCheck)` holds passed trial/opening facts and is unioned with Session `check` events of that staff's sessions; `StaffCheck` = `Started | Answered | Watched | Stopped | Metered` |
 | Staff brief | `Staff.brief: None | Present { text: Brief }`: the staff member's custom instruction, printed into every session brief of that staff (session start and child launches); staffing drafts carry it, and the page shows it under "Custom instruction" or `None` |
 | Runner | `Runner` = `Pane { id } | Thread { thread, environment }`: where a session runs, named by its address tag; `runnerId` returns the checked `Address.Runner` |
