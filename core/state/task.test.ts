@@ -5,7 +5,8 @@ import { observeSession, readOpenProject, startChild } from '../actions/staff-se
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ContractText, Direction, LiveSession, PartOrder, ProposalKey, Rationale, StaffKey, StaffSessionKey, TaskKey,
+  ConcurrencyLimit, ContractText, Direction, Label, LiveSession, PartOrder, ProposalKey, Rationale, ShortAnswer,
+  StaffKey, StaffSessionKey, TaskKey, TokenCount,
   staffedIn, taskPromptCriteria, unsettledAttempt, type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
@@ -546,5 +547,195 @@ test('reporting a grandchild task under an inherited unsettled attempt with a fi
     expect(committed.state.tasks.get(deep)?.phase).toMatchObject({
       _tag: 'ReadyToReview', result: { found: { _tag: 'Finished', evidence: [artifactQuote] } },
     })
+  })))),
+)
+
+const itemLabel = (item: string) => Schema.decodeUnknownSync(Label)({ name: 'Item', value: item })
+const modeLabel = Schema.decodeUnknownSync(Label)({ name: 'mode', value: 'incremental' })
+const runBudget = { tokens: { _tag: 'Limited' as const, max: TokenCount.make(1000) }, minutes: { _tag: 'Unlimited' as const } }
+const runPart = (task: Of<typeof TaskKey>, item: string) => ({
+  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.',
+  stage: 'Work', reviewer: 'role:pipeline', labels: [itemLabel(item)], artifact: { _tag: 'None' as const },
+  order: { _tag: 'Independent' as const }, why: 'One item.',
+})
+const runPlan = (...parts: readonly ReturnType<typeof runPart>[]) => ({
+  why: 'The change set names each item once.',
+  reviewFit: 'One review reads the changed and carried items together.',
+  parts,
+})
+const runProject = (journal: Journal) => Effect.gen(function* () {
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction, name: 'Refresh the deliverable',
+    summary: { lead: 'Refresh each item and report it.', points: ['Each item is reported with its evidence.'] },
+    brief: 'Work the item the change set names.', standards: [], labels: ['Item', 'mode'],
+    ...stagesAndRelations(direction, [
+      { name: 'Change set', role: direction.stages[0]!.role, brief: 'Compute the change set and report each item.' },
+      { name: 'Work', role: direction.stages[0]!.role, brief: 'Do the changed item.' },
+    ]),
+  })
+  const opened = yield* create(journal)
+  return yield* activateTasks(journal, opened.state, selected)
+})
+const openRun = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, basis: string | undefined,
+  ...parts: readonly ReturnType<typeof runPart>[]
+) => Effect.gen(function* () {
+  const { key: _ignored, ...draft } = draftFor(project, key)
+  return yield* ownerInput(journal, {
+    line: 'Task', key, read: project.read, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft, name: 'Run',
+      summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] },
+      brief: 'Refresh the changed items.', labels: [modeLabel], artifact: { _tag: 'None' },
+      run: {
+        _tag: 'Run', basis: basis === undefined ? { _tag: 'None' } : { _tag: 'Previous', task: basis },
+        budget: runBudget, concurrency: ConcurrencyLimit.make(2),
+      },
+      partition: runPlan(...parts),
+    },
+  })
+})
+const revision = (ref: string) => ({ _tag: 'Revision' as const, ref: ShortAnswer.make(ref) })
+const snapshot = (file: string, text: string) => ({
+  _tag: 'Snapshot' as const,
+  evidence: { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text } },
+})
+const finishRunPart = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, item: string, state: unknown = revision('v-' + item),
+) => Effect.gen(function* () {
+  const started = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
+  const running = started.tasks.get(key)?.phase
+  if (running?._tag !== 'Working') throw new Error('Expected the part to run')
+  const reported = (yield* staffInput(journal, {
+    line: 'Task', key, read: started.read, move: 'next',
+    input: {
+      attempt: Number(running.attempt.number), answer: 'Finished ' + item, state,
+      files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
+    },
+  })).state
+  const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const assigned = (yield* startChild(journal, ready, key, session, 'Review')).state
+  const line = { line: 'Task', key } as const
+  return (yield* submit(journal, { ...line, read: assigned.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
+    .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, line)) }))).state
+})
+const reviewRunParent = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string, text: string) =>
+  Effect.gen(function* () {
+    const task = project.tasks.get(key)
+    if (!task || task.phase._tag !== 'Reviewing' || task.phase.assignment._tag !== 'Waiting')
+      throw new Error('Expected the parent to collect its parts')
+    const criterion = { _tag: 'Direction' as const, name: task.direction.value.name, brief: task.direction.value.brief }
+    const quote = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text } }
+    const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
+    const line = { line: 'Task', key } as const
+    return (yield* submit(journal, {
+      ...line, read: assigned.read, move: 'review',
+      input: { facts: { outcomes: [{ _tag: 'Holds', criterion, evidence: quote }], findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, line)) }))).state
+  })
+const doneRunBasis = (journal: Journal) => Effect.gen(function* () {
+  const done = TaskKey.make('task:basis-done')
+  const doneA = TaskKey.make('task:basis-done-a')
+  const doneB = TaskKey.make('task:basis-done-b')
+  const doneC = TaskKey.make('task:basis-done-c')
+  let project = yield* runProject(journal)
+  project = (yield* openRun(journal, project, done, undefined, runPart(doneA, 'A'), runPart(doneB, 'B'), runPart(doneC, 'C'))).state
+  project = (yield* staffInput(journal, {
+    line: 'Task', key: doneC, read: project.read, move: 'drop',
+    input: { why: 'This item is out of the basis.', found: { _tag: 'None' } },
+  })).state
+  project = yield* finishRunPart(journal, project, doneA, 'basis-A', revision('basis-A'))
+  project = yield* finishRunPart(journal, project, doneB, 'basis-B', snapshot('output-basis-B', 'basis-B'))
+  project = yield* reviewRunParent(journal, project, done, 'output-basis-B', 'basis-B')
+  return { project, done, doneA, doneB }
+})
+const workingRunItem = (journal: Journal) => Effect.gen(function* () {
+  let project = yield* runProject(journal)
+  const run = TaskKey.make('task:state-run')
+  const item = TaskKey.make('task:state-item')
+  project = (yield* openRun(journal, project, run, undefined, runPart(item, 'A'))).state
+  const started = (yield* staffInput(journal, { line: 'Task', key: item, read: project.read, move: 'next', input: {} })).state
+  const running = started.tasks.get(item)?.phase
+  if (running?._tag !== 'Working') throw new Error('Expected the part to run')
+  return { project: started, item, attempt: Number(running.attempt.number) }
+})
+
+test('reporting a Working task with a Snapshot quote not in the reported files fails with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, item, attempt } = yield* workingRunItem(journal)
+    const refused = yield* Effect.result(staffInput(journal, {
+      line: 'Task', key: item, read: project.read, move: 'next',
+      input: {
+        attempt, answer: 'Observed the item', state: snapshot('output-state', 'missing text'),
+        files: [{ path: 'output-state', image: { _tag: 'Present', contents: 'state' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))),
+)
+
+test('reporting a Working task with a matching Snapshot quote commits ReadyToReview with Snapshot state', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, item, attempt } = yield* workingRunItem(journal)
+    const reported = yield* staffInput(journal, {
+      line: 'Task', key: item, read: project.read, move: 'next',
+      input: {
+        attempt, answer: 'Observed the item', state: snapshot('output-state', 'state'),
+        files: [{ path: 'output-state', image: { _tag: 'Present', contents: 'state' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    })
+    expect(reported.state.tasks.get(item)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', result: { _tag: 'Attempt', state: { _tag: 'Snapshot' } },
+    })
+  })))),
+)
+
+test('opening an all-carried run against a Done basis collects every basis item into Reviewing without opening child tasks', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, done, doneA, doneB } = yield* doneRunBasis(journal)
+    const emptyRun = TaskKey.make('task:empty-run')
+    const before = project.tasks.size
+    const opened = (yield* openRun(journal, project, emptyRun, done, runPart(doneA, 'A'), runPart(doneB, 'B'))).state
+    const empty = opened.tasks.get(emptyRun)
+    if (empty?.work._tag !== 'Parent') throw new Error('Expected the empty run to be a parent')
+    expect(empty.work.partition.parts).toEqual([])
+    expect(empty.work.previous).toEqual([doneA, doneB])
+    expect(empty.phase).toMatchObject({ _tag: 'Reviewing', result: { _tag: 'CollectedResults' } })
+    if (empty.phase._tag === 'Reviewing' && empty.phase.result._tag === 'CollectedResults')
+      expect(empty.phase.result.results.map(({ task }) => task)).toEqual([doneA, doneB])
+    expect(opened.tasks.size).toBe(before + 1)
+  })))),
+)
+
+test('reviewing an all-carried run transitions it to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, done, doneA, doneB } = yield* doneRunBasis(journal)
+    const emptyRun = TaskKey.make('task:empty-run')
+    const opened = (yield* openRun(journal, project, emptyRun, done, runPart(doneA, 'A'), runPart(doneB, 'B'))).state
+    const reviewed = yield* reviewRunParent(journal, opened, emptyRun, 'output-basis-B', 'basis-B')
+    expect(reviewed.tasks.get(emptyRun)?.phase).toMatchObject({
+      _tag: 'Done', result: { _tag: 'CollectedResults' },
+    })
+  })))),
+)
+
+test('opening a run against a Done all-carried basis resolves carried items from that basis into Reviewing', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, done, doneA, doneB } = yield* doneRunBasis(journal)
+    const emptyRun = TaskKey.make('task:empty-run')
+    const chainRun = TaskKey.make('task:chain-run')
+    const opened = (yield* openRun(journal, project, emptyRun, done, runPart(doneA, 'A'), runPart(doneB, 'B'))).state
+    const basis = yield* reviewRunParent(journal, opened, emptyRun, 'output-basis-B', 'basis-B')
+    if (basis.tasks.get(emptyRun)?.phase._tag !== 'Done') throw new Error('Expected the all-carried basis run to be Done')
+    const chained = (yield* openRun(journal, basis, chainRun, emptyRun, runPart(doneA, 'A'), runPart(doneB, 'B'))).state
+    const chain = chained.tasks.get(chainRun)
+    expect(chain?.phase).toMatchObject({ _tag: 'Reviewing', result: { _tag: 'CollectedResults' } })
+    if (chain?.phase._tag === 'Reviewing' && chain.phase.result._tag === 'CollectedResults')
+      expect(chain.phase.result.results.map(({ task }) => task)).toEqual([doneA, doneB])
   })))),
 )
