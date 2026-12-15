@@ -7,7 +7,6 @@ import type { ProposalReply } from './project-api.ts'
 import { onboardingView } from './project-onboarding.ts'
 import { boardView } from './project-board.ts'
 import { staffView } from './project-staff.ts'
-import { directionsView, directionModal } from './project-directions.ts'
 import { terminalView, terminalDialog } from './project-terminal.ts'
 import { waitsView } from './project-waits.ts'
 import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
@@ -30,7 +29,6 @@ const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; read
   { id: 'onboarding', label: 'Onboarding', mark: icon(icons.folder, 15) },
   { id: 'board', label: 'Board', mark: icon(icons.work, 15) },
   { id: 'staff', label: 'Staff', mark: icon(icons.bot, 15) },
-  { id: 'directions', label: 'Directions', mark: icon(icons.review, 15) },
   { id: 'waits', label: 'Waits for you', mark: icon(icons.decide, 15) },
   { id: 'terminal', label: 'Terminals', mark: icon(icons.play, 15) },
 ]
@@ -60,7 +58,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
 }) {
   const [screen, setScreen] = useState<Screen>(screenOf(project))
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
-  const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey> } | null>(null)
   // The sidebar starts open and remembers its fold in this browser.
   const [sidebar, setSidebar] = useState(() => {
     try { return localStorage.getItem('aristoteles.sidebar') !== 'folded' } catch { return true }
@@ -94,15 +91,14 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
   const props: ScreenProps = {
     project, history, events, submit, markerFiles,
     openTerminal: setTerminal,
-    openDirection: (key) => setDirection({ key }),
+    openDirection: () => {},
     go,
   }
   const body = screen === 'board' ? boardView(props)
     : screen === 'staff' ? staffView(props)
-      : screen === 'directions' ? directionsView(props)
-        : screen === 'waits' ? waitsView(props)
-          : screen === 'terminal' ? terminalView(props)
-            : onboardingView(props)
+      : screen === 'waits' ? waitsView(props)
+        : screen === 'terminal' ? terminalView(props)
+          : onboardingView(props)
   const label = SCREENS.find(({ id }) => id === screen)?.label ?? 'Board'
   const title = screen === 'onboarding' ? `Set up ${name}` : `${name} / ${label.toLowerCase()}`
   return html`<div class="layout">
@@ -145,8 +141,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
     </main>
     ${terminal ? terminalDialog({ project, sessionKey: terminal,
       onClose: () => setTerminal(null) }) : null}
-    ${direction ? directionModal({ project, guidance: history.guidance, proposalKey: direction.key,
-      onClose: () => setDirection(null) }) : null}
   </div>`
 }
 export const appShell = (props: Parameters<typeof AppShell>[0], key?: string | number): ReturnType<typeof html> =>
