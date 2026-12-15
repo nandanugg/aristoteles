@@ -55,14 +55,28 @@ whether the assigned staff has the sessions, subagents, and model to honor them.
 
 ## Staff checks
 
-The five staff checks are recorded per staff member: `Started`, `Answered`, `Watched`,
-`Stopped`, and `Metered`. `Started` is a session start, `Answered` is a real message round trip
-with the session, `Watched` is a session screen or thread that can be read, `Stopped` is a
-confirmed stop, and `Metered` is a measured usage total observed for the session. The host is
-the first staff member and carries the same checks as every other staff member.
+The five staff checks are `Started`, `Answered`, `Watched`, `Stopped`, and `Metered`.
+`Started` is a session start, `Answered` is a real message round trip with the session,
+`Watched` is a session screen or thread that can be read, `Stopped` is a confirmed stop, and
+`Metered` is a measured usage total observed for the session.
 
-The page shows a staff member's status: green **Ready** only when all five checks pass, and
-yellow **n of 5 checks** otherwise. There is no red or 0 state.
+Staff are tested before they enter. When a staffing draft adds a staff member or changes its
+`launch`, `model`, or `subagents`, the engine runs a trial start, probes the five checks, ends
+the trial, and stores the passed `checks` on that staff record in the draft value. A draft whose
+new or changed staff member passes none of the checks is refused, naming the failed checks.
+Staff members whose `launch`, `model`, and `subagents` are unchanged keep their stored checks
+without a new trial. Staff records in the staffing input omit `checks`; the engine fills them in
+the draft.
+
+The host is the first staff member and is checked by its own bound session. Opening must run
+from a tmux pane or a T3 Code thread; the opening observes that address and stores host checks
+`[Started, Watched]` in the opening record. `Answered`, `Stopped`, and `Metered` arrive later
+from the host session's `check` events. There is no unchecked host record.
+
+A staff member's status is its stored `checks` unioned with the `check` events of its sessions.
+The page shows green **Ready** only when all five checks pass, and yellow **n of 5 checks**
+otherwise. Every accepted or drafted staff member has at least one check, so there is no red or
+`0 of 5` state.
 
 ## When the fit is wrong
 

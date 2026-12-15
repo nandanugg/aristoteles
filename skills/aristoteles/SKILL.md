@@ -21,10 +21,18 @@ role is that stage's role, the sender chooses its stored `reviewer` role (any ro
 its own for self-review), and evidence is `{ source, observed }` citing that artifact. Only the one
 owner can access the project. The owner reviews guidance proposals, never Task results.
 
-The five staff checks are recorded per staff member: `Started`, `Answered`, `Watched`,
-`Stopped`, and `Metered`. `Answered` is a real message round trip; the host is the first staff
-member. The page shows green **Ready** only when all five checks pass and yellow **n of 5
-checks** otherwise, with no red or 0 state.
+The five staff checks are `Started`, `Answered`, `Watched`, `Stopped`, and `Metered`;
+`Answered` is a real message round trip. Staff are tested before they enter: a staffing draft
+that adds or changes a staff member's `launch`, `model`, or `subagents` runs a trial start,
+probes the five checks, ends the trial, and stores the passed `checks` on that staff record in
+the draft value; it is refused naming the failed checks if a new or changed staff member passes
+none, and unchanged staff keep stored checks without a new trial. The host is the first staff
+member and is checked by its own bound session: opening must run from a tmux pane or T3 Code
+thread and stores host checks `[Started, Watched]` in the opening record, while `Answered`,
+`Stopped`, and `Metered` arrive later from its session `check` events. Status is stored
+`checks` unioned with session `check` events. The page shows green **Ready** only when all five
+checks pass and yellow **n of 5 checks** otherwise; every accepted or drafted staff member has
+at least one check, so there is no red or `0 of 5` state.
 
 Characteristics notes are files under
 `.aristoteles/characteristics/<own-model>-to-<other-model>/` for different models only. Read
