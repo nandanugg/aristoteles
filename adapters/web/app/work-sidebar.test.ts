@@ -269,47 +269,75 @@ test('a finished task row opens the task view', () => {
   expect(opened).toEqual([String(fixture.keys[0])])
 })
 
-test('the finished list ends with Older work and the close controls report closing', () => {
+test('the finished list ends with Older work', () => {
+  const fixture = finishedFixture([2_000])
+  const view = renderSidebar({
+    project: fixture.project, events: fixture.events,
+    openTask: () => {}, onClose: () => {}, display: displayControls(),
+  })
+  expect(renderedText(view)).toContain('Older work: ask the host')
+})
+
+test('the sidebar scrim reports closing', () => {
   const fixture = finishedFixture([2_000])
   let closed = 0
   const view = renderSidebar({
     project: fixture.project, events: fixture.events,
     openTask: () => {}, onClose: () => { closed += 1 }, display: displayControls(),
   })
-  expect(renderedText(view)).toContain('Older work: ask the host')
   const scrim = findNodes(view, (props) => props.class === 'scrim')[0]!
   ;(scrim.onClick as () => void)()
   expect(closed).toBe(1)
 })
 
-test('display controls report theme, animation, sound and alert changes', () => {
-  const calls: unknown[] = []
-  const view = renderSidebar({
-    project: finishedFixture([2_000]).project, events: finishedFixture([2_000]).events,
-    openTask: () => {}, onClose: () => {},
-    display: displayControls({
-      setTheme: (value) => calls.push(['theme', value]),
-      setAnimation: (value) => calls.push(['animation', value]),
-      setSound: (value) => calls.push(['sound', value]),
-      setAlert: (event, value) => calls.push(['alert', event, value]),
-      testSound: () => calls.push(['testSound']),
-    }),
+const controlsView = (
+  display: DisplayPreferencesControls,
+): unknown => {
+  const fixture = finishedFixture([2_000])
+  return renderSidebar({
+    project: fixture.project, events: fixture.events,
+    openTask: () => {}, onClose: () => {}, display,
   })
+}
+
+test('the theme radio reports its choice', () => {
+  const calls: unknown[] = []
+  const view = controlsView(displayControls({ setTheme: (value) => calls.push(value) }))
   const radio = findNodes(view, (props) => props.type === 'radio' && props.value === 'dark')[0]!
   ;(radio.onChange as () => void)()
+  expect(calls).toEqual(['dark'])
+})
+
+test('the animation switch reports its value', () => {
+  const calls: unknown[] = []
+  const view = controlsView(displayControls({ setAnimation: (value) => calls.push(value) }))
   const animation = findNodes(view, (props) => props['aria-label'] === 'Animation')[0]!
   ;(animation.onChange as () => void)()
+  expect(calls).toEqual(['off'])
+})
+
+test('the sound switch reports its value', () => {
+  const calls: unknown[] = []
+  const view = controlsView(displayControls({ setSound: (value) => calls.push(value) }))
   const sound = findNodes(view, (props) => props['aria-label'] === 'Sound on alerts')[0]!
   ;(sound.onChange as () => void)()
+  expect(calls).toEqual(['on'])
+})
+
+test('an alert toggle reports its event and value', () => {
+  const calls: unknown[] = []
+  const view = controlsView(displayControls({ setAlert: (event, value) => calls.push([event, value]) }))
   const raise = findNodes(view, (props) => props['data-ev'] === 'raise')[0]!
   ;(raise.onChange as () => void)()
-  const test = findNodes(view, (props) => props.onClick === (view as unknown as Record<string, unknown>).onClick)
-  void test
+  expect(calls).toEqual([['raise', 'off']])
+})
+
+test('the test sound button plays the alert sound', () => {
+  let played = 0
+  const view = controlsView(displayControls({ testSound: () => { played += 1 } }))
   const button = findNodes(view, (props) => renderedText(props.children) === 'Play the alert sound')[0]!
   ;(button.onClick as () => void)()
-  expect(calls).toEqual([
-    ['theme', 'dark'], ['animation', 'off'], ['sound', 'on'], ['alert', 'raise', 'off'], ['testSound'],
-  ])
+  expect(played).toBe(1)
 })
 
 test('alert toggles are disabled while the master sound is off', () => {
