@@ -11,11 +11,11 @@ import {
   startFixtureSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import {
-  LaunchText, ModelName, ProposalKey, Rationale, ReadPosition, Staff, StaffCheck, StaffingPlan, SubagentCount,
-  Subscription, staffingVersion, refuse, type Of, type Project, type Refusal,
+  EventNumber, LaunchText, ModelName, ProposalKey, Rationale, ReadPosition, Staff, StaffCheck, StaffingPlan,
+  SubagentCount, Subscription, staffingVersion, refuse, type Of, type Project, type Refusal,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
-import { Authority, StaffProbe, submit, type AuthenticatedActor } from './project.ts'
+import { Authority, submit, withStaffProbe, type AuthenticatedActor } from './project.ts'
 import { recordStaffCheck, startChild } from './staff-session.ts'
 
 type Check = Of<typeof StaffCheck>
@@ -45,7 +45,7 @@ type Probe = ReturnType<typeof probeOf>['probe']
 const submitWith = (journal: Journal, probe: Probe, input: unknown) =>
   submit(journal, input).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) }),
-    Effect.provideService(StaffProbe, probe),
+    withStaffProbe(probe),
   )
 
 const onboardWith = (
@@ -53,7 +53,7 @@ const onboardWith = (
   actor: AuthenticatedActor = ownerAuthority,
 ) => projectOnboard(journal, read, Bun.YAML.stringify(input)).pipe(
   Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
-  Effect.provideService(StaffProbe, probe),
+  withStaffProbe(probe),
 )
 
 const staffingValue = (plan: StaffingPlan) =>
@@ -80,9 +80,6 @@ test('project opening stores observed host checks and refuses an unobserved host
     const failed = probeOf({ opening: () => Effect.fail(refuse('Unavailable', Rationale.make('No runner.'))) })
     expect(yield* Effect.result(submitWith(journal, failed.probe, input)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
-    const partial = probeOf({ opening: () => Effect.succeed([{ _tag: 'Started' }] as const) })
-    expect(yield* Effect.result(submitWith(journal, partial.probe, input)))
-      .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
     expect(yield* journal.eventsAfter(ReadPosition.make(0))).toEqual([])
 
     const opened = probeOf({ opening: () => Effect.succeed([{ _tag: 'Started' }, { _tag: 'Watched' }] as const) })
@@ -92,6 +89,66 @@ test('project opening stores observed host checks and refuses an unobserved host
       throw new Error('Expected the project opening event')
     expect(committed.event.input.staff.checks).toEqual([{ _tag: 'Started' }, { _tag: 'Watched' }])
     expect(committed.state.phase._tag).toBe('Onboarding')
+  })))))
+
+test('project opening accepts an observed host with only Started and stores the normalized passed checks', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const input = {
+      read: 0, line: 'Project', move: 'open',
+      input: {
+        owner, roles: { host, pipeline, work: [] }, staff: openingStaff(staff), subscription,
+      },
+    }
+    const partial = probeOf({ opening: () => Effect.succeed([{ _tag: 'Started' }] as const) })
+    const committed = yield* submitWith(journal, partial.probe, input)
+    expect(partial.openingCalls()).toBe(1)
+    if (committed.event.line !== 'Project' || committed.event.from !== null || committed.event.move !== 'open')
+      throw new Error('Expected the project opening event')
+    expect(committed.event.input.staff.checks).toEqual([{ _tag: 'Started' }])
+    expect(committed.state.phase._tag).toBe('Onboarding')
+  })))))
+
+test('a stale-read or unauthorized staffing submission does not run the trial', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const base = initialStaffing()
+    const hostMember = base.staff.get(staff.key)!
+    const newcomer = Schema.decodeUnknownSync(Staff)({
+      _tag: 'Staff', key: 'staff:untried', name: 'Untried', roles: [maker.key],
+      subagents: { _tag: 'None' }, model: 'untried-model', launch: 'agent --untried',
+      why: 'Must not be tried by a refused submission', subscription: subscription.key,
+      checks: [{ _tag: 'Started' }],
+    })
+    const plan: StaffingPlan = {
+      staff: new Map([[staff.key, hostMember], [newcomer.key, newcomer]]),
+      subscriptions: base.subscriptions,
+    }
+    const before = yield* journal.eventsAfter(ReadPosition.make(0))
+
+    const staleKey = ProposalKey.make('proposal:staffing-stale')
+    const staleProbe = probeOf({
+      trial: () => Effect.fail(refuse('Unavailable', Rationale.make('A stale read must not trial.'))),
+    })
+    const stale = yield* Effect.result(onboardWith(journal, staleProbe.probe,
+      ReadPosition.make(Number(project.read) + 1), proposeOpen(staleKey, plan)))
+    expect(stale).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
+    expect(staleProbe.trialCalls).toHaveLength(0)
+    expect(yield* journal.eventsAfter(ReadPosition.make(0))).toHaveLength(before.length)
+
+    const wrongKey = ProposalKey.make('proposal:staffing-wrong-actor')
+    const wrongProbe = probeOf({
+      trial: () => Effect.fail(refuse('Unavailable', Rationale.make('An unauthorized submission must not trial.'))),
+    })
+    const reviewer: AuthenticatedActor = {
+      _tag: 'Review', session, queuedIn: EventNumber.make(1), line: 'Proposal', key: wrongKey,
+    }
+    const wrong = yield* Effect.result(onboardWith(journal, wrongProbe.probe, project.read,
+      proposeOpen(wrongKey, plan), reviewer))
+    expect(wrong).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongActor' } })
+    expect(wrongProbe.trialCalls).toHaveLength(0)
+    expect(yield* journal.eventsAfter(ReadPosition.make(0))).toHaveLength(before.length)
   })))))
 
 test('a staffing draft trials new staff, stores the ordered passed checks and trials again on Drafting submit', () =>
