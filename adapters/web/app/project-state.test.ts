@@ -2,12 +2,12 @@
 import { expect, test } from 'bun:test'
 import { Result, Schema } from 'effect'
 import {
-  Direction, Name, OpeningRole, Owner, Projection, ProposalValue, QuestionKey,
-  Staff, StoredEvent, StoredEvents, Subscription, TaskKey,
+  Direction, EventNumber, Name, OpeningRole, Owner, Projection, PromptCriterion, ProposalValue, QuestionKey,
+  Staff, StaffSessionKey, StoredEvent, StoredEvents, Subscription, TaskKey,
   type Of, type Project,
 } from '../../../core/schema/project.ts'
-import { fold } from '../../../core/state/project.ts'
-import { openPageProject } from './project-state.ts'
+import { fold, foldWithHistory } from '../../../core/state/project.ts'
+import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from './project-state.ts'
 
 const at = '2026-01-01T00:00:00.000Z'
 const root = TaskKey.make('task:root')
@@ -246,4 +246,296 @@ test("page.current() returns a detached projection copy so mutating its tasks or
   expect(Result.getOrThrow(tampered.receive(suffix))).toEqual(expected)
   expect(tampered.current()!.tasks.has(first)).toBe(true)
   expect(tampered.current()!.tasks.get(second)!.questions.get(secondQuestion)?.state._tag).toBe('Answered')
+})
+
+const otherPiece = TaskKey.make('task:serial-other')
+const workerSession = StaffSessionKey.make('session:' + '1'.repeat(32))
+const humanActor = { _tag: 'Human' as const }
+const sessionActor = { _tag: 'Session' as const, key: workerSession }
+const sharedFile = 'shared.txt'
+
+const serialDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction,
+  name: 'Write a serial document',
+  brief: 'A direction for serial completion tests.',
+  standards: [{
+    _tag: 'Standard',
+    name: 'Evidence',
+    summary: { lead: 'Use clear wording.', points: ['Cite the observation behind each claim.'] },
+    brief: 'Use clear wording.',
+    scope: { _tag: 'Everywhere' },
+    rules: [{
+      _tag: 'Rule',
+      name: 'Readable result',
+      brief: 'Use clear wording.',
+      verification: {
+        _tag: 'Prompt',
+        question: 'Is the result clear?',
+        source: { _tag: 'Quote', file: sharedFile, lines: { first: 1, last: 1 }, text: 'A1' },
+      },
+      knownBreaks: [],
+      examples: {
+        holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }],
+        breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }],
+      },
+    }],
+  }],
+})
+
+const repairGuidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = new Map([
+  ...guidanceEntries.slice(0, 3),
+  [Name.make(`Direction/${serialDirection.name}@1`), serialDirection],
+])
+
+const encodeCriterion = Schema.encodeSync(PromptCriterion)
+const partCriteria = [
+  encodeCriterion(serialDirection.standards[0]!),
+  encodeCriterion(serialDirection.standards[0]!.rules[0]! as Of<typeof PromptCriterion>),
+]
+const rootCriteria = [
+  encodeCriterion({ _tag: 'Direction', name: serialDirection.name, brief: serialDirection.brief }),
+]
+const fileImage = (contents: string, changed: number) => ({
+  path: sharedFile,
+  image: { _tag: 'Present' as const, contents },
+  changed: [{ first: changed, last: changed }],
+})
+const quoteOf = (line: number, text: string) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: sharedFile, lines: { first: line, last: line }, text },
+})
+const partFacts = (evidence: ReturnType<typeof quoteOf>) => ({
+  outcomes: partCriteria.map((criterion) => ({ _tag: 'Holds' as const, criterion, evidence })),
+  findings: [],
+})
+
+const firstDoneIn = EventNumber.make(15)
+const firstCitedEvidence = {
+  ...quoteOf(3, 'C1'),
+  source: { _tag: 'Part' as const, task: first, doneIn: firstDoneIn },
+}
+const rootBreakingOutcomes = rootCriteria.map((criterion) => ({
+  _tag: 'Breaks' as const, criterion, evidence: firstCitedEvidence,
+}))
+
+const repairEvents: readonly StoredEvent[] = [
+  events[0]!,
+  events[1]!,
+  events[2]!,
+  events[3]!,
+  decodeEvent({
+    number: 5, at, actor: humanActor, read: 4,
+    line: 'Project', from: 'Started', move: 'apply',
+    input: { _tag: 'Version', version: { kind: 'Direction', name: serialDirection.name, number: 1 } },
+  }),
+  decodeEvent({
+    number: 6, at, actor: humanActor, read: 5,
+    line: 'Session', key: workerSession, from: null, move: 'open',
+    input: { staff: staff.key, staffedIn: 4 },
+  }),
+  decodeEvent({
+    number: 7, at, actor: humanActor, read: 6,
+    line: 'Session', key: workerSession, from: 'Starting', move: 'next',
+    input: { address: { _tag: 'Pane', id: '%2' } },
+  }),
+  decodeEvent({
+    number: 8, at, actor: humanActor, read: 7,
+    line: 'Task', key: root, from: null, move: 'open',
+    input: {
+      _tag: 'Partition',
+      name: 'Deliver the document',
+      summary: { lead: 'Deliver the document.', points: ['Split into two parts.'] },
+      brief: 'Deliver the document in two parts.',
+      stage: 'Write',
+      reviewer: pipeline.key,
+      direction: { kind: 'Direction', name: serialDirection.name, number: 1 },
+      labels: [],
+      artifact: { _tag: 'None' },
+      run: { _tag: 'None' },
+      partition: {
+        why: 'Split into two sequential parts.',
+        reviewFit: 'Each part fits one review.',
+        parts: [firstPart, secondPart],
+      },
+    },
+  }),
+  decodeEvent({
+    number: 9, at, actor: humanActor, read: 8,
+    line: 'Task', key: first, from: null, move: 'open',
+    input: { _tag: 'Part', ...firstPart },
+  }),
+  decodeEvent({
+    number: 10, at, actor: humanActor, read: 9,
+    line: 'Task', key: second, from: null, move: 'open',
+    input: { _tag: 'Part', ...secondPart },
+  }),
+  decodeEvent({
+    number: 11, at, actor: sessionActor, read: 10,
+    line: 'Task', key: first, from: 'Sent', move: 'next', input: { staffedIn: 4, where: 'Session' },
+  }),
+  decodeEvent({
+    number: 12, at, actor: sessionActor, read: 11,
+    line: 'Task', key: first, from: 'Working', move: 'next',
+    input: { attempt: 1, answer: 'Checked result', files: [fileImage('A1\nFACT\nC1', 3)] },
+  }),
+  decodeEvent({
+    number: 13, at, actor: humanActor, read: 12,
+    line: 'Task', key: first, from: 'ReadyToReview', move: 'next', input: { outcomes: [] },
+  }),
+  decodeEvent({
+    number: 14, at, actor: sessionActor, read: 13,
+    line: 'Task', key: first, from: 'Reviewing', move: 'assign', input: { staffedIn: 4 },
+  }),
+  decodeEvent({
+    number: 15, at, actor: sessionActor, read: 14,
+    line: 'Task', key: first, from: 'Reviewing', move: 'next',
+    input: { facts: partFacts(quoteOf(3, 'C1')), queuedIn: 13 },
+  }),
+  decodeEvent({
+    number: 16, at, actor: sessionActor, read: 15,
+    line: 'Task', key: second, from: 'Sent', move: 'next', input: { staffedIn: 4, where: 'Session' },
+  }),
+  decodeEvent({
+    number: 17, at, actor: sessionActor, read: 16,
+    line: 'Task', key: second, from: 'Working', move: 'next',
+    input: { attempt: 1, answer: 'Checked result', files: [fileImage('B1\nFACT\nC1', 1)] },
+  }),
+  decodeEvent({
+    number: 18, at, actor: humanActor, read: 17,
+    line: 'Task', key: second, from: 'ReadyToReview', move: 'next', input: { outcomes: [] },
+  }),
+  decodeEvent({
+    number: 19, at, actor: sessionActor, read: 18,
+    line: 'Task', key: second, from: 'Reviewing', move: 'assign', input: { staffedIn: 4 },
+  }),
+  decodeEvent({
+    number: 20, at, actor: sessionActor, read: 19,
+    line: 'Task', key: second, from: 'Reviewing', move: 'next',
+    input: { facts: partFacts(quoteOf(2, 'FACT')), queuedIn: 18 },
+  }),
+  decodeEvent({
+    number: 21, at, actor: humanActor, read: 20,
+    line: 'Task', key: root, from: 'Split', move: 'next',
+    input: { results: [{ task: first, doneIn: 15 }, { task: second, doneIn: 20 }] },
+  }),
+  decodeEvent({
+    number: 22, at, actor: humanActor, read: 21,
+    line: 'Task', key: root, from: 'ReadyToReview', move: 'next', input: { outcomes: [] },
+  }),
+  decodeEvent({
+    number: 23, at, actor: sessionActor, read: 22,
+    line: 'Task', key: root, from: 'Reviewing', move: 'assign', input: { staffedIn: 4 },
+  }),
+  decodeEvent({
+    number: 24, at, actor: sessionActor, read: 23,
+    line: 'Task', key: root, from: 'Reviewing', move: 'back',
+    input: { _tag: 'Review', facts: { outcomes: rootBreakingOutcomes, findings: [] }, queuedIn: 22 },
+  }),
+  decodeEvent({
+    number: 25, at, actor: humanActor, read: 24,
+    line: 'Task', key: first, from: 'Done', move: 'back',
+    input: { _tag: 'Break', breaks: rootBreakingOutcomes },
+  }),
+  decodeEvent({
+    number: 26, at, actor: sessionActor, read: 25,
+    line: 'Task', key: first, from: 'Sent', move: 'next', input: { staffedIn: 4, where: 'Session' },
+  }),
+  decodeEvent({
+    number: 27, at, actor: sessionActor, read: 26,
+    line: 'Task', key: first, from: 'Working', move: 'next',
+    input: { attempt: 2, answer: 'Checked result', files: [fileImage('B1\nFACT\nC1repair', 3)] },
+  }),
+  decodeEvent({
+    number: 28, at, actor: humanActor, read: 27,
+    line: 'Task', key: first, from: 'ReadyToReview', move: 'next', input: { outcomes: [] },
+  }),
+  decodeEvent({
+    number: 29, at, actor: sessionActor, read: 28,
+    line: 'Task', key: first, from: 'Reviewing', move: 'assign', input: { staffedIn: 4 },
+  }),
+  decodeEvent({
+    number: 30, at, actor: sessionActor, read: 29,
+    line: 'Task', key: first, from: 'Reviewing', move: 'next',
+    input: { facts: partFacts(quoteOf(1, 'B1')), queuedIn: 28 },
+  }),
+  decodeEvent({
+    number: 31, at, actor: humanActor, read: 30,
+    line: 'Task', key: root, from: 'Split', move: 'next',
+    input: { results: [{ task: first, doneIn: 30 }, { task: second, doneIn: 20 }] },
+  }),
+  decodeEvent({
+    number: 32, at, actor: humanActor, read: 31,
+    line: 'Task', key: root, from: 'ReadyToReview', move: 'next', input: { outcomes: [] },
+  }),
+]
+
+const repairPrefix = repairEvents.slice(0, 29)
+const repairSuffix = repairEvents.slice(29)
+const encodedRepairSuffix = Schema.encodeSync(StoredEvents)(repairSuffix)
+const openSerialBase = (project: Project, prefix: readonly StoredEvent[]) =>
+  Result.getOrThrow(openPageProject({
+    ...Schema.encodeSync(Snapshot)({ project, events: prefix }),
+    guidance: [...repairGuidance].map(([key, value]) => ({ key, value: Schema.encodeSync(ProposalValue)(value) })),
+  }, () => {}))
+
+test('page.history() returns a detached map of frozen completed results whose mutation attempts do not alter subsequent receiveProjectPayload folds', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const expected = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const held = page.history()
+  const exposed = held.completed.get(firstDoneIn)!
+
+  expect(Object.keys(held).sort()).toEqual(['appliedIn', 'completed', 'guidance', 'meter', 'snapshot', 'versions'])
+  expect(Object.isFrozen(exposed)).toBe(true)
+  expect(Reflect.set(exposed, 'task', otherPiece)).toBe(false)
+  expect(Reflect.set(exposed.result.result, 'reportedIn', 0)).toBe(false)
+  const changed = held.completed as unknown as Map<unknown, unknown>
+  changed.set(firstDoneIn, { ...exposed, task: otherPiece })
+
+  expect(Result.getOrThrow(receiveProjectPayload(page, encodedRepairSuffix))).toEqual(expected)
+})
+
+test("two page instances opened from the same snapshot fold the same suffix identically after a caller attempts to mutate one page's returned history", () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const clean = openSerialBase(before, repairPrefix)
+  const tampered = openSerialBase(before, repairPrefix)
+  const returned = tampered.history().completed.get(firstDoneIn)!
+
+  expect(Reflect.set(returned, 'task', otherPiece)).toBe(false)
+  const changed = tampered.history().completed as unknown as Map<unknown, unknown>
+  changed.set(firstDoneIn, { ...returned, task: otherPiece })
+
+  expect(Result.getOrThrow(receiveProjectPayload(tampered, encodedRepairSuffix)))
+    .toEqual(Result.getOrThrow(receiveProjectPayload(clean, encodedRepairSuffix)))
+})
+
+test('openPageProject refuses a bare projection without its folded journal prefix', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  expect(openPageProject(Schema.encodeSync(Projection)(before), () => {})).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+})
+
+test('replaceProjectSnapshot refuses a bare projection without its folded journal prefix', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const after = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  expect(replaceProjectSnapshot(page, Schema.encodeSync(Projection)(after))).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+})
+
+test('page.replace refuses a Folded built from a bare projection without a journal snapshot', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const bare = Result.getOrThrow(foldWithHistory([], before, repairGuidance))
+  expect(page.replace(bare)).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+})
+
+test('openPageProject refuses a snapshot payload supplying a compiled history array instead of journal events', () => {
+  expect(openPageProject({ project: null, history: [] }, () => {})).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
 })

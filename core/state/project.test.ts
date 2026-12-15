@@ -1,13 +1,18 @@
 import { expect, test } from 'bun:test'
-import { journalGuidance } from '../services/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
-import { create, open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { commandOutcomes, promptDirection, reportReview, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { activateTasks, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { Authority, submit } from '../actions/project.ts'
 import { startChild } from '../actions/staff-session.ts'
-import { EventNumber, ProposalKey, ProposalValue, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey } from '../schema/project.ts'
-import { applyEvent, fold, readPosition } from './project.ts'
+import { recordTaskCommands } from '../actions/task.ts'
+import {
+  Direction, EventNumber, ProposalKey, ProposalValue, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey, taskReviewCriteria, type Project,
+} from '../schema/project.ts'
+import { applyEvent, continueFolded, fold, foldWithHistory, readPosition, type Folded } from './project.ts'
 
 const initial = ReadPosition.make(0)
 const encode = Schema.encodeSync(StoredEvent)
@@ -143,3 +148,101 @@ test('the page deduplicates notifications and catches up via the canonical snaps
     })).toThrow()
   }))),
 ))
+
+const serialFirst = TaskKey.make('task:serial-first')
+const serialSecond = TaskKey.make('task:serial-second')
+const sharedFile = 'shared.txt'
+const lineOf = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
+
+const serialDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
+})
+
+const serialPart = (task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = []) => ({
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write the first part', order: after.length
+    ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
+    : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+})
+const serialFile = (contents: string, changed: number) => ({
+  path: sharedFile, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
+})
+const serialQuote = (line: number, contents: string) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: sharedFile, lines: { first: line, last: line }, text: contents },
+})
+const reviewSerial = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
+  submit(journal, { ...lineOf(key), read: project.read, move: 'review', input: { facts } }).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, lineOf(key))) }),
+  )
+const serialFacts = (project: Project, key: typeof TaskKey.Type, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
+  outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) => ({
+    _tag: verdict, criterion, evidence,
+  })),
+  findings: [],
+})
+const finishSerialPart = (
+  journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof serialFile>, evidence: unknown,
+) => Effect.gen(function* () {
+  const phase = project.tasks.get(key)?.phase
+  const working = phase?._tag === 'Working' ? project
+    : (yield* staffInput(journal, { ...lineOf(key), read: project.read, move: 'next', input: {} }, session)).state
+  const current = working.tasks.get(key)?.phase
+  if (current?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const written = yield* staffInput(journal, { ...lineOf(key), read: working.read, move: 'next', input: {
+    attempt: current.attempt.number, answer: 'Checked result', files: [result],
+  } }, session)
+  const ready = yield* recordTaskCommands(journal, key, written.state.read, [])
+  const reviewer = (yield* startChild(journal, ready.state, key, session, 'Review')).state
+  const completed = yield* reviewSerial(journal, reviewer, key, serialFacts(reviewer, key, evidence))
+  return { ...completed, before: reviewer }
+})
+const prepareSerialRepair = (journal: Journal) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, serialDirection)
+  const { key, ...draft } = draftFor(active)
+  const root = yield* ownerInput(journal, { ...lineOf(key), read: active.read, move: 'open', input: {
+    ...draft, _tag: 'Partition', partition: {
+      why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
+      parts: [serialPart(serialFirst), serialPart(serialSecond, [serialFirst])],
+    },
+  } })
+  const doneFirst = yield* finishSerialPart(journal, root.state, serialFirst, serialFile('A1\nFACT\nC1', 3), serialQuote(3, 'C1'))
+  const doneLater = yield* finishSerialPart(journal, doneFirst.state, serialSecond, serialFile('B1\nFACT\nC1', 1), serialQuote(2, 'FACT'))
+  const reviewer = (yield* startChild(journal, doneLater.state, taskKey, session, 'Review')).state
+  const returned = yield* reviewSerial(journal, reviewer, taskKey, serialFacts(
+    reviewer, taskKey, { ...serialQuote(3, 'C1'), source: { _tag: 'Part', task: serialFirst, doneIn: doneFirst.event.number } }, 'Breaks'))
+  const repaired = yield* finishSerialPart(journal, returned.state, serialFirst, serialFile('B1\nFACT\nC1repair', 3), serialQuote(1, 'B1'))
+  const events = yield* journal.eventsAfter(initial)
+  return {
+    events,
+    prefix: events.filter((event) => event.number < repaired.event.number),
+    suffix: [repaired.event, ...repaired.following],
+    before: repaired.before,
+    state: repaired.state,
+    snapshot: journalGuidance(journal).snapshot(),
+  }
+})
+
+test('continueFolded extends a foldWithHistory prefix with a journal suffix to the same projection as folding from scratch', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { events, prefix, suffix, before, state, snapshot } = yield* prepareSerialRepair(journal)
+    const base = Result.getOrThrow(foldWithHistory(prefix, null, snapshot))
+    expect(base.state).toEqual(before)
+    expect(Result.getOrThrow(continueFolded(suffix, base)).state).toEqual(state)
+    expect(Result.getOrThrow(fold(events, null, snapshot))).toEqual(state)
+  })))))
+
+test('continueFolded refuses a caller-forged Folded history object not produced by foldWithHistory', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { prefix, suffix, before, snapshot } = yield* prepareSerialRepair(journal)
+    const base = Result.getOrThrow(foldWithHistory(prefix, null, snapshot))
+    const forged = { state: before, history: {
+      completed: new Map(base.history.completed),
+      meter: { reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map() },
+      guidance: new Map(), versions: new Map(), appliedIn: new Map(), snapshot: new Map(),
+    } } as Folded
+    expectCode(continueFolded(suffix, forged), 'InvalidInput')
+  })))))
