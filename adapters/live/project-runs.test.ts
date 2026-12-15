@@ -7,6 +7,7 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap, stopBootstrap } from './bootstrap.ts'
 import { projectRuns } from './project-runs.ts'
+import { staffSessionOperations, type Sessions } from './staff-session.ts'
 import { withStaffBrief } from '../words/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
@@ -14,14 +15,16 @@ import {
 import {
   acceptSettings, acceptStaffing, cliProposal, direction, evidence, minorRisk, settingsValue, stagesAndRelations,
 } from '../../src/store/proposal.probe.ts'
+import { maker } from '../../src/store/staff-session.probe.ts'
 import { Authority, CommitSubmission, submit } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import {
-  Brief, ContractText, Direction, ProposalKey, Rationale, ReadPosition, RelayedActKey, Staff, TaskKey, boundHostSession, staffedIn, type Of, type Project,
+  Brief, ContractText, Direction, ProposalKey, Rationale, ReadPosition, RelayedActKey, Staff, TaskKey, boundHostSession, staffedIn, type LiveSession, type Of, type Project,
 } from '../../core/schema/project.ts'
 import { digest, type Journal } from '../../core/services/project.ts'
+import { nextHostReview } from '../../core/state/host-review.ts'
 import {
   activateTasks, artifactQuote, begin, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, reviewAs, send, taskKey, taskLine,
 } from '../../src/store/task.probe.ts'
@@ -724,3 +727,78 @@ test('a superseding contract acceptance whose append fails restores a fresh live
       mux('kill-server')
     }
   })))), 60_000)
+
+test('hosted dispatch refuses a FIFO jump before launching a provider child', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const hostStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+    })
+    const queueStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+    })
+    const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+    })
+    const staged = Schema.decodeUnknownSync(Direction)({
+      ...promptDirection,
+      ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key }))),
+    })
+    const journal = yield* open(path)
+    const created = yield* create(journal, [maker], hostStaff)
+    const staffed = yield* acceptStaffing(journal, created.state, {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const base = yield* activateTasks(journal, staffed, staged)
+    const live = base.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+    const queueTask = (project: Project, key: Of<typeof TaskKey>, actor: LiveSession) => Effect.gen(function* () {
+      let next = (yield* staffInput(journal, { read: project.read, line: 'Task', key, move: 'next', input: {} }, actor)).state
+      next = (yield* staffInput(journal, {
+        read: next.read, line: 'Task', key, move: 'next', input: {
+          attempt: 1, answer: 'Result',
+          files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+        },
+      }, actor)).state
+      return (yield* recordTaskCommands(journal, key, next.read, [])).state
+    })
+    const sa = TaskKey.make('task:group-parent')
+    const ra1 = TaskKey.make('task:group-ra1')
+    const ra2 = TaskKey.make('task:group-ra2')
+    const rb = TaskKey.make('task:group-rb')
+    const { key: ignored, ...draft } = draftFor(base, sa, host, maker)
+    let state = (yield* ownerInput(journal, {
+      read: base.read, line: 'Task', key: sa, move: 'open',
+      input: {
+        ...draft, _tag: 'Partition',
+        partition: {
+          why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
+          parts: [ra1, ra2].map((task) => ({
+            task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+            brief: 'Complete the part.', reviewer: draft.reviewer, labels: [],
+            artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+            order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+          })),
+        },
+      },
+    })).state
+    state = (yield* send(journal, state.read, rb, host, maker)).state
+    state = yield* queueTask(state, rb, live)
+    state = yield* queueTask(state, ra1, live)
+    expect(nextHostReview(state)?.key).toBe(rb)
+    let launches = 0
+    const provider: Sessions = {
+      reconcile: () => Effect.void, launch: () => Effect.succeed(null), stop: () => Effect.void,
+      observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
+      child: () => Effect.sync(() => { launches++ }),
+    }
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
+    const refused = yield* Effect.result(operations.child(live.key, ra1, 'Review', staffedIn(state)))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    if (Result.isFailure(refused))
+      expect(String(refused.failure.why)).toBe('Wait for review in the host queue. The host opens the review.')
+    expect(launches).toBe(0)
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))))

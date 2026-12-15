@@ -27,7 +27,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
-import { runProjectCli, taskReviewWaitText } from './project.ts'
+import { reviewMembers, runProjectCli, taskReviewWaitText } from './project.ts'
 
 const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
@@ -439,6 +439,33 @@ test('work review with a full group file completes every member in one append', 
     })
     expect(reports).toEqual([[ra1, 'next'], [ra2, 'next']])
   })))), 60_000)
+
+test('reviewMembers decodes a multi-member group payload in member order', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { state, ra1, ra2 } = yield* assignedReviewGroup(path)
+    const decoded = yield* reviewMembers(ra1, {
+      members: [{ task: ra1, facts: groupFacts(state, ra1) }, { task: ra2, facts: groupFacts(state, ra2) }],
+    })
+    expect(decoded.map(({ task }) => task)).toEqual([ra1, ra2])
+  })))))
+
+test('reviewMembers normalises a single fact set into a one-member list for the head task', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { state, ra1 } = yield* assignedReviewGroup(path)
+    expect(yield* reviewMembers(ra1, groupFacts(state, ra1))).toMatchObject([{ task: ra1 }])
+  })))))
+
+test('taskReviewWaitText prints each member section for an assigned review group', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, state, ra1, ra2 } = yield* assignedReviewGroup(path)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const { history } = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot()))
+    const words = taskReviewWaitText(state, history, events,
+      [state.tasks.get(ra1)!, state.tasks.get(ra2)!], ra1, state.read)
+    expect(words).toContain('Member ' + ra1)
+    expect(words).toContain('Member ' + ra2)
+    expect(words).toContain('members: ' + ra1 + ', ' + ra2)
+  })))))
 
 test('work wait omits group review members when the group head has a pending stop', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
