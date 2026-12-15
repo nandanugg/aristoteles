@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
-import { Schema } from 'effect'
-import { Pane, Role, Runner, Thread, runnerId } from './staff.ts'
+import { Effect, Schema } from 'effect'
+import { Pane, Role, Runner, Thread, latestSession, runnerId, staffOf } from './staff.ts'
+import { hostRole } from './roles.ts'
+import { create, open, session, startFixtureSession, withJournal } from '../../store/project.probe.ts'
 
 test('the one runner resolver names a pane by id and a thread by environment/thread', () => {
   const pane = Schema.decodeUnknownSync(Pane)({ _tag: 'Pane', id: '%3' })
@@ -25,3 +27,13 @@ test('a Role icon is an http or https web address', () => {
   const { icon: _icon, ...missing } = base
   expect(() => Schema.decodeUnknownSync(Role)(missing)).toThrow()
 })
+
+test('latestSession on the host staff resolves the live host session during onboarding', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = (yield* create(journal)).state
+    const project = (yield* startFixtureSession(journal, created, session)).state
+    expect(project.phase._tag).toBe('Onboarding')
+    const host = staffOf(project, hostRole(project).key)
+    expect(host && latestSession(project, host)).toMatchObject({ _tag: 'Live', key: session.key })
+  })))))

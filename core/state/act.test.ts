@@ -125,6 +125,38 @@ test('a relayed Start accepts every waiting onboarding draft and advances onboar
   }))),
 ))
 
+test('a relayed SendBack during onboarding returns a waiting direction to Drafting with Owner feedback', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const liveState = yield* startFixtureSession(journal, opened.state)
+    const live = liveState.state.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Missing live onboarding host')
+    const key = ProposalKey.make('proposal:onboarding-sendback-direction')
+    const line = { line: 'Proposal', key } as const
+    const drafted = yield* cliProposal(journal, liveState.state, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value: direction } })
+    const reason = why('Say less about the tests.')
+    const move = { _tag: 'SendBack' as const, proposal: key, why: reason }
+    const committed = yield* submit(journal, { read: submitted.state.read, line: 'Act', key: actKey('onboarding-sendback'),
+      move: 'relay', input: { words: words('The owner asked for less about the tests.'), move } }).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: live }) }))
+    expect(committed.event).toMatchObject({ line: 'Act', move: 'relay', key: actKey('onboarding-sendback') })
+    expect(committed.following.map(({ line: eventLine, move: eventMove }) => [eventLine, eventMove])).toEqual([
+      ['Proposal', 'sendBack'],
+    ])
+    expect(committed.state.phase._tag).toBe('Onboarding')
+    expect(committed.state.acts.get(actKey('onboarding-sendback'))).toMatchObject({
+      move, phase: { _tag: 'Applied', in: committed.following[0]!.number },
+    })
+    expect(committed.state.proposals.get(key)).toMatchObject({
+      key, phase: { _tag: 'Drafting', feedback: { _tag: 'Owner', why: reason } },
+    })
+    yield* folded(journal, committed.state)
+  }))),
+))
+
 test('a relayed Settings act opens and accepts the settings change at once', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
