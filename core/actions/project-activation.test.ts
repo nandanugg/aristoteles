@@ -124,15 +124,13 @@ test('current ack, rejected edits and durable binding are checked against actual
     expect(committed.following).toMatchObject([{
       line: 'Project', from: 'Activating', move: 'next', input: { session: hostKey(1) },
       number: committed.event.number + 1, read: committed.event.number,
-    }, {
-      line: 'Session', key: hostKey(1), from: 'Live', move: 'check', input: { check: { _tag: 'Started' } },
     }])
     const { history } = yield* readProjectWithHistory(f.journal)
     const sessionOnly = Result.getOrThrow(applyEvent(before, committed.event, history))
     expect(sessionOnly.phase).toEqual(before.phase)
     expect(sessionOnly.sessions.get(hostKey(1))?._tag).toBe('Live')
     const active = Result.getOrThrow(applyEvent(sessionOnly, committed.following[0]!, history))
-    expect(Result.getOrThrow(applyEvent(active, committed.following[1]!, history))).toEqual(committed.state)
+    expect(active).toEqual(committed.state)
     const reopened = yield* open(path)
     const recovered = projectActivationOperations(f.directory, reopened, f.provider)
     expect(yield* recovered.reconcile).toBeNull()
@@ -183,8 +181,6 @@ test('a live onboarding host keeps the Activating confirm and launch candidate u
     const committed = yield* f.operations.acknowledge(key, f.nonces.get(key)!)
     expect(committed.following).toMatchObject([{
       line: 'Project', from: 'Activating', move: 'next', input: { session: key },
-    }, {
-      line: 'Session', key, from: 'Live', move: 'check', input: { check: { _tag: 'Started' } },
     }])
     expect(committed.state.phase._tag).toBe('Active')
   }))),

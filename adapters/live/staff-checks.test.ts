@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
@@ -72,29 +72,38 @@ const bootedShell = (dir: string) => {
   throw new Error('The pane never printed its shell prompt')
 }
 
-test('a check report records a per-staff fact once and the status derives Ready only at five', () => withJournal((path) =>
+test('stored checks union session check events and the status derives Ready only at five', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
+    // The opening host stores Started and Watched in the same open append.
     const live = yield* startSession(journal, opened.state, {
       key: session.key, staff: session.staff, address: session.address, staffedIn: staffedIn(opened.state),
     })
-    const facts: StaffCheck['_tag'][] = ['Started', 'Answered', 'Watched', 'Stopped', 'Metered']
     let state = live.state
-    for (const [index, tag] of facts.entries()) {
+    let events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(staffCheckFacts(state, events, staff.key).map(({ _tag }) => _tag)).toEqual(['Started', 'Watched'])
+    expect(String(staffCheckStatusWords(state, events, staff))).toBe('2 of 5 checks')
+    // Starts/Watched come from the stored host checks, so reporting them again is a no-op.
+    expect(yield* recordStaffCheck(journal, state, session.key, { _tag: 'Started' })).toBeNull()
+    expect(yield* recordStaffCheck(journal, state, session.key, { _tag: 'Watched' })).toBeNull()
+    const missing: StaffCheck['_tag'][] = ['Answered', 'Stopped', 'Metered']
+    const expected: StaffCheck['_tag'][] = ['Started', 'Answered', 'Watched', 'Stopped', 'Metered']
+    for (const [index, tag] of missing.entries()) {
       const checked = yield* recordStaffCheck(journal, state, session.key, { _tag: tag })
       expect(checked).not.toBeNull()
       state = checked!.state
-      const events = yield* journal.eventsAfter(ReadPosition.make(0))
-      expect(staffCheckFacts(state, events, staff.key).map(({ _tag }) => _tag)).toEqual(facts.slice(0, index + 1))
-      expect(String(staffCheckStatusWords(state, events, staff))).toBe(index === facts.length - 1 ? 'Ready' : `${index + 1} of 5 checks`)
+      events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const facts: StaffCheck['_tag'][] = ['Started', 'Watched', ...missing.slice(0, index + 1)]
+      const shown = expected.filter((candidate) => facts.includes(candidate))
+      expect(staffCheckFacts(state, events, staff.key).map(({ _tag }) => _tag)).toEqual(shown)
+      expect(String(staffCheckStatusWords(state, events, staff)))
+        .toBe(shown.length === 5 ? 'Ready' : `${shown.length} of 5 checks`)
     }
-    const events = yield* journal.eventsAfter(ReadPosition.make(0))
     expect(staffCheckOpen(state, events, staff.key)).toEqual([])
-    expect(yield* recordStaffCheck(journal, state, session.key, { _tag: 'Started' })).toBeNull()
     const stored = yield* readOpenProject(journal)
     expect('checks' in stored).toBe(false)
-    expect(staffCheckFacts(stored, events, staff.key).map(({ _tag }) => _tag)).toEqual(facts)
+    expect(staffCheckFacts(stored, events, staff.key).map(({ _tag }) => _tag)).toEqual(expected)
   })))))
 
 test('a live pane session records Watched and a real message round trip for Answered', async () => {
@@ -111,7 +120,7 @@ test('a live pane session records Watched and a real message round trip for Answ
       })
       const runs = projectRuns(dir, journal, {})
       yield* runs.sessions.check(session.key)
-      expect(yield* factsOf(journal, other)).toEqual(['Answered', 'Watched'])
+      expect(yield* factsOf(journal, other)).toEqual(['Started', 'Answered', 'Watched'])
       expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString())
         .toMatch(/reply aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8} ok/u)
     } finally {
@@ -195,7 +204,7 @@ const fakeCheck = (mode: FakePaneMode) => withFakePane(mode, (log) => withJourna
 
 for (const mode of ['send-fails', 'no-reply-echo'] as const) test('a pane refuses Answered without a reply and sends no cleanup (' + mode + ')', async () => {
   const { facts, calls } = await fakeCheck(mode)
-  expect(facts).toEqual(['Watched'])
+  expect(facts).toEqual(['Started', 'Watched'])
   expect(calls).toContain('send-keys')
   expect(calls.includes('Enter')).toBe(mode === 'no-reply-echo')
   expect(calls).not.toContain('BSpace')
@@ -203,14 +212,14 @@ for (const mode of ['send-fails', 'no-reply-echo'] as const) test('a pane refuse
 
 test('a pane records Answered on a reply line after Enter and cleans up only then', async () => {
   const { facts, calls } = await fakeCheck('reply')
-  expect(facts).toEqual(['Answered', 'Watched'])
+  expect(facts).toEqual(['Started', 'Answered', 'Watched'])
   expect(calls).toContain('Enter')
   expect(calls).toContain('BSpace')
 })
 
 for (const mode of ['shell', 'dead'] as const) test('Watched rejects a dead shell prompt or dead pane (' + mode + ')', async () => {
   const { facts, calls } = await fakeCheck(mode)
-  expect(facts).toEqual([])
+  expect(facts).toEqual(['Started'])
   expect(calls).toContain('display-message')
   expect(calls).not.toContain('BSpace')
 })
@@ -278,10 +287,10 @@ const show = (thread: string, messages: readonly { readonly role: 'user' | 'assi
 })
 
 for (const [mode, expected] of [
-  ['reply', ['Answered', 'Watched']],
-  ['echo', ['Watched']],
-  ['before', ['Watched']],
-  ['send-fails', ['Watched']],
+  ['reply', ['Started', 'Answered', 'Watched']],
+  ['echo', ['Started', 'Watched']],
+  ['before', ['Started', 'Watched']],
+  ['send-fails', ['Started', 'Watched']],
 ] as const) test('a T3 thread records Answered only on an assistant reply after the sent message (' + mode + ')', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const home = mkdtempSync(join(tmpdir(), 'staff-check-t3-'))
@@ -336,8 +345,8 @@ test('the host session is watched but never answer-probed', () => withJournal((p
     })
     const runs = projectRuns(dirname(dirname(path)), journal, { T3CODE_HOME: home })
     yield* runs.sessions.check(session.key)
-    expect(yield* factsOf(journal, staff.key)).toEqual(['Watched'])
-    expect(readFileSync(log, 'utf8')).not.toContain('thread send')
+    expect(yield* factsOf(journal, staff.key)).toEqual(['Started', 'Watched'])
+    expect(existsSync(log) ? readFileSync(log, 'utf8') : '').not.toContain('thread send')
   })))))
 
 test('the Answered probe runs once at launch and never from observe', () => withJournal((path) =>

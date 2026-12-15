@@ -43,9 +43,9 @@ test('the engine records checks only on a Live or Paused session and dedupes the
     const live = yield* startSession(journal, opened.state, {
       key: session.key, staff: session.staff, address: session.address, staffedIn: staffedIn(opened.state),
     })
-    const started = yield* recordStaffCheck(journal, live.state, session.key, { _tag: 'Started' })
+    const started = yield* recordStaffCheck(journal, live.state, session.key, { _tag: 'Answered' })
     expect(started?.event).toMatchObject({
-      line: 'Session', key: session.key, from: 'Live', move: 'check', input: { check: { _tag: 'Started' } },
+      line: 'Session', key: session.key, from: 'Live', move: 'check', input: { check: { _tag: 'Answered' } },
     })
     const paused = yield* observeSession(journal, started!.state, session.key, 'Paused')
     const metered = yield* recordStaffCheck(journal, paused.state, session.key, { _tag: 'Metered' })
