@@ -389,10 +389,10 @@ button { font: inherit; color: inherit; }
   padding: 0 6px;
 }
 .dl.hunk button:hover { background: var(--blue-line); }
-/* The terminal has the pane's size; its font gets smaller to fit the width, and the box scrolls
-   when the terminal is still larger (a phone is 375 px wide); .xterm takes the width of its rows. The fit addon of the resize button
-   reads the size of .term with its padding (border-box) and takes off only the padding of
-   .xterm, so the padding goes on .xterm: else the last row is cut off. */
+/* The capture has the pane's size; its font gets smaller to fit the width, and the box scrolls
+   sideways when the capture is still larger (a phone is 375 px wide); .xterm takes the width of
+   its rows. The fit addon reads the size of .term with its padding (border-box) and takes off
+   only the padding of .xterm, so the padding goes on .xterm: else the last row is cut off. */
 .term { flex: 1; min-height: 0; overflow: auto; background: #0b0d12; }
 .term .xterm { padding: 8px; width: max-content; }
 .term-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }

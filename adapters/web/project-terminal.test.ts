@@ -5,7 +5,7 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { Address, ReadPosition, staffedIn, type Project } from '../../core/schema/project.ts'
 import { open, create, session, startSession, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
-import { TerminalCells, TerminalTransport } from '../../core/schema/terminal.ts'
+import { TerminalTransport } from '../../core/schema/terminal.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const mux = (dir: string, ...args: string[]) =>
@@ -53,7 +53,7 @@ const ownerUnderGit = (dir: string) => {
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
 }
 
-test('the checked terminal transport reads and resizes watch-only without journaling', () => withJournal(async (path) => {
+test('the checked terminal transport reads watch-only without journaling', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
   const pane = booted(dir)
   const project = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -86,26 +86,23 @@ test('the checked terminal transport reads and resizes watch-only without journa
     expect(rows(scrolled.screen)).toContain('100')
     expect(rows(scrolled.screen)).toHaveLength(24)
 
-    // Fit to box gives the pane a new size; the next read reports what tmux gave it.
-    const resized = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
-      _tag: 'Resize', session: session.key, cols: TerminalCells.make(100), rows: TerminalCells.make(30),
-    }))
-    expect(resized.status).toBe(200)
-    expect(await reply(resized)).toMatchObject({ _tag: 'Sent' })
-    expect(await reply(await read(dir, url, project))).toMatchObject({ _tag: 'Capture', cols: 100, rows: 30 })
-
-    // The old write and key messages are no longer transport words and reach no handler.
-    const writes = [
+    // The old write, key and resize messages are no longer transport words and reach no
+    // handler: the pane keeps its geometry and receives no input.
+    const paneSize = () => mux(dir, 'display-message', '-p', '-t', pane, '#{pane_width}x#{pane_height}').stdout.toString().trim()
+    const sizeBefore = paneSize()
+    const attempts = [
       { _tag: 'Write', session: session.key, text: 'echo typed-into-the-window' },
       { _tag: 'Key', session: session.key, key: 'Enter' },
+      { _tag: 'Resize', session: session.key, cols: 100, rows: 30 },
     ]
-    for (const message of writes) {
+    for (const message of attempts) {
       const refused = await Effect.runPromise(Effect.flip(terminalRequest(dir, url, new Request(url, {
         method: 'POST', headers: ownerHeaders(url), body: JSON.stringify(message),
       }), project)))
       expect(refused).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
     }
     await Bun.sleep(200)
+    expect(paneSize()).toBe(sizeBefore)
     expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString()).not.toContain('typed-into-the-window')
 
     const foreign = await post(dir, url, project, { _tag: 'Read', session: session.key },
@@ -132,8 +129,8 @@ test('the checked terminal transport reads and resizes watch-only without journa
 }))
 
 // The page the server serves is the only client: its POST carries the page Origin, and the
-// terminal route reads and resizes the staff pane without opening a write journal.
-test('the served page reads and resizes a staff pane and refuses old write messages', () => withJournal(async (path) => {
+// terminal route reads the staff pane without opening a write journal.
+test('the served page reads a staff pane watch-only and refuses old write, key and resize messages', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
   ownerUnderGit(dir)
   const pane = booted(dir)
@@ -161,29 +158,22 @@ test('the served page reads and resizes a staff pane and refuses old write messa
       _tag: 'Capture', session: session.key, pane, screen: expect.stringContaining('bash-'),
     })
 
-    const resized = await send({ _tag: 'Resize', session: session.key, cols: 100, rows: 30 })
-    expect(resized.status).toBe(200)
-    expect(await reply(resized)).toMatchObject({ _tag: 'Sent' })
-    expect(await reply(await send({ _tag: 'Read', session: session.key }))).toMatchObject({
-      _tag: 'Capture', cols: 100, rows: 30,
-    })
-
-    // The watch-only transport has no Write or Key words: the old messages are invalid input,
-    // and the server has no write route or handler behind them.
-    for (const message of [
+    // The watch-only transport has only Read, Capture and Refusal: old Write, Key and Resize
+    // messages are invalid input and no handler changes the pane.
+    const attempts = [
       { _tag: 'Write', session: session.key, text: 'echo served-typing' },
       { _tag: 'Key', session: session.key, key: 'Enter' },
-    ]) {
+      { _tag: 'Resize', session: session.key, cols: 100, rows: 30 },
+    ]
+    for (const message of attempts) {
       const refused = await send(message)
       expect(refused.status).toBe(400)
       expect(await reply(refused)).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
+      expect(Schema.decodeUnknownExit(TerminalTransport)(message)._tag).toBe('Failure')
     }
-    expect(Schema.decodeUnknownExit(TerminalTransport)({
-      _tag: 'Write', session: session.key, text: 'echo served-typing',
-    })._tag).toBe('Failure')
-    expect(Schema.decodeUnknownExit(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'Enter',
-    })._tag).toBe('Failure')
+    expect(await reply(await send({ _tag: 'Read', session: session.key }))).toMatchObject({
+      _tag: 'Capture', cols: 80, rows: 24,
+    })
     expect((await fetch(new URL('api/project/terminal/write', server.url))).status).toBe(404)
 
     // The served GETs: the page is 200, and the terminal is 403 with or without an Origin.

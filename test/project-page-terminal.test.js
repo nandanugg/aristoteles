@@ -1,5 +1,6 @@
 // W6b item 8 (R20): the page terminal is watch-only. It renders no input or key controls,
-// and the old Write/Key terminal path is gone from the transport and the server.
+// sends only Read, and the old Write/Key/Resize terminal paths are gone from the transport
+// and the server.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect, Schema } from 'effect'
@@ -49,7 +50,7 @@ test('the page terminal renders watch-only and the write path is gone', () => wi
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
-    // Watch the terminal requests: only Read and Resize may leave the page.
+    // Watch the terminal requests: only Read may leave the page.
     const sent = []
     page.on('request', (request) => {
       if (new URL(request.url()).pathname !== '/api/project/terminal') return
@@ -91,38 +92,38 @@ test('the page terminal renders watch-only and the write path is gone', () => wi
     expect(await dialog.locator('textarea').evaluateAll((nodes) =>
       nodes.filter((node) => !node.disabled && !node.readOnly).length)).toBe(0)
 
-    // Fit to box still resizes the pane and keeps the terminal open.
-    const resized = page.waitForResponse((response) => {
-      if (new URL(response.url()).pathname !== '/api/project/terminal') return false
-      try { return JSON.parse(response.request().postData() ?? '{}')._tag === 'Resize' } catch { return false }
-    })
+    // Fit to box scales the capture client-side only: it sends no request and leaves the
+    // staff pane's tmux geometry unchanged, and the page still sends only Read.
+    const paneSize = () => mux(dir, 'display-message', '-p', '-t', pane, '#{pane_width}x#{pane_height}').stdout.toString().trim()
+    const sizeBefore = paneSize()
+    const requestsBefore = sent.length
     await dialog.getByRole('button', { name: 'Fit to box', exact: true }).click()
-    expect((await resized).status()).toBe(200)
+    await Bun.sleep(300)
+    expect(paneSize()).toBe(sizeBefore)
+    expect(sent.slice(requestsBefore)).toEqual([])
     await dialog.getByText(/runs · open/u).waitFor()
-    expect(sent.every((tag) => tag === 'Read' || tag === 'Resize')).toBe(true)
-    expect(sent).toContain('Resize')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(sent.every((tag) => tag === 'Read')).toBe(true)
 
-    // The old Write/Key messages are absent from the transport schema and refused as invalid
-    // input by the terminal route; the pane receives no keystrokes.
+    // The old Write/Key/Resize messages are absent from the transport schema and refused as
+    // invalid input by the terminal route; the pane receives no keystrokes or size change.
     const headers = { origin: server.url.origin, 'content-type': 'application/json' }
     const terminal = new URL('api/project/terminal', server.url)
-    for (const message of [
+    const attempts = [
       { _tag: 'Write', session: session.key, text: 'echo page-wrote-this' },
       { _tag: 'Key', session: session.key, key: 'Enter' },
-    ]) {
+      { _tag: 'Resize', session: session.key, cols: 100, rows: 30 },
+    ]
+    for (const message of attempts) {
       const refused = await fetch(terminal, { method: 'POST', headers, body: JSON.stringify(message) })
       expect(refused.status).toBe(400)
       const body = await refused.json()
       expect(body).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
+      expect(Schema.decodeUnknownExit(TerminalTransport)(message)._tag).toBe('Failure')
     }
-    expect(Schema.decodeUnknownExit(TerminalTransport)({
-      _tag: 'Write', session: session.key, text: 'echo page-wrote-this',
-    })._tag).toBe('Failure')
-    expect(Schema.decodeUnknownExit(TerminalTransport)({
-      _tag: 'Key', session: session.key, key: 'Enter',
-    })._tag).toBe('Failure')
     expect((await fetch(new URL('api/project/terminal/write', server.url))).status).toBe(404)
     await Bun.sleep(200)
+    expect(paneSize()).toBe(sizeBefore)
     expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString()).not.toContain('page-wrote-this')
 
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()

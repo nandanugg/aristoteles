@@ -131,8 +131,7 @@ const decodedReply = async (response: Response): Promise<TerminalMessage | undef
   }
 }
 interface Opened {
-  readonly fill: () => { readonly cols: Of<typeof TerminalCells>; readonly rows: Of<typeof TerminalCells> } | undefined
-  readonly resize: (cols: Of<typeof TerminalCells>, rows: Of<typeof TerminalCells>) => void
+  readonly fit: () => void
   readonly close: () => void
 }
 function openTerminal(
@@ -253,35 +252,15 @@ function openTerminal(
   }
   const visible = () => { if (!document.hidden) void read() }
   document.addEventListener('visibilitychange', visible)
-  const resize = async (cols: Of<typeof TerminalCells>, rows: Of<typeof TerminalCells>) => {
-    try {
-      const response = await fetch(endpoint(), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(Schema.encodeSync(TerminalTransport)({ _tag: 'Resize', session, cols, rows })),
-      })
-      const reply = await decodedReply(response)
-      if (!response.ok || !reply || reply._tag === 'Refusal') {
-        const why = reply?._tag === 'Refusal' ? reply.why : Rationale.make('The resize did not reach the pane.')
-        if (!closed) setState({ _tag: 'Error', why })
-      }
-    } catch {
-      // The expected network refusal of a resize; the pane shows it.
-      if (!closed) setState({ _tag: 'Error', why: Rationale.make('Could not reach the project server.') })
-    }
-  }
-  // The resize button measures the box at the full font, returns that size, and sets the font
-  // back down to fit the box until tmux reports the new pane size.
-  const fill = () => {
+  // Fit to box is client-side only: start at the full font and scale it down until the
+  // captured width fits the box; if it still does not fit, .term scrolls sideways.
+  const fitBox = () => {
     term.options.fontSize = FONT
-    const size = fit.proposeDimensions()
     fitFont()
-    return size === undefined ? undefined : { cols: size.cols, rows: size.rows }
   }
   void poll()
   return {
-    fill,
-    resize: (cols, rows) => { void resize(cols, rows) },
+    fit: fitBox,
     close: () => {
       closed = true
       if (timer !== undefined) clearTimeout(timer)
@@ -293,7 +272,7 @@ function openTerminal(
   }
 }
 
-// One staff pane: xterm.js watches the pane's screen; Fit to box sizes the pane for its box.
+// One staff pane: xterm.js watches the pane's screen; Fit to box scales the capture to its box.
 function PaneTerminal({ label, pane, session, live }: {
   readonly label: string
   readonly pane: string
@@ -323,19 +302,11 @@ function PaneTerminal({ label, pane, session, live }: {
       opened.current = undefined
     }
   }, [session])
-  // At least 80 x 24: a tap on a phone must leave an AI CLI a terminal that it can use.
-  const fitBox = () => {
-    const fills = opened.current?.fill()
-    if (fills === undefined) return
-    opened.current?.resize(
-      TerminalCells.make(Math.min(4096, Math.max(80, fills.cols))),
-      TerminalCells.make(Math.min(4096, Math.max(24, fills.rows))),
-    )
-  }
+  const fitBox = () => opened.current?.fit()
   return html`<div class="term-bar"><span><strong>${label}</strong> · pane <code>${pane}</code></span>
     <span class="grow"></span>
     ${live ? html`<button type="button" class="btn small" onClick=${fitBox}
-      title="Set the terminal to the size of this box, at least 80 x 24">Fit to box</button>` : ''}
+      title="Scale the capture to fit this box; scroll sideways if it is wider">Fit to box</button>` : ''}
     <span role="status" aria-live="polite">${live ? 'runs' : 'paused'} · ${stateWords(state)}</span></div>
   <div class="term-wrap"><div class="term" ref=${box}></div></div>`
 }
