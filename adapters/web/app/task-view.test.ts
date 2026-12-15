@@ -5,7 +5,7 @@ import {
   Direction, Name, Project, Role, Staff, Task, TaskEvent, TaskKey, Timestamp,
   type Of, type ProposalValue,
 } from '../../../core/schema/project.ts'
-import { taskHistory, taskParts, taskRoot, taskWhoWords } from './task-view.ts'
+import { taskHistory, taskParts, taskWhoWords } from './task-view.ts'
 
 const workerKey = TaskKey.make('task:worker')
 const partKey = TaskKey.make('task:part')
@@ -130,23 +130,6 @@ const guidanceWith = (...members: readonly Of<typeof Staff>[]): ReadonlyMap<Of<t
     staff: new Map(members.map((member) => [member.key, member])),
     subscriptions: new Map(),
   }]])
-
-test('the ticket root of a part is its outermost parent', () => {
-  const part = leaf(partKey, 'Part', sent)
-  const root = parent(workerKey, 'Ticket', [partKey], {
-    _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
-  })
-  const project = projectOf([root, part])
-  expect(taskRoot(project, part).key).toBe(workerKey)
-})
-
-test('the ticket root of a root task is itself', () => {
-  const root = parent(workerKey, 'Ticket', [partKey], {
-    _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
-  })
-  const project = projectOf([root])
-  expect(taskRoot(project, root).key).toBe(workerKey)
-})
 
 test('who names a staffed role', () => {
   const guidance = guidanceWith(workerStaff, reviewerStaff)

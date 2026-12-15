@@ -36,9 +36,6 @@ export type TaskPartRow = Readonly<{
   readonly membership: 'Current' | 'Replaced'
 }>
 
-// The ticket root task above any task (a root is its own ticket).
-export const taskRoot = (project: Project, task: Task): Task => runRoot(project, task)
-
 // The role whose work this task currently sits on, from the shared placement rule, falling back
 // to the worker role when nothing places the task.
 const taskPartyRole = (task: Task): Of<typeof RoleKey> =>
@@ -196,7 +193,7 @@ function TaskViewModal({ project, history, events, taskKey, onClose, openTask }:
 }): ReturnType<typeof html> | null {
   const task = project.tasks.get(taskKey)
   if (!task) return null
-  const root = taskRoot(project, task)
+  const root = runRoot(project, task)
   return modal({
     title: task.name,
     kind: root.name,
