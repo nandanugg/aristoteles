@@ -9,7 +9,6 @@ import { boardView } from './project-board.ts'
 import { staffView } from './project-staff.ts'
 import { directionsView, directionModal } from './project-directions.ts'
 import { terminalView, terminalDialog } from './project-terminal.ts'
-import { gear as gearPanel } from './project-gear.ts'
 import { waitsView } from './project-waits.ts'
 import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
 import { icons, icon } from './icons.ts'
@@ -62,7 +61,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
   const [screen, setScreen] = useState<Screen>(screenOf(project))
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
   const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey> } | null>(null)
-  const [gear, setGear] = useState(false)
   // The sidebar starts open and remembers its fold in this browser.
   const [sidebar, setSidebar] = useState(() => {
     try { return localStorage.getItem('aristoteles.sidebar') !== 'folded' } catch { return true }
@@ -129,7 +127,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
         <p class="muted sidebar-note">${project.phase._tag}</p>
       </div>
       <div class="sidebar-foot">
-        <button class="icon-button" aria-label="Settings" onClick=${() => setGear(true)}>${icon(icons.gear, 18)}</button>
         <button class="icon-button preference theme" type="button"
           aria-label=${theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
           aria-pressed=${theme === 'dark'}
@@ -150,10 +147,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
       onClose: () => setTerminal(null) }) : null}
     ${direction ? directionModal({ project, guidance: history.guidance, proposalKey: direction.key,
       onClose: () => setDirection(null) }) : null}
-    ${gear ? gearPanel({ project, history, events, submit, markerFiles,
-      theme, flipTheme, sound, flipSound,
-      openDirection: (key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) },
-      onClose: () => setGear(false) }) : null}
   </div>`
 }
 export const appShell = (props: Parameters<typeof AppShell>[0], key?: string | number): ReturnType<typeof html> =>

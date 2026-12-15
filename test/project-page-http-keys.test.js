@@ -1,16 +1,13 @@
 // The page opened over plain http on a non-loopback address has no `crypto.randomUUID`: it
 // exists only in a secure context. Every new map key must come from `crypto.getRandomValues`
-// instead. This deletes randomUUID in the browser, draws the view-only onboarding page, checks
-// the Started gear's read-only Project settings, and checks a host-side proposal reached the
-// journal through the owner HTTP route.
+// instead. This deletes randomUUID in the browser, draws the view-only onboarding page, and
+// checks a host-side proposal reached the journal through the owner HTTP route.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { chromium } from 'playwright'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
-import { settingsOf, settingsVersion } from '../core/schema/project.ts'
-import { journalGuidance } from '../core/services/project.ts'
 import { create, open, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
 
@@ -19,7 +16,7 @@ const gitOwner = (dir) => {
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
 }
 
-test('the page draws read-only settings and accepts owner submissions without crypto.randomUUID', () =>
+test('the page draws onboarding and accepts owner submissions without crypto.randomUUID', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -84,32 +81,6 @@ test('the page draws read-only settings and accepts owner submissions without cr
         icon: 'https://example.test/icons/host-next.svg',
         summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
       })
-
-      // The legacy gear's Project settings are read-only: values stay visible, no form controls.
-      yield* Effect.promise(() => page.evaluate(() => { location.hash = '#waits' }))
-      const settingsButton = page.getByRole('button', { name: 'Settings', exact: true })
-      yield* Effect.promise(() => settingsButton.waitFor())
-      yield* Effect.promise(() => settingsButton.click())
-      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-      yield* Effect.promise(() => dialog.waitFor())
-      const settings = dialog.getByRole('region', { name: 'Project settings' })
-      yield* Effect.promise(() => settings.waitFor())
-      const current = yield* readOpenProject(journal)
-      const guidance = journalGuidance(journal).snapshot()
-      const values = settingsOf(current, guidance)
-      const accepted = settingsVersion(current, guidance)
-      const settingsText = yield* Effect.promise(() => settings.innerText())
-      expect(settingsText).toContain('Version')
-      expect(settingsText).toContain(accepted
-        ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
-        : 'Built-in defaults')
-      expect(settingsText).toContain('Retry limit')
-      expect(settingsText).toContain(String(values.retryLimit))
-      expect(settingsText).toContain('Host wait')
-      expect(settingsText).toContain(`${values.hostWait} minutes`)
-      expect(settingsText).toContain('read-only')
-      expect(settingsText).not.toContain('Apply settings')
-      expect(yield* Effect.promise(() => settings.locator('form, input, select, textarea, button').count())).toBe(0)
     } finally {
       yield* Effect.promise(() => browser.close())
     }

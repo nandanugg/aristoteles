@@ -37,38 +37,37 @@ test('a role icon falls back to the initial mark on a broken URL and recovers on
         ])
       })))
       const page = await browser.newPage()
-      await page.goto(new URL('#waits', server.url).href)
-      await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      const roles = page.getByRole('dialog', { name: 'Settings', exact: true })
-        .locator('section[aria-label="Roles"]')
-      const good = roles.locator('.gear-item').filter({ hasText: 'Good' })
-      const broken = roles.locator('.gear-item').filter({ hasText: 'Broken' })
+      await page.goto(new URL('#onboarding', server.url).href)
+      await page.getByRole('button', { name: 'Draft roles', exact: true }).click()
+      const roles = page.locator('.roles-step')
+      const good = roles.locator('.card').filter({ hasText: 'Good' })
+      const broken = roles.locator('.card').filter({ hasText: 'Broken' })
       await good.locator('img.role-icon').waitFor()
       await page.waitForFunction((src) => {
-        const image = document.querySelector(`img.role-icon[src="${src}"]`)
+        const image = document.querySelector(`.roles-step img.role-icon[src="${src}"]`)
         return image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0
       }, goodIcon)
       await page.waitForFunction(() => {
-        const item = [...document.querySelectorAll('section[aria-label="Roles"] .gear-item')]
+        const card = [...document.querySelectorAll('.roles-step .card')]
           .find((node) => node.textContent?.includes('Broken'))
-        const image = item?.querySelector('img.role-icon')
-        const mark = item?.querySelector('.role-mark')
+        const image = card?.querySelector('img.role-icon')
+        const mark = card?.querySelector('.role-mark')
         return image instanceof HTMLElement && mark instanceof HTMLElement &&
           image.style.display === 'none' && mark.style.display === 'inline-flex'
       })
       expect(await broken.locator('.role-mark').textContent()).toBe('B')
       // Fixing the URL on the same card lets onLoad restore the image and hide the mark.
       await page.evaluate((src) => {
-        const item = [...document.querySelectorAll('section[aria-label="Roles"] .gear-item')]
+        const card = [...document.querySelectorAll('.roles-step .card')]
           .find((node) => node.textContent?.includes('Broken'))
-        const image = item?.querySelector('img.role-icon')
+        const image = card?.querySelector('img.role-icon')
         if (image instanceof HTMLImageElement) image.src = src
       }, goodIcon)
       await page.waitForFunction((src) => {
-        const item = [...document.querySelectorAll('section[aria-label="Roles"] .gear-item')]
+        const card = [...document.querySelectorAll('.roles-step .card')]
           .find((node) => node.textContent?.includes('Broken'))
-        const image = item?.querySelector('img.role-icon')
-        const mark = item?.querySelector('.role-mark')
+        const image = card?.querySelector('img.role-icon')
+        const mark = card?.querySelector('.role-mark')
         return image instanceof HTMLImageElement && image.getAttribute('src') === src &&
           image.complete && image.naturalWidth > 0 && image.style.display !== 'none' &&
           mark instanceof HTMLElement && mark.style.display === 'none'
