@@ -3,11 +3,10 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { dirname } from 'node:path'
-import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
 import { OpeningRole, Staff, validateStaffing } from '../core/schema/project.ts'
 import {
-  create, open, owner, staff, startFixtureSession, subscription, withJournal,
+  create, open, owner, staff, startFixtureSession, startTestServer, subscription, withJournal,
 } from '../src/store/project.probe.ts'
 import { acceptStaffing } from '../src/store/proposal.probe.ts'
 import { acceptDirection, promptDirection } from '../src/store/task.probe.ts'
@@ -26,14 +25,15 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
     const journal = yield* open(path)
     const writer = work('role:writer', 'Writer')
     const checker = work('role:checker', 'Checker')
-    const created = yield* create(journal, [writer, checker])
+    const trialHost = { ...staff, launch: 'sleep 60 # {prompt}' }
+    const created = yield* create(journal, [writer, checker], trialHost)
     const host = created.state.roles.host
     const pipeline = created.state.roles.pipeline
     const rani = Schema.decodeUnknownSync(Staff)({ ...Schema.encodeSync(Staff)(staff),
-      key: 'staff:rani', name: 'Rani', roles: [writer.key, checker.key],
+      key: 'staff:rani', name: 'Rani', roles: [writer.key, checker.key], launch: 'sleep 60 # {prompt}',
       subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [writer.key, checker.key] } })
     const plan = {
-      staff: new Map([[staff.key, { ...staff, roles: [host.key, pipeline.key] }], [rani.key, rani]]),
+      staff: new Map([[trialHost.key, { ...trialHost, roles: [host.key, pipeline.key] }], [rani.key, rani]]),
       subscriptions: new Map([[subscription.key, subscription]]),
     }
     const staffed = yield* acceptStaffing(journal, created.state, plan)
@@ -41,7 +41,7 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
     const live = (yield* startFixtureSession(journal, directed)).state
     Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))])
     Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name])
-    const server = yield* Effect.promise(() => startProjectServer(dirname(dirname(path)), 'test', {}, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))

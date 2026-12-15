@@ -5,10 +5,10 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
 import {
-  Answer, AnswerKind, Assessment, Found, Brief, Direction, LaunchText, Markdown, Operation, Owner, PartitionDraft,
+  Answer, AnswerKind, Assessment, Found, Brief, Direction, LaunchText, Markdown, Operation, PartitionDraft,
   ProposalSubmission, ProposalValue, QuestionKey, QuestionOwner, Rationale, RelayedActDraft, Rule,
-  Staff, ReviewSubmission, OpeningRoles, Subscription, Summary, TaskDraft, TaskDraftWithPartition, TaskKey,
-  TaskReviewFacts, WorkResult,
+  ReviewSubmission, Summary, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, WorkResult,
+  projectLine,
 } from '../core/schema/project.ts'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -18,7 +18,7 @@ const GUIDES = join(ROOT, 'guides')
 const ProjectSkills = Schema.Struct({
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ skills: Schema.optionalKey(Schema.String) }))),
 })
-const Opening = Schema.Struct({ owner: Owner, roles: OpeningRoles, staff: Staff, subscription: Subscription })
+const Opening = projectLine.null.moves.open.submission.input
 const LaunchTemplate = Schema.Struct({ launch: LaunchText })
 const QuestionDraft = Schema.Struct({ key: QuestionKey, owner: QuestionOwner, text: Markdown, expects: AnswerKind })
 const Correction = Schema.Struct({ summary: Summary, brief: Brief, why: Rationale })
