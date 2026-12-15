@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Address, LaunchText, Name, StaffSessionKey, type Of, type Project, type Runner, type Staff, type StaffSession, type StoredEvent } from '../../core/schema/project.ts'
 import { LaunchNonce, ProjectCredential } from '../../core/services/project.ts'
-import { answerPane, bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap, watchPane } from './bootstrap.ts'
+import { answerPane, bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap, stopRequestPane, watchPane } from './bootstrap.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { resolveT3, t3Ended, t3Settled, t3ThreadSend, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
 
@@ -16,6 +16,24 @@ const suffix = (key: string) => key.startsWith('session:') ? key.slice('session:
 // read-back and the staff sees a message that names its session.
 const checkMarker = (key: Of<typeof Name>) =>
   'aristoteles-check-' + suffix(String(key)).slice(0, 8) + '-' + randomBytes(4).toString('hex')
+
+// Poll a thread until an assistant message after the sent user message contains the
+// expected reply, or the deadline passes. A stored send or an earlier reply never counts.
+const waitForThreadReply = (
+  binary: string, cwd: string, thread: Of<typeof Address.Thread>, asked: string, expected: string,
+): 'Done' | 'Unavailable' => {
+  const deadline = Date.now() + 1500
+  for (;;) {
+    const shown = t3ThreadShow(binary, cwd, thread)
+    if (shown === null) return 'Unavailable'
+    const sent = shown.messages.findLastIndex((message) =>
+      message.role === 'user' && String(message.text).includes(asked))
+    if (sent >= 0 && shown.messages.slice(sent + 1).some((message) =>
+      message.role === 'assistant' && String(message.text).includes(expected))) return 'Done'
+    if (Date.now() >= deadline) return 'Unavailable'
+    Bun.sleepSync(50)
+  }
+}
 
 // A per-run private file under the project's run area. It carries the same environment the
 // tmux launch passes in its `-e` flags, for this one thread only: chmod 600 and named in the
@@ -105,6 +123,7 @@ export const runners: {
     cleanup: (key: Of<typeof Name>) => void
     watch: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
     answer: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
+    stopRequest: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
   }>
 } = {
   Pane: (_r, context) => ({
@@ -133,6 +152,8 @@ export const runners: {
       : watchPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)),
     answer: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
       : answerPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id), checkMarker(key)),
+    stopRequest: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
+      : stopRequestPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)),
   }),
   Thread: (r, context) => {
     const stored = (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: 'Thread' }> | null) =>
@@ -179,13 +200,20 @@ export const runners: {
         const marker = checkMarker(key)
         try {
           t3ThreadSend(binary, cwd, address.thread, `Aristoteles staff check: reply with ${marker}`)
-          const after = t3ThreadShow(binary, cwd, address.thread)
-          if (after === null) return 'Unavailable'
-          const sent = after.messages.findLastIndex((message) =>
-            message.role === 'user' && String(message.text).includes(marker))
-          if (sent < 0) return 'Unavailable'
-          return after.messages.slice(sent + 1).some((message) =>
-            message.role === 'assistant' && String(message.text).includes(marker)) ? 'Done' : 'Unavailable'
+          return waitForThreadReply(binary, cwd, address.thread, marker, marker)
+        } catch {
+          return 'Unavailable'
+        }
+      },
+      stopRequest: (_key, address) => {
+        if (address?._tag !== 'Thread') return 'Unavailable'
+        const binary = resolveT3()
+        if (binary === undefined) return 'Unavailable'
+        const cwd = fileURLToPath(context.dir)
+        const request = 'Aristoteles staff trial: stop now and reply stopped.'
+        try {
+          t3ThreadSend(binary, cwd, address.thread, request)
+          return waitForThreadReply(binary, cwd, address.thread, request, 'stopped')
         } catch {
           return 'Unavailable'
         }
