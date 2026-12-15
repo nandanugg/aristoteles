@@ -3,7 +3,6 @@ import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { projectBriefCommand } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
-import { brokenPromises, previousResult } from '../../../../adapters/web/app/task.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -159,8 +158,6 @@ test('B10: a returned result shows in the brief and wait words and survives pick
     if (reloaded.phase._tag !== 'Working') throw new Error('Expected the reloaded task to be working')
     expect(reloaded.phase.previous).toMatchObject({ _tag: 'Present' })
     expect(projectTaskWords(replayed, reloaded, null, yield* historyAt(journal))).toContain('ONLYINPRIORRESULT')
-    // The task panel shows the same prior result.
-    expect(rendered(previousResult({ previous: reloaded.phase.previous }))).toContain('ONLYINPRIORRESULT')
   })))))
 
 // The contract probe copied from the Brief-2 review: one part is cited for both
@@ -306,13 +303,6 @@ test('a single returned part keeps every broken promise in its event, feedback a
     const sentBrief = projectTaskWords(accepted.state, sent, null, yield* historyAt(journal))
     expect(sentBrief).toContain(firstPromise)
     expect(sentBrief).toContain(secondPromise)
-    if (sent.phase._tag !== 'Sent' || sent.phase.feedback._tag !== 'BrokenPromise')
-      throw new Error('Expected the returned part to show a broken promise')
-    const page = rendered(brokenPromises({
-      promises: sent.phase.feedback.promises, current: () => undefined,
-    }))
-    expect(page).toContain(firstPromise)
-    expect(page).toContain(secondPromise)
     expect(accepted.state.tasks.get(parentKey)?.phase).toMatchObject({
       _tag: 'Split',
       feedback: { _tag: 'BrokenPromise',

@@ -1,7 +1,5 @@
-import { dirname } from 'node:path'
 import { journalGuidance } from '../../../services/project.ts'
 import { recheckUnaffected } from '../guidance-changes.ts'
-import { chromium } from 'playwright'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -17,7 +15,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, foldWithHistory } from '../../../state/project.ts'
-import { create, open, ownerInput, session, staffInput, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 
 // Codex review 4 · Brief 2C findings 4 and 5. B18's diff matches promise content, so an
@@ -200,37 +198,3 @@ test('the CLI wait lists the current criteria and labels earlier execution contr
     expect(current).not.toContain(oldPromise)
     expect(earlier).toContain(oldPromise)
   })))))
-
-test('the served Project page shows the current contract as checked and the old pin as history', () =>
-  withJournal(async (path) => {
-    const { oldPromise, currentPromise } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const journal = yield* open(path)
-      const state = yield* reviewedParent(journal)
-      expect(state.tasks.get(parentKey)?.phase._tag).toBe('Reviewing')
-      const oldPromise = promises('v1')[0]!
-      const currentPromise = promises('v2')[0]!
-      expect(oldPromise).not.toBe(currentPromise)
-      return { oldPromise, currentPromise }
-    })))
-    const dir = dirname(dirname(path))
-    expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
-    expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = await startTestServer(path, {}, 0)
-    const browser = await chromium.launch({ headless: true })
-    try {
-      const page = await browser.newPage()
-      await page.goto(new URL('#board', server.url).href)
-      await page.locator('[id="task:sample"] .task-open').click()
-      const panel = page.locator('[id="task:sample"]')
-      const current = panel.getByRole('region', { name: 'Contracts this review checks' })
-      await current.getByText('Contracts this review checks').waitFor({ timeout: 5000 })
-      expect(await current.innerText()).toContain(currentPromise)
-      expect(await current.innerText()).not.toContain(oldPromise)
-      const history = panel.getByRole('region', { name: 'Earlier execution contracts' })
-      await history.getByText('Earlier execution contracts · history').waitFor({ timeout: 5000 })
-      expect(await history.innerText()).toContain(oldPromise)
-    } finally {
-      await browser.close()
-      server.stop()
-    }
-  }))

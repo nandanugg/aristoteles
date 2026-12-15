@@ -15,7 +15,7 @@ import {
 import { availableSteps } from '../next-step.ts'
 import { rootTasks, taskChildren } from '../task-tree.ts'
 import { taskDutyOf, waitReason } from '../waits.ts'
-import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
+import { dropRequiresFinding } from '../waits.ts'
 import { waitReasonWords } from '../../../../adapters/words/project.ts'
 
 // The effective duty agrees with the phase row and the Requested/Dropped/Replaced overrides.

@@ -4,8 +4,9 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, activeRunCount, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf, staffOf,
-  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewer, taskRole, taskStart, unsettledAttempt,
+  TaskKey, activeRunCount, attemptToDrop, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf,
+  staffOf, subagentCapacity, taskDropDisposition, taskLine, taskMembership, taskReviewStaff, taskReviewer, taskRole,
+  taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
@@ -201,3 +202,11 @@ export const taskDuty = (task: Task): Party => task.phase._tag === 'Requested'
 // row duty is history, not a move. `taskDuty` keeps the raw row answer for that history.
 export const taskDutyOf = (project: Project, task: Task): Party =>
   taskMembership(project, task) === 'Current' ? taskDuty(task) : 'None'
+
+// A destination drop of a started attempt needs its finding; a stop request does not.
+// A replaced task is off the line, so neither its phase nor its raw record asks a finding.
+export const dropRequiresFinding = (project: Project, task: Task): boolean =>
+  taskMembership(project, task) !== 'Current' ? false
+    : task.phase._tag === 'Dropped'
+      ? unsettledAttempt(task) !== undefined
+      : taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
