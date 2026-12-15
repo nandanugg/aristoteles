@@ -112,6 +112,16 @@ journal, prints `Pong <session> <at>`, and never writes the journal or changes i
 Any staff `work` command also counts as activity; owner commands do not. The owner shell, a
 retired credential, and extra ping arguments or flags are refused.
 
+`work wait` for a staff, host or review session is long-running: when no step is due and no
+journal change applies, it prints its waiting lines, records its process id in the session’s
+liveness record beside the journal, and stays alive until a due step or applicable change
+arrives or the session retires. A wait with a due step returns at once. The recorded pid is
+cleared on return and on `SIGINT`, `SIGTERM` or `SIGHUP`; it is checked only on the same
+machine, and a remote T3 Code thread is judged by its thread. The host’s and owner’s wait warn
+when a staff member is quiet (three minutes without activity: check that staff) or gone (the
+host wait passed and the pane or thread ended: the staff stops answering). The owner’s wait
+returns at once and records no staff pid.
+
 ## Input files
 
 Each input is checked YAML. Copy the complete example from the named topic and fill its values.

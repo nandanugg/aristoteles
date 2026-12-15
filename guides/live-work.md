@@ -10,7 +10,15 @@ project's folders, not journal data.
 The owner never runs a setup or session command. The host runs `work` in its own runner — a
 tmux pane or a T3 Code thread — to bind itself; launched staff agents run their runner's
 start (a pane's `session ack` and `collect`, or a thread's private launch file). `work wait <token>`
-shows the journal changes since your read position, then your next step.
+shows the journal changes since your read position, then your next step. For a staff, host or
+review session it is long-running: while nothing is due and no change applies, it prints its
+waiting lines, records its pid in the session's liveness record beside the journal, and returns
+when a due step or applicable change arrives or the session retires. A wait with a due step
+returns at once. It clears the recorded pid on return and on signals; the pid is checked only on
+the same machine, while a remote T3 Code thread is judged by its thread. The host's and owner's
+wait warn when a staff member is quiet (three minutes without activity: check that staff) or
+gone (the host wait passed and the pane or thread ended: the staff stops answering). The
+owner's wait returns at once and records no staff pid.
 Use your private credential and the latest printed read position. Without `--on`, wait derives
 the starting point from your last act in this session, or repeats the introduction if you have
 not acted yet. Every wait prints `Continue with work wait <token> --on=<read>`: use that exact
@@ -37,7 +45,8 @@ journal or changes its read position. Any staff `work` command also counts as ac
 commands do not. The owner shell, an unknown or retired credential, and extra arguments or
 flags are refused. If the liveness record cannot be written, `work ping` is refused as
 `Unavailable`; for any other staff command the heartbeat is best effort and never refuses the
-act.
+act. An idle long-running `work wait` records its process id in the same local record and clears
+it when it returns or receives a signal.
 
 ## A ticket over an artifact set
 

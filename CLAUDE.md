@@ -153,6 +153,13 @@ writing the journal or changing its read position, any staff `work` CLI act also
 activity, and while working a staff runs `work ping` about every minute as part of its work, not
 a shell loop; `core/derived/project/liveness.ts` derives `StaffLiveness` (`Waiting`, `Active`,
 `Quiet`, `Gone`) from the record, the journal’s session acts and the runner observation.
+A staff, host or review `work wait` is long-running while nothing is due: it prints its waiting
+lines, records its process id in that session’s record (`Waiting`; checked only on the same
+machine, a remote T3 thread judged by its thread), clears it on return and signals, and returns
+when a due step or applicable event arrives or the session retires. The host and owner waits
+print warnings for `Quiet` (check that staff) and `Gone` (stops answering) from the same
+derivation, probing the runner only when `observationDue` allows; the owner wait returns at once
+and records no staff pid.
 
 ## Where things live
 

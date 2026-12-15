@@ -1,6 +1,7 @@
 import { Result, Schema } from 'effect'
 import { guideText } from '../../guides/registry.ts'
 import type { OwnerWait } from '../../core/derived/project/owner-waits.ts'
+import type { StaffLiveness } from '../../core/derived/project/liveness.ts'
 import { waitKind, type WaitKind } from '../../core/derived/project/wait-kind.ts'
 import { addedBudget, noHistory, runSpentTokens, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
@@ -981,6 +982,17 @@ export const staffSubagentWords = (model: string): string => `subagent · ${mode
 export const staffIdleWords = 'Waiting for work'
 export const staffUsageUnreadableWords = "Usage can't be read for this staff member."
 export const staffDownWords = (down: string): string => `⚠ ${down}`
+
+// The host and owner waits warn about a staff member that is not answering: Quiet asks the
+// host to check that staff; Gone says the pane or thread ended. One wording for every surface.
+export const staffLivenessWarningWords = (name: string, state: StaffLiveness): string | undefined => {
+  switch (state._tag) {
+    case 'Waiting':
+    case 'Active': return undefined
+    case 'Quiet': return `Warning · ${name} is quiet. Check that staff.`
+    case 'Gone': return `Warning · ${name} stops answering. Check the pane or thread.`
+  }
+}
 // ---- lean top bar and projects page
 export const workTopbarSeparator = '/'
 export const workTopbarOnboardingTitle = 'Onboarding'

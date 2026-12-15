@@ -26,7 +26,15 @@ activity, and owner commands do not.
 
 The derived `StaffLiveness` (`Waiting`, `Active`, `Quiet`, `Gone`) reads this record with the
 staff member's latest Live or Paused session, its journal session acts and the latest runner
-observation. `Quiet` begins after three minutes without activity.
+observation. A staff, host or review `work wait` is long-running while nothing is due: it
+prints its waiting lines, records its process id in the session's record (`Waiting` with a pid
+on the same machine), and returns when a due step or applicable change arrives or the session
+retires; it clears the pid on return and on signals. A remote T3 Code thread is judged by its
+thread, never by a local pid. `Quiet` begins after three minutes without activity; after the
+host wait, an `Ended` observation shows `Gone`. The host's and owner's `work wait` warn with a
+line for each quiet staff member (check that staff) and each gone one (the staff stops
+answering). The owner's wait returns at once and records no staff pid. Nothing here is
+journaled and the journal format does not change.
 
 ## Deliverables and artifacts
 

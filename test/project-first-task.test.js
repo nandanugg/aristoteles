@@ -96,7 +96,7 @@ fi
 `, { mode: 0o700 })
   const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
-  const call = async (args, options = {}) => {
+  const childEnvFor = (options = {}) => {
     const childEnv = { ...env, ...(options.token ? { ARISTOTELES_TOKEN: options.token } : {}) }
     // Before activation the runner is the starting process's own address. This rehearsal
     // starts from a tmux pane, so give the child the pane the owner shell would have.
@@ -109,12 +109,56 @@ fi
       if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
       if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
     } catch {}
+    return childEnv
+  }
+  const call = async (args, options = {}) => {
     const child = Bun.spawn([process.execPath, bin, ...args], {
-      cwd: dir, env: childEnv,
+      cwd: dir, env: childEnvFor(options),
       stdout: 'pipe', stderr: 'pipe',
     })
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     return { out: out.replaceAll('\r', ''), err, code }
+  }
+  // A long-running wait stays alive on an idle session. Read its streamed lines and stop it
+  // with a signal when the test only needs its immediate output.
+  const spawnCall = (args, options = {}) => {
+    const child = Bun.spawn([process.execPath, bin, ...args], {
+      cwd: dir, env: childEnvFor(options),
+      stdout: 'pipe', stderr: 'pipe',
+    })
+    let out = ''
+    let err = ''
+    const pump = async (stream, add) => {
+      const reader = stream.getReader()
+      const decoder = new TextDecoder()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        add(decoder.decode(value, { stream: true }))
+      }
+      add(decoder.decode())
+    }
+    const outDone = pump(child.stdout, (text) => { out += text })
+    const errDone = pump(child.stderr, (text) => { err += text })
+    const stop = async () => {
+      if (child.exitCode === null) child.kill('SIGTERM')
+      const code = await child.exited
+      await Promise.all([outDone, errDone])
+      return { out: out.replaceAll('\r', ''), err, code }
+    }
+    return {
+      out: () => out.replaceAll('\r', ''),
+      err: () => err,
+      waitFor: async (predicate, description) => {
+        const deadline = Date.now() + 10000
+        do {
+          if (predicate(out + err)) return
+          await Bun.sleep(20)
+        } while (Date.now() < deadline)
+        throw new Error('Did not observe ' + description + ': ' + out + err)
+      },
+      stop,
+    }
   }
   const ok = async (args, options) => {
     const result = await call(args, options)
@@ -202,9 +246,15 @@ fi
       event.key === live.key && event.move === 'check')
     expect(hostChecks.map(({ number, from, input }) => [number, from, input.check._tag]))
       .toEqual([[introducedAt, 'Live', 'Watched']])
-    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim())
-      .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
-    expect((await state()).read).toBe(introducedAt)
+    const idleWait = spawnCall(['wait', live.continuation, '--noguide'], live)
+    try {
+      await idleWait.waitFor((text) => text.includes('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt), 'idle wait lines')
+      expect(idleWait.out().trim())
+        .toContain('Nothing is due.\nContinue with work wait <token> --on=' + introducedAt)
+      expect((await state()).read).toBe(introducedAt)
+    } finally {
+      await idleWait.stop()
+    }
     const apply = async (args, token, label) => {
       const start = Date.now()
       const text = await ok(args, token ? { token } : undefined)
@@ -303,7 +353,13 @@ fi
     expect(reply).toContain('Nothing is due.')
     expect(reply.indexOf('Use the local wording.')).toBeLessThan(reply.indexOf('Nothing is due.'))
     const replyBasis = /Continue with work wait <token> (--on=\d+)/u.exec(reply)[1]
-    expect(await ok(['wait', replyBasis], live)).not.toContain('Answer to project/question:wording')
+    const repeatWait = spawnCall(['wait', replyBasis], live)
+    try {
+      await repeatWait.waitFor((text) => text.includes('Nothing is due.'), 'idle wait lines')
+      expect(repeatWait.out()).not.toContain('Answer to project/question:wording')
+    } finally {
+      await repeatWait.stop()
+    }
 
 
     const button = (name) => browser.page.getByRole('button', { name, exact: true })
