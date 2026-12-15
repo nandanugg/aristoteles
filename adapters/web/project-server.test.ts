@@ -2,16 +2,22 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { Effect, Schema } from 'effect'
-import { readOpenProject } from '../../core/actions/staff-session.ts'
+import { Effect, Result, Schema } from 'effect'
+import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
-import { Direction, ReadPosition } from '../../core/schema/project.ts'
-import { digest } from '../../core/services/project.ts'
-import { host, open, openingStaff, owner, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
-import { promptDirection, taskKey, toWorking } from '../../src/store/task.probe.ts'
+import {
+  Direction, Name, Projection, ProposalValue, ReadPosition, StoredEvents, TaskKey,
+  type Of, type Project, type StoredEvent,
+} from '../../core/schema/project.ts'
+import { digest, journalGuidance, type Journal } from '../../core/services/project.ts'
+import { fold, foldWithHistory } from '../../core/state/project.ts'
+import { host, open, openingStaff, owner, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
+import { artifactQuote, promptDirection, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runProjectCli } from '../cli/project.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
+import { openPageProject, receiveProjectPayload } from './app/project-state.ts'
+import { projectEvents, projectSnapshot } from './project.ts'
 import { startProjectServer } from './project-server.ts'
 
 const work = resolve(import.meta.dir, '../../bin/work.js')
@@ -336,3 +342,92 @@ test('dropping a started ReadyToReview task over HTTP without a finding returns 
     expect(await response.json()).toMatchObject({ code: 'InvalidEvidence' })
   } finally { server.stop() }
 }))
+
+const SnapshotWire = Schema.Struct({
+  project: Projection,
+  events: StoredEvents,
+  guidance: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })),
+})
+const encodeSnapshotWire = Schema.encodeSync(SnapshotWire)
+const snapshotPayload = (journal: Journal) =>
+  Effect.flatMap(projectSnapshot(journal), (response) =>
+    Effect.promise(async () => (await response.json()) as ReturnType<typeof encodeSnapshotWire>))
+const eventsPayload = (journal: Journal, after: number) =>
+  Effect.flatMap(projectEvents(journal, ReadPosition.make(after)), (response) =>
+    Effect.promise(async () => {
+      const body = await response.json() as { events?: readonly unknown[] } | readonly unknown[]
+      if (Array.isArray(body)) return body
+      return (body as { events?: readonly unknown[] }).events ?? []
+    }))
+const snapshotAt = (
+  events: readonly StoredEvent[], read: number,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
+  const kept = events.filter(({ number }) => number <= read)
+  return encodeSnapshotWire({
+    project: Result.getOrThrow(foldWithHistory(kept, null, guidance)).state,
+    events: kept,
+    guidance: [...guidance].map(([key, value]) => ({ key, value: Schema.encodeSync(ProposalValue)(value) })),
+  })
+}
+const dropUnstarted = (journal: Journal, state: Project) => ownerInput(journal, {
+  ...taskLine, read: state.read, move: 'drop',
+  input: { why: 'The intended work has changed.', found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
+})
+const commitSessionEndBatch = (journal: Journal) => Effect.gen(function* () {
+  const first = (yield* toWorking(journal)).state
+  const other = TaskKey.make('task:continue')
+  const sent = (yield* send(journal, first.read, other)).state
+  const working = (yield* staffInput(journal, { line: 'Task', key: other, read: sent.read, move: 'next', input: {} })).state
+  const pending = (yield* dropUnstarted(journal, working)).state
+  const paused = (yield* observeSession(journal, pending, session.key, 'Paused')).state
+  const resumed = (yield* observeSession(journal, paused, session.key, 'Live')).state
+  const resumedSnapshot = yield* snapshotPayload(journal)
+  const ended = yield* observeSession(journal, resumed, session.key, 'Ended')
+  const endedSnapshot = yield* snapshotPayload(journal)
+  const batchPayload = yield* eventsPayload(journal, resumed.read)
+  return { resumed, resumedSnapshot, ended, endedSnapshot, batchPayload }
+})
+
+test('projectSnapshot returns a cache-control no-store header', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const snapshot = yield* projectSnapshot(journal)
+    expect(snapshot.headers.get('cache-control')).toBe('no-store')
+  }))),
+))
+
+test('projectEvents returns a cache-control no-store header', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const events = yield* projectEvents(journal, ReadPosition.make(0))
+    expect(events.headers.get('cache-control')).toBe('no-store')
+  }))),
+))
+
+test('projectSnapshot encodes the folded journal projection matching its stored events', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { resumed, resumedSnapshot, ended, endedSnapshot } = yield* commitSessionEndBatch(journal)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const guidance = journalGuidance(journal).snapshot()
+    expect(resumedSnapshot).toEqual(snapshotAt(events, resumed.read, guidance))
+    expect(endedSnapshot).toEqual(snapshotAt(events, ended.state.read, guidance))
+  }))),
+))
+
+test('projectEvents serves a multi-line session-end batch that receiveProjectPayload folds to the committed state', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { resumed, resumedSnapshot, ended, batchPayload } = yield* commitSessionEndBatch(journal)
+    expect(ended.following.map(({ move }) => move)).toEqual(['close', 'restart'])
+    expect(batchPayload.map((event: unknown) => Number((event as { number: unknown }).number)))
+      .toEqual([resumed.read + 1, resumed.read + 2, resumed.read + 3])
+    const page = Result.getOrThrow(openPageProject(resumedSnapshot, () => {}))
+    expect(Result.isSuccess(receiveProjectPayload(page, batchPayload))).toBe(true)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(page.current()).toEqual(ended.state)
+    expect(page.events()).toEqual(events)
+    expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
+  }))),
+))

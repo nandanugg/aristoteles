@@ -3,10 +3,10 @@ import { expect, test } from 'bun:test'
 import { Result, Schema } from 'effect'
 import {
   Direction, EventNumber, Name, OpeningRole, Owner, Projection, PromptCriterion, ProposalValue, QuestionKey,
-  Staff, StaffSessionKey, StoredEvent, StoredEvents, Subscription, TaskKey,
+  ReadPosition, Staff, StaffSessionKey, StoredEvent, StoredEvents, Subscription, TaskKey,
   type Of, type Project,
 } from '../../../core/schema/project.ts'
-import { fold, foldWithHistory } from '../../../core/state/project.ts'
+import { continuingBatch, fold, foldWithHistory, readPosition } from '../../../core/state/project.ts'
 import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from './project-state.ts'
 
 const at = '2026-01-01T00:00:00.000Z'
@@ -538,4 +538,136 @@ test('openPageProject refuses a snapshot payload supplying a compiled history ar
   expect(openPageProject({ project: null, history: [] }, () => {})).toMatchObject({
     _tag: 'Failure', failure: { code: 'InvalidInput' },
   })
+})
+
+const numberedEvent = (number: number) => ({ number } as never)
+const serialSnapshot = (prefix: readonly StoredEvent[]) => ({
+  ...Schema.encodeSync(Snapshot)({ project: Result.getOrThrow(fold(prefix, null, repairGuidance)), events: prefix }),
+  guidance: [...repairGuidance].map(([key, value]) => ({ key, value: Schema.encodeSync(ProposalValue)(value) })),
+})
+
+test('continuingBatch returns an empty list when every event is at or before the current read', () => {
+  expect(Result.getOrThrow(continuingBatch(ReadPosition.make(2), [numberedEvent(1), numberedEvent(2)]))).toEqual([])
+})
+
+test('continuingBatch strips overlapped events at or before the current read', () => {
+  expect(Result.getOrThrow(continuingBatch(ReadPosition.make(2), [numberedEvent(2), numberedEvent(3), numberedEvent(4)])))
+    .toEqual([numberedEvent(3), numberedEvent(4)])
+})
+
+test('continuingBatch refuses a batch with a front gap as Stale', () => {
+  expect(continuingBatch(ReadPosition.make(2), [numberedEvent(4)])).toMatchObject({
+    _tag: 'Failure', failure: { code: 'Stale' },
+  })
+})
+
+test('continuingBatch refuses a batch with a hole between events as InvalidInput', () => {
+  expect(continuingBatch(ReadPosition.make(2), [numberedEvent(3), numberedEvent(5)])).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+})
+
+test('continuingBatch refuses a batch with a repeated event number as InvalidInput', () => {
+  expect(continuingBatch(ReadPosition.make(2), [numberedEvent(3), numberedEvent(4), numberedEvent(4)])).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+})
+
+test('receiveProjectPayload refuses a batch missing the next event as Stale without changing page state', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const shown = page.current()!
+  expect(receiveProjectPayload(page, encodedRepairSuffix.slice(1))).toMatchObject({
+    _tag: 'Failure', failure: { code: 'Stale' },
+  })
+  expect(page.current()).toEqual(shown)
+})
+
+test('receiveProjectPayload refuses a batch with a middle hole as InvalidInput without applying earlier events', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const shown = page.current()!
+  expect(receiveProjectPayload(page, [encodedRepairSuffix[0], encodedRepairSuffix[2]])).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+  expect(page.current()).toEqual(shown)
+})
+
+test('receiveProjectPayload refuses a reordered batch as Stale without changing page state', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const shown = page.current()!
+  expect(receiveProjectPayload(page, [encodedRepairSuffix[1], encodedRepairSuffix[0], encodedRepairSuffix[2]])).toMatchObject({
+    _tag: 'Failure', failure: { code: 'Stale' },
+  })
+  expect(page.current()).toEqual(shown)
+})
+
+test('receiveProjectPayload refuses a batch with a repeated event as InvalidInput without changing page state', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const shown = page.current()!
+  expect(receiveProjectPayload(page, [encodedRepairSuffix[0], encodedRepairSuffix[0], encodedRepairSuffix[1], encodedRepairSuffix[2]])).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+  expect(page.current()).toEqual(shown)
+})
+
+test('receiveProjectPayload folds a complete multi-event batch to the authoritative projection', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const expected = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  expect(Result.isSuccess(receiveProjectPayload(page, encodedRepairSuffix))).toBe(true)
+  expect(page.current()).toEqual(expected)
+})
+
+test('receiveProjectPayload appends a complete multi-event batch to page.events()', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  expect(Result.isSuccess(receiveProjectPayload(page, encodedRepairSuffix))).toBe(true)
+  expect(page.events()).toEqual(repairEvents)
+})
+
+test('replaceProjectSnapshot refuses an older snapshot as InvalidInput without rewinding page state', () => {
+  const expected = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(expected, repairEvents)
+  expect(replaceProjectSnapshot(page, serialSnapshot(repairPrefix))).toMatchObject({
+    _tag: 'Failure', failure: { code: 'InvalidInput' },
+  })
+  expect(page.current()).toEqual(expected)
+})
+
+test('replaceProjectSnapshot accepts an equal-read snapshot keeping the same projection', () => {
+  const expected = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(expected, repairEvents)
+  expect(Result.getOrThrow(replaceProjectSnapshot(page, serialSnapshot(repairEvents)))).toEqual(expected)
+  expect(page.current()).toEqual(expected)
+})
+
+test('replaceProjectSnapshot accepts an unopened snapshot on an unopened page as null', () => {
+  const unopenedPayload = { project: null, events: [], guidance: [] }
+  const unopened = Result.getOrThrow(openPageProject(unopenedPayload, () => {}))
+  expect(Result.getOrThrow(replaceProjectSnapshot(unopened, unopenedPayload))).toBeNull()
+  expect(unopened.current()).toBeNull()
+})
+
+test('replaceProjectSnapshot recovers a page to the authoritative state after a gapped batch is refused', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const expected = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  expect(receiveProjectPayload(page, encodedRepairSuffix.slice(1))).toMatchObject({
+    _tag: 'Failure', failure: { code: 'Stale' },
+  })
+  expect(Result.getOrThrow(replaceProjectSnapshot(page, serialSnapshot(repairEvents)))).toEqual(expected)
+  expect(page.current()).toEqual(expected)
+})
+
+test('replaceProjectSnapshot installs a newer snapshot at the newer read position', () => {
+  const before = Result.getOrThrow(fold(repairPrefix, null, repairGuidance))!
+  const expected = Result.getOrThrow(fold(repairEvents, null, repairGuidance))!
+  const page = openSerialBase(before, repairPrefix)
+  const newer = replaceProjectSnapshot(page, serialSnapshot(repairEvents))
+  expect(Result.isSuccess(newer)).toBe(true)
+  expect(page.current()).toEqual(expected)
+  expect(readPosition(page.current())).toBe(expected.read)
 })
