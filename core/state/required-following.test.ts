@@ -393,3 +393,47 @@ test('Accepting a changed contract leaves an unstarted Sent sibling part in Sent
     expect(accepted.state.tasks.get(secondPart)?.phase).toMatchObject({ _tag: 'Sent' })
     expect(accepted.following.some((event) => event.line === 'Task' && event.key === secondPart)).toBe(false)
   })))))
+
+const secondKey = TaskKey.make('task:second')
+
+const prepareRequestedPartDrop = (journal: Journal) => Effect.gen(function* () {
+  const project = yield* projectFor(journal)
+  const { key, ...draft } = draftFor(project)
+  const split = (yield* ownerInput(journal, {
+    read: project.read, line: 'Task', key, move: 'open',
+    input: { _tag: 'Partition', ...draft, partition: plan(part('first'), part('second')) },
+  })).state
+  const firstDone = yield* finish(journal, split, firstKey)
+  const firstDoneIn = firstDone.tasks.get(firstKey)!.changedIn
+  const working = (yield* staffInput(journal, {
+    line: 'Task', key: secondKey, read: firstDone.read, move: 'next', input: {},
+  })).state
+  const pending = (yield* staffInput(journal, {
+    line: 'Task', key: secondKey, read: working.read, move: 'drop',
+    input: {
+      why: 'The sender has withdrawn this work.',
+      found: { _tag: 'NotStarted' as const, evidence: [artifactQuote] },
+    },
+  })).state
+  return { parentKey: key, firstDoneIn, pending }
+})
+
+test('Requesting a drop on a Working part moves the part to Requested while leaving its Split parent uncollected', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { parentKey, pending } = yield* prepareRequestedPartDrop(journal)
+    expect(pending.tasks.get(parentKey)?.phase._tag).toBe('Split')
+    expect(pending.tasks.get(secondKey)?.phase).toMatchObject({ _tag: 'Requested' })
+  })))))
+
+test('Observing a worker session as Ended closes its Requested part and collects the parent into Reviewing via Task.close, Split.next, and ReadyToReview.next in one transaction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { parentKey, firstDoneIn, pending } = yield* prepareRequestedPartDrop(journal)
+    const ended = yield* observeSession(journal, pending, session.key, 'Ended')
+    expect(ended.following.map(({ move }) => move)).toEqual(['close', 'next', 'next'])
+    expect(ended.state.tasks.get(parentKey)?.phase).toMatchObject({
+      _tag: 'Reviewing', result: { results: [{ task: firstKey, doneIn: firstDoneIn }] },
+    })
+    expect(Result.getOrThrow(fold([ended.event, ...ended.following], pending, journalGuidance(journal).snapshot()))).toEqual(ended.state)
+  })))))

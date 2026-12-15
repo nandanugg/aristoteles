@@ -1,20 +1,41 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
-import { Authority, submit } from '../actions/project.ts'
+import { waitOnProject } from '../../adapters/cli/commands/project.ts'
+import { projectTaskWords } from '../../adapters/words/project.ts'
+import { Authority, recordObserved, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import { observeSession, startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
-  CommandOutcome, Direction, EventNumber, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey, fixDuty,
-  staffOfSession, subagentCapacity, taskCommandRules, taskPromptCriteria, taskReviewCriteria, type Project, type Task,
+  CommandOutcome, Direction, EventNumber, PartResult, ProposalKey, Rationale, ReadPosition, StaffSessionKey,
+  StoredEvent, TaskKey, fixDuty, parentOf, staffOfSession, subagentCapacity, taskCommandRules, taskMembership,
+  taskPromptCriteria, taskReviewCriteria, type Project, type Task,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
-import { currentCollectedFiles } from './parent-review.ts'
+import { noHistory } from './history.ts'
+import { collectedReview, currentCollectedFiles, resolveResult } from './parent-review.ts'
 import { applyEvent, fold, historyOf } from './project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
-import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../src/store/task.probe.ts'
+import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send, taskKey } from '../../src/store/task.probe.ts'
+
+type TaskFields = Omit<Task, 'work' | 'phase'>
+type Work<Tag extends Task['work']['_tag']> = Extract<Task['work'], { _tag: Tag }>
+type Phase<Tag extends Task['phase']['_tag']> = Extract<Task['phase'], { _tag: Tag }>
+type Pair<WorkTag extends Task['work']['_tag'], TaskPhase> = TaskFields & { work: Work<WorkTag>; phase: TaskPhase }
+type Checked<Variant extends Task> = Variant
+
+export type ValidTaskVariants = [Checked<Pair<'Leaf', Phase<'Working'>>>, Checked<Pair<'Parent', Phase<'Split'>>>]
+
+// @ts-expect-error A split task has an owning partition.
+export type SplitLeaf = Checked<Pair<'Leaf', Phase<'Split'>>>
+// @ts-expect-error A partitioned task cannot begin a direct attempt.
+export type WorkingParent = Checked<Pair<'Parent', Phase<'Working'>>>
+// @ts-expect-error A leaf's completed result comes from its attempt.
+export type LeafWithCollectedResults = Checked<Pair<'Leaf', Extract<Phase<'Done'>, { result: { _tag: 'CollectedResults' } }>>>
+// @ts-expect-error A parent's completed result comes from its partition.
+export type ParentWithAttempt = Checked<Pair<'Parent', Extract<Phase<'Done'>, { result: { _tag: 'Attempt' } }>>>
 
 const historyAt = (journal: Journal) =>
   Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
@@ -683,4 +704,479 @@ test('a breaking review on a fixed parent returns the parent to Split with the c
     expect(Number(resumed?.retryCount)).toBe(0)
     const replay = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
     expect(replay).toEqual(returned.state)
+  })))))
+
+const direct = TaskKey.make('task:direct')
+const handoff = TaskKey.make('task:handoff')
+const branchPiece = TaskKey.make('task:branch-piece')
+
+const unevenDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Work directly', role: host.key },
+    { name: 'Hand off the work', role: host.key },
+  ]),
+})
+
+const unevenPart = (
+  task: typeof TaskKey.Type,
+  order:
+    | { readonly _tag: 'Independent' }
+    | { readonly _tag: 'Serial'; readonly after: readonly typeof TaskKey.Type[]; readonly needs: 'Result' | 'Finished' } = {
+      _tag: 'Independent',
+    },
+) => ({
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
+  reviewer: 'role:pipeline', labels: [], artifact: { _tag: 'None' as const }, stage: 'Work directly', order,
+  why: 'This part fits one attempt.',
+})
+
+const unevenSplit = (...parts: ReturnType<typeof unevenPart>[]) => ({
+  why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
+})
+
+const reportFiles = (
+  journal: Journal, project: Project, key: typeof TaskKey.Type, files: readonly string[],
+  attempt: number, changed = 1, contents = '7\n8',
+) => staffInput(journal, {
+  ...taskLine(key), read: project.read, move: 'next',
+  input: {
+    attempt, answer: 'Checked result',
+    files: files.map((path) => ({ path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }] })),
+  },
+})
+
+const simpleQuote = (path: string) => quote(1, '7', path)
+
+const unevenFacts = (project: Project, key: typeof TaskKey.Type, path: string, verdict: 'Holds' | 'Breaks') => ({
+  outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
+    ({ _tag: verdict, criterion, evidence: simpleQuote(path) })),
+  findings: [],
+})
+
+const unevenEvidenceFor = (tier: 'Direction' | 'Standard' | 'Rule', path: string) => {
+  const standard = unevenDirection.standards[0]!
+  const holds = { _tag: 'Holds' as const, evidence: simpleQuote(path) }
+  switch (tier) {
+    case 'Rule': return { ...holds, criterion: standard.rules[0]! }
+    case 'Standard': return { ...holds, criterion: standard }
+    case 'Direction': return { ...holds, criterion: { _tag: 'Direction' as const, name: unevenDirection.name, brief: unevenDirection.brief } }
+  }
+}
+
+const openUnevenBranches = (journal: Journal) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, unevenDirection)
+  const { key, ...draft } = draftFor(active)
+  const root = yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: {
+      ...draft, _tag: 'Partition',
+      partition: unevenSplit(unevenPart(direct), unevenPart(handoff, { _tag: 'Serial', after: [direct], needs: 'Finished' })),
+    },
+  })
+  const branch = yield* staffInput(journal, {
+    ...taskLine(handoff), read: root.state.read, move: 'split', input: unevenSplit(unevenPart(branchPiece)),
+  })
+  return branch.state
+})
+
+const openFreeUnevenPair = (journal: Journal) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, unevenDirection)
+  const { key, ...draft } = draftFor(active)
+  return (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: { ...draft, _tag: 'Partition', partition: unevenSplit(unevenPart(direct), unevenPart(handoff)) },
+  })).state
+})
+
+const openOrderedUnevenPair = (journal: Journal) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, unevenDirection)
+  const { key, ...draft } = draftFor(active)
+  return (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: {
+      ...draft, _tag: 'Partition',
+      partition: unevenSplit(unevenPart(direct), unevenPart(handoff, { _tag: 'Serial', after: [direct], needs: 'Finished' })),
+    },
+  })).state
+})
+
+const finishUnevenPart = (
+  journal: Journal, project: Project, key: typeof TaskKey.Type, files: readonly string[],
+  attempt = 1, changed = 1, contents = '7\n8',
+) => Effect.gen(function* () {
+  const working = (yield* begin(journal, project, key)).state
+  const reported = (yield* reportFiles(journal, working, key, files, attempt, changed, contents)).state
+  const queued = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const reviewer = yield* assigned(journal, queued, key)
+  return yield* reviewed(journal, reviewer, key, unevenFacts(reviewer, key, files[0]!, 'Holds'))
+})
+
+const prepareUnevenCollection = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* openUnevenBranches(journal)
+  const directDone = yield* finishUnevenPart(journal, opened, direct, ['direct.txt', 'shared.txt'])
+  const first = yield* finishUnevenPart(journal, directDone.state, branchPiece, ['piece.txt', 'shared.txt'])
+  const firstReview = first.state.tasks.get(handoff)?.phase
+  if (firstReview?._tag !== 'Reviewing' || firstReview.result._tag !== 'CollectedResults')
+    throw new Error('Expected collected review')
+  const original = firstReview.result
+  const originalReference = original.results[0]!
+  const history = yield* historyAt(journal)
+  const originalInputs = Result.getOrThrow(collectedReview(first.state, history, original))
+  return {
+    state: first.state,
+    directDone: first.state.tasks.get(direct)!,
+    first,
+    original,
+    originalReference,
+    originalInputs,
+    reportPosition: originalInputs[0]!.completion.result.reportedIn,
+  }
+})
+
+const prepareRepairedBranch = (journal: Journal) => Effect.gen(function* () {
+  const prepared = yield* prepareUnevenCollection(journal)
+  const handoffReviewer = yield* assigned(journal, prepared.state, handoff)
+  const breaks = unevenFacts(handoffReviewer, handoff, 'piece.txt', 'Breaks')
+  const returned = yield* reviewed(journal, handoffReviewer, handoff, {
+    ...breaks,
+    outcomes: breaks.outcomes.map((outcome) => ({
+      ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part' as const, ...prepared.originalReference } },
+    })),
+  })
+  const repaired = yield* finishUnevenPart(
+    journal, returned.state, branchPiece, ['piece.txt', 'shared.txt'], 2, 1, '7\nrepaired',
+  )
+  const newCollection = repaired.following[0]
+  if (newCollection?.line !== 'Task' || newCollection.from !== 'Split' || newCollection.move !== 'next')
+    throw new Error('Expected a new collection event')
+  const repairedReference = newCollection.input.results[0]!
+  const handoffReady = yield* assigned(journal, repaired.state, handoff)
+  const segment = yield* reviewed(journal, handoffReady, handoff, unevenFacts(handoffReady, handoff, 'piece.txt', 'Holds'))
+  const rootReviewer = yield* assigned(journal, segment.state, taskKey)
+  return { ...prepared, returned, repaired, repairedReference, rootReviewer }
+})
+
+const dropInput = (project: Project, key: typeof TaskKey.Type) => ({
+  ...taskLine(key), read: project.read, move: 'drop' as const,
+  input: {
+    why: 'The sender has withdrawn this work.',
+    found: { _tag: 'NotStarted' as const, evidence: [artifactQuote] },
+  },
+})
+
+test('taskReviewCriteria assigns Direction, Standard, and Rule tiers across an uneven partition tree', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = yield* openUnevenBranches(journal)
+    expect(taskReviewCriteria(state, state.tasks.get(taskKey)!).map(({ _tag }) => _tag)).toEqual(['Direction'])
+    expect(taskReviewCriteria(state, state.tasks.get(direct)!).map(({ _tag }) => _tag)).toEqual(['Standard', 'Rule'])
+    expect(taskReviewCriteria(state, state.tasks.get(handoff)!).map(({ _tag }) => _tag)).toEqual(['Standard'])
+    expect(taskReviewCriteria(state, state.tasks.get(branchPiece)!).map(({ _tag }) => _tag)).toEqual(['Rule'])
+  })))))
+
+test('a direct part review omitting its Standard criterion is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openUnevenBranches(journal)
+    const working = (yield* begin(journal, opened, direct)).state
+    const reported = (yield* reportFiles(journal, working, direct, ['direct.txt'], 1)).state
+    const queued = (yield* recordTaskCommands(journal, direct, reported.read, [])).state
+    const reviewer = yield* assigned(journal, queued, direct)
+    const rule = unevenDirection.standards[0]!.rules[0]!
+    expect(yield* Effect.result(reviewed(journal, reviewer, direct, {
+      outcomes: [{ _tag: 'Holds', criterion: rule, evidence: simpleQuote('direct.txt') }], findings: [],
+    }))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))))
+
+test('CollectedResults stores part references without embedding file contents', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { first, original, originalReference } = yield* prepareUnevenCollection(journal)
+    expect(originalReference).toEqual({ task: branchPiece, doneIn: first.event.number })
+    expect(original).not.toHaveProperty('files')
+  })))))
+
+test('PartResult rejects an excess reportedIn property', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { originalReference, reportPosition } = yield* prepareUnevenCollection(journal)
+    expect(Schema.decodeUnknownResult(PartResult, { onExcessProperty: 'error' })({
+      ...originalReference, reportedIn: reportPosition,
+    })).toMatchObject({ _tag: 'Failure' })
+  })))))
+
+test('resolveResult returns undefined for a mismatched task key', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, originalReference } = yield* prepareUnevenCollection(journal)
+    expect(resolveResult(state, yield* historyAt(journal), { ...originalReference, task: direct })).toBeUndefined()
+  })))))
+
+test('resolveResult returns undefined for a report position instead of a Done position', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, originalReference, reportPosition } = yield* prepareUnevenCollection(journal)
+    expect(resolveResult(state, yield* historyAt(journal), { ...originalReference, doneIn: reportPosition })).toBeUndefined()
+  })))))
+
+test('parentOf returns the enclosing branch parent for a nested part', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state } = yield* prepareUnevenCollection(journal)
+    expect(parentOf(state, branchPiece)?.key).toBe(handoff)
+  })))))
+
+test('taskMembership reports Current for an active nested part', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state } = yield* prepareUnevenCollection(journal)
+    expect(taskMembership(state, state.tasks.get(branchPiece)!)).toBe('Current')
+  })))))
+
+test('recordObserved refuses a Reuse return on a Done part referencing an unrelated sibling with WrongMove', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, directDone } = yield* prepareUnevenCollection(journal)
+    expect(yield* Effect.result(recordObserved(journal, { _tag: 'Human' }, state.read, {
+      ...taskLine(branchPiece), from: 'Done', move: 'back',
+      input: { _tag: 'Reuse', repaired: direct, doneIn: directDone.changedIn },
+    }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+  })))))
+
+test('a parent review citing a file from a sibling outside its partition is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state } = yield* prepareUnevenCollection(journal)
+    const reviewer = yield* assigned(journal, state, handoff)
+    expect(yield* Effect.result(reviewed(journal, reviewer, handoff, unevenFacts(reviewer, handoff, 'direct.txt', 'Breaks'))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))))
+
+test('projectTaskWords includes reported and Done positions for a returned parent’s prior collection', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareUnevenCollection(journal)
+    const reviewer = yield* assigned(journal, prepared.state, handoff)
+    const breaks = unevenFacts(reviewer, handoff, 'piece.txt', 'Breaks')
+    const returned = yield* reviewed(journal, reviewer, handoff, {
+      ...breaks,
+      outcomes: breaks.outcomes.map((outcome) => ({
+        ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part' as const, ...prepared.originalReference } },
+      })),
+    })
+    const words = projectTaskWords(returned.state, returned.state.tasks.get(handoff)!, null, yield* historyAt(journal))
+    expect(words).toContain(`reported at ${prepared.reportPosition}, Done at ${prepared.originalReference.doneIn}`)
+  })))))
+
+test('collectedReview preserves the original inputs after a cited return and subsequent part repair', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { repaired, original, originalInputs } = yield* prepareRepairedBranch(journal)
+    expect(Result.getOrThrow(collectedReview(repaired.state, yield* historyAt(journal), original))).toEqual(originalInputs)
+  })))))
+
+test('resolveResult returns the repaired file contents for the newer collection reference', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { repaired, repairedReference } = yield* prepareRepairedBranch(journal)
+    expect(resolveResult(repaired.state, yield* historyAt(journal), repairedReference)?.result).toMatchObject({
+      _tag: 'Attempt', files: [{ image: { contents: '7\nrepaired' } }, { image: { contents: '7\nrepaired' } }],
+    })
+  })))))
+
+test('a parent review reporting Holds with an unsourced quote on a file written by multiple parts is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { rootReviewer } = yield* prepareRepairedBranch(journal)
+    const samePath = unevenFacts(rootReviewer, taskKey, 'shared.txt', 'Holds')
+    expect(yield* Effect.result(reviewed(journal, rootReviewer, taskKey, samePath)))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(rootReviewer.read)).toEqual([])
+  })))))
+
+test('a parent review reporting Holds citing a superseded part reference after repair is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { rootReviewer, originalReference } = yield* prepareRepairedBranch(journal)
+    const samePath = unevenFacts(rootReviewer, taskKey, 'shared.txt', 'Holds')
+    const oldSource = {
+      ...samePath,
+      outcomes: samePath.outcomes.map((outcome) => ({
+        ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part' as const, ...originalReference } },
+      })),
+    }
+    expect(yield* Effect.result(reviewed(journal, rootReviewer, taskKey, oldSource)))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(rootReviewer.read)).toEqual([])
+  })))))
+
+test('a parent review reporting Holds pinned to the current repaired part reference moves the parent to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { rootReviewer, repairedReference, directDone } = yield* prepareRepairedBranch(journal)
+    const samePath = unevenFacts(rootReviewer, taskKey, 'shared.txt', 'Holds')
+    const pinned = {
+      ...samePath,
+      outcomes: samePath.outcomes.map((outcome) => ({
+        ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part' as const, ...repairedReference } },
+      })),
+    }
+    const done = yield* reviewed(journal, rootReviewer, taskKey, pinned)
+    expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', outcomes: pinned.outcomes })
+    expect(done.state.tasks.get(direct)).toEqual(directDone)
+    expect(done.state.tasks.get(handoff)?.phase._tag).toBe('Done')
+    expect(done.state.tasks.get(branchPiece)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
+  })))))
+
+test('a completed part projection does not embed a history property', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { rootReviewer } = yield* prepareRepairedBranch(journal)
+    expect(rootReviewer.tasks.get(branchPiece)).not.toHaveProperty('history')
+  })))))
+
+const prepareDirectTierReview = (journal: Journal, tier: 'Direction' | 'Standard') => Effect.gen(function* () {
+  const whole = tier === 'Direction'
+  const key = whole ? taskKey : direct
+  const sent = whole
+    ? (yield* send(journal, (yield* activateTasks(journal, (yield* create(journal)).state, unevenDirection)).read)).state
+    : yield* openUnevenBranches(journal)
+  const working = (yield* begin(journal, sent, key)).state
+  const reported = (yield* reportFiles(journal, working, key, ['direct.txt'], 1)).state
+  const queued = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const ready = yield* assigned(journal, queued, key)
+  return {
+    key,
+    sent,
+    ready,
+    higher: unevenEvidenceFor(tier, 'direct.txt'),
+    rule: unevenEvidenceFor('Rule', 'direct.txt'),
+  }
+})
+
+for (const tier of ['Direction', 'Standard'] as const) {
+  test(`direct work review omitting its Rule criterion is refused with InvalidEvidence — ${tier}`, () =>
+    withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const { key, sent, ready, higher } = yield* prepareDirectTierReview(journal, tier)
+      expect(taskReviewCriteria(sent, sent.tasks.get(key)!).map(({ _tag }) => _tag)).toEqual([tier, 'Rule'])
+      expect(yield* Effect.result(reviewed(journal, ready, key, { outcomes: [higher], findings: [] })))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+      expect(yield* journal.eventsAfter(ready.read)).toEqual([])
+    })))))
+
+  test(`direct work review reporting a breaking Rule returns the task to Working with Review feedback — ${tier}`, () =>
+    withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const { key, ready, higher, rule } = yield* prepareDirectTierReview(journal, tier)
+      const breakingRule = { ...rule, _tag: 'Breaks' as const }
+      const returned = yield* reviewed(journal, ready, key, { outcomes: [higher, breakingRule], findings: [] })
+      expect(returned.state.tasks.get(key)?.phase).toMatchObject({
+        _tag: 'Working', attempt: { feedback: { _tag: 'Review', breaks: [breakingRule] } },
+      })
+    })))))
+
+  test(`direct work review holding both its tier and its Rule moves the task to Done — ${tier}`, () =>
+    withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const { key, ready, higher, rule } = yield* prepareDirectTierReview(journal, tier)
+      const breakingRule = { ...rule, _tag: 'Breaks' as const }
+      const returned = yield* reviewed(journal, ready, key, { outcomes: [higher, breakingRule], findings: [] })
+      const repaired = (yield* reportFiles(journal, returned.state, key, ['direct.txt'], 1)).state
+      const queued = (yield* recordTaskCommands(journal, key, repaired.read, [])).state
+      const retry = yield* assigned(journal, queued, key)
+      const completed = yield* reviewed(journal, retry, key, { outcomes: [higher, rule], findings: [] })
+      expect(completed.state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Done', outcomes: [higher, rule] })
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(completed.state)
+    })))))
+}
+
+test('an unplaceable collected edit is refused instead of being dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openFreeUnevenPair(journal)
+    const firstDone = yield* finishUnevenPart(journal, opened, direct, ['shared.txt'], 1, 1, '7\n8')
+    const longer = yield* finishUnevenPart(journal, firstDone.state, handoff, ['shared.txt'], 1, 4, '7\n8\n9\n10')
+    expect(longer.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', result: { _tag: 'CollectedResults' } })
+    const reviewer = yield* assigned(journal, longer.state, taskKey)
+    const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, unevenFacts(reviewer, taskKey, 'shared.txt', 'Holds')))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    if (refused._tag !== 'Failure') throw new Error('Expected the unplaceable edit to be refused')
+    expect(refused.failure.why).toContain('Place every changed line')
+    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
+    expect(reviewer.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(reviewer)
+  })))))
+
+test('sender can drop a parent with only dropped parts', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openOrderedUnevenPair(journal)
+    const firstDropped = (yield* staffInput(journal, dropInput(opened, direct))).state
+    const secondDropped = (yield* staffInput(journal, dropInput(firstDropped, handoff))).state
+    const dropped = yield* ownerInput(journal, dropInput(secondDropped, taskKey))
+    expect(dropped.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+  })))))
+
+test('confirming a Review stop on a Requested parent review moves the parent to Dropped with no following events', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openOrderedUnevenPair(journal)
+    const firstDone = yield* finishUnevenPart(journal, opened, direct, ['first.txt'])
+    const mixed = (yield* staffInput(journal, dropInput(firstDone.state, handoff))).state
+    const assignment = yield* assigned(journal, mixed, taskKey)
+    const actor = reviewAs(assignment, taskLine(taskKey))
+    const request = yield* ownerInput(journal, dropInput(assignment, taskKey))
+    const closed = yield* submit(journal, {
+      ...taskLine(taskKey), read: request.state.read, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: actor.queuedIn, found: { _tag: 'Finished', evidence: [artifactQuote] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+    expect(closed.following).toEqual([])
+    expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+    expect(Result.getOrThrow(fold([closed.event, ...closed.following], request.state, journalGuidance(journal).snapshot()))).toEqual(closed.state)
+  })))))
+
+test('shared-checkout interference is presented to the task sender', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openOrderedUnevenPair(journal)
+    const working = (yield* begin(journal, opened, direct)).state
+    const raised = yield* staffInput(journal, {
+      ...taskLine(direct), read: working.read, move: 'raise',
+      input: { attempt: 1, reason: 'Interference', evidence: [simpleQuote('shared.txt')] },
+    })
+    expect(raised.state.tasks.get(direct)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'Interference' } })
+    const { step } = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
+    expect(step).toMatchObject({ for: 'Interference', subject: { task: { key: direct } } })
+  })))))
+
+test('a drop request over a stale parent collection is refused', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openOrderedUnevenPair(journal)
+    const firstDone = yield* finishUnevenPart(journal, opened, direct, ['left.txt'])
+    const secondDone = yield* finishUnevenPart(journal, firstDone.state, handoff, ['right.txt'])
+    const parentReview = yield* assigned(journal, secondDone.state, taskKey)
+    const target = parentReview.tasks.get(direct)!
+    const stalePhase = target.work._tag === 'Parent'
+      ? { _tag: 'Split' as const, feedback: { _tag: 'None' as const }, lastAttempt: { _tag: 'None' as const } }
+      : { _tag: 'Sent' as const, feedback: { _tag: 'None' as const }, previous: { _tag: 'None' as const },
+        lastAttempt: { _tag: 'None' as const } }
+    const stale: Project = {
+      ...parentReview,
+      tasks: new Map(parentReview.tasks).set(direct, {
+        ...target, phase: stalePhase, changedIn: EventNumber.make(Number(parentReview.read)),
+      } as Task),
+    }
+    const event = Schema.decodeUnknownSync(StoredEvent)({
+      line: 'Task', key: taskKey, from: 'Reviewing', move: 'drop', actor: { _tag: 'Human' },
+      number: EventNumber.make(Number(parentReview.read) + 1), read: parentReview.read,
+      at: new Date().toISOString(),
+      input: { why: 'The collection changed.', found: { _tag: 'None' } },
+    })
+    expect(applyEvent(stale, event, noHistory)).toMatchObject({
+      _tag: 'Failure', failure: { code: 'WrongMove' },
+    })
   })))))
