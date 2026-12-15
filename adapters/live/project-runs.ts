@@ -544,10 +544,16 @@ export const projectRuns = (
     answer: (session) => perform(() => answerLive(session)),
   }
   // The onboarding command already runs at the observed address (the host's own pane or
-  // thread), and the runner can read that address: opening proves Started and Watched.
+  // thread): resolving the address proves Started, and the runner's watch proves Watched only
+  // when it can read that pane or thread.
   const openingProbe = (): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> => Effect.gen(function* () {
-    yield* currentRunner(env)
-    const checks: readonly Of<typeof StaffCheck>[] = [{ _tag: 'Started' }, { _tag: 'Watched' }]
+    const address = yield* currentRunner(env)
+    const checks: Of<typeof StaffCheck>[] = [{ _tag: 'Started' }]
+    let watched: 'Done' | 'Unavailable' = 'Unavailable'
+    try {
+      watched = runnerFor(address, context).watch(Name.make('opening'), address)
+    } catch {}
+    if (watched === 'Done') checks.push({ _tag: 'Watched' })
     return checks
   })
   const trialProbe = (staff: Omit<Staff, 'checks'>, project: Project): readonly Of<typeof StaffCheck>[] => {
@@ -564,6 +570,7 @@ export const projectRuns = (
     })()
     if (operations === null) return []
     let address: Of<typeof EngineRunner> | null = null
+    let threadId: string | undefined
     const startedAt = Date.now()
     const waitFor = (test: () => boolean, attempts = 50) => {
       for (let index = 0; index < attempts; index += 1) {
@@ -574,10 +581,12 @@ export const projectRuns = (
       }
       return false
     }
+    let threadFailure: Error | null = null
     try {
       const token = Schema.decodeUnknownSync(ProjectCredential)(
         'run.' + key + '.' + randomBytes(32).toString('hex'))
-      const prompt = LaunchText.make('Aristoteles staff trial. Reply to a message with the marker it names, then stop.')
+      const prompt = LaunchText.make(
+        'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.')
       // A thread launch writes its private launch file under the run area, which may not
       // exist yet on a fresh project. A trial writes no run record beside it.
       mkdirSync(area, { mode: 0o700, recursive: true })
@@ -591,34 +600,50 @@ export const projectRuns = (
         project: journal.directory,
       })
       address = spawned
+      threadId = spawned._tag === 'Thread' ? String(spawned.thread) : undefined
       if (waitFor(() => {
         const observed = operations.observe(nameKey, spawned, undefined, undefined, undefined, undefined)
         return observed === 'Running' || observed === 'Paused'
       })) passed.add('Started')
-      if (waitFor(() => operations.watch(nameKey, spawned) === 'Done')) passed.add('Watched')
+      const watched = waitFor(() => operations.watch(nameKey, spawned) === 'Done')
+      if (watched) passed.add('Watched')
+      if (watched) {
+        try {
+          if (operations.answer(nameKey, spawned) === 'Done') passed.add('Answered')
+        } catch {}
+      }
+      let stopped = false
       try {
-        if (operations.answer(nameKey, spawned) === 'Done') passed.add('Answered')
+        stopped = operations.stopRequest(nameKey, spawned) === 'Done'
       } catch {}
-      try {
-        operations.stop(nameKey, spawned)
-        if (waitFor(() =>
-          operations.observe(nameKey, spawned, undefined, undefined, undefined, 'Ended') === 'Ended'))
-          passed.add('Stopped')
-      } catch {}
-      try {
-        const trialSession = {
-          _tag: 'Live',
-          key: trialSessionKey,
-          staff: staff.key,
-          staffedIn: EventNumber.make(0),
-          startedIn: EventNumber.make(0),
-          changedIn: EventNumber.make(0),
-          address: spawned,
-        } as const
-        const usage = readSessionUsage(trialSession, staff, dir, { env, since: startedAt, until: Date.now() })
-        if (usage._tag === 'Reported') passed.add('Metered')
-      } catch {}
-    } catch {} finally {
+      if (stopped) passed.add('Stopped')
+      if (spawned._tag === 'Thread') {
+        const settled = waitFor(() =>
+          operations.observe(nameKey, spawned, undefined, undefined, undefined, 'Ended') === 'Ended', 100)
+        if (!settled)
+          threadFailure = new Error(
+            `The staff trial T3 thread ${threadId ?? String(spawned.thread)} did not settle after the stop request.`)
+      }
+      if (threadFailure === null) {
+        try {
+          const trialSession = {
+            _tag: 'Live',
+            key: trialSessionKey,
+            staff: staff.key,
+            staffedIn: EventNumber.make(0),
+            startedIn: EventNumber.make(0),
+            changedIn: EventNumber.make(0),
+            address: spawned,
+          } as const
+          const usage = readSessionUsage(trialSession, staff, dir, { env, since: startedAt, until: Date.now() })
+          if (usage._tag === 'Reported') passed.add('Metered')
+        } catch {}
+      }
+    } catch (error) {
+      if (threadId !== undefined && threadFailure === null)
+        threadFailure = new Error(`The staff trial T3 thread ${threadId} could not complete: ${
+          error instanceof Error && error.message !== '' ? error.message : 'the trial failed.'}`)
+    } finally {
       if (address !== null) {
         try {
           operations.stop(nameKey, address)
@@ -628,6 +653,7 @@ export const projectRuns = (
         operations.cleanup(nameKey)
       } catch {}
     }
+    if (threadFailure !== null) throw threadFailure
     const order: readonly Of<typeof StaffCheck>[] = [
       { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
     ]
@@ -674,7 +700,12 @@ export const projectRuns = (
     staffProbe: {
       opening: openingProbe,
       trial: (staff: Omit<Staff, 'checks'>, project: Project): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> =>
-        Effect.sync(() => trialProbe(staff, project)),
+        Effect.try({
+          try: () => trialProbe(staff, project),
+          catch: (error) => refuse('Unavailable', Rationale.make(
+            error instanceof Error && error.message !== '' ? error.message
+              : 'The staff trial could not be ended.')),
+        }),
     },
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Every submission validates its exact moves under the lock before any side effect. The
