@@ -20,7 +20,7 @@ import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { assignProposalReview } from './proposal.ts'
-import { observeSession, readOpenProject, readProjectWithHistory } from './staff-session.ts'
+import { observeSession, readOpenProject, readProjectWithHistory, recordStaffCheck } from './staff-session.ts'
 
 const first = { line: 'Proposal', key: ProposalKey.make('proposal:first') } as const
 const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { actor: Effect.succeed(actor) })
@@ -350,6 +350,12 @@ test('the browser moves from the owner-ready direction to work under its bound h
     writeFileSync(join(directory, 'AGENTS.md'), approvedText)
     const staffed = yield* sharedStaffing(journal)
     const live = yield* startFixtureSession(journal, staffed)
+    let checked = live.state
+    for (const check of [{ _tag: 'Answered' }, { _tag: 'Stopped' }, { _tag: 'Metered' }] as const) {
+      const recorded = yield* recordStaffCheck(journal, checked, session.key, check)
+      if (!recorded) throw new Error(`Expected the host ${check._tag} check to record`)
+      checked = recorded.state
+    }
     const bootstrap = fakeBootstrap()
     const activate = projectActivationOperations(directory, journal, bootstrap.provider)
     const host = hostKey(1)
@@ -360,7 +366,7 @@ test('the browser moves from the owner-ready direction to work under its bound h
       yield* activate.acknowledge(host, bootstrap.nonces.get(host)!)
       })
     // An onboarding direction goes straight to the owner; there is no fresh review.
-    const drafted = yield* cliProposal(journal, live.state, ask(), staffAuthorityOf())
+    const drafted = yield* cliProposal(journal, checked, ask(), staffAuthorityOf())
     const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
     const proposal = submitted.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'WaitingForOwner') throw new Error('Missing owner-ready direction')
@@ -399,11 +405,17 @@ test('the browser moves from the owner-ready direction to work under its bound h
     ] as const) {
       yield* Effect.promise(() => page.getByRole('button', { name, exact: true }).click())
       yield* Effect.promise(() => page.getByRole('heading', { name: heading, exact: true }).waitFor())
+      if (name === 'Draft staff') {
+        const ready = page.locator('.staff-step .state', { hasText: 'Ready' })
+        yield* Effect.promise(() => ready.waitFor())
+        expect((yield* Effect.promise(() => ready.textContent()))?.trim()).toBe('Ready')
+      }
     }
     yield* Effect.promise(() => page.getByText('Activating starts the work.', { exact: true }).waitFor())
     const acceptStart = performance.now()
     yield* Effect.promise(() => page.getByRole('button', { name: 'Accept and activate', exact: true }).click())
-    yield* Effect.promise(() => page.locator('.board-page').waitFor())
+    yield* Effect.promise(() => page.locator('section[aria-label="Your turn"]')
+      .getByText('Nothing waits on you.', { exact: true }).waitFor())
     const timeToAccept = performance.now() - acceptStart
     expect(timeToAccept).toBeLessThan(1000)
     console.log(`Project browser: click-to-accepted ${timeToAccept.toFixed(1)} ms`)
