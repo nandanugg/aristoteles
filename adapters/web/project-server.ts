@@ -22,11 +22,13 @@ import { watchStopped } from './project-stop.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const html = readFileSync(join(import.meta.dir, 'app', 'index.html'), 'utf8')
-// The page's static files: the two stylesheets, the role icons and the terminal's vendor
-// scripts (loaded when the first terminal opens). xterm.js ships in node_modules.
+// The page's static assets: the two stylesheets, the alert chime, the role icons and the
+// terminal's vendor scripts (loaded when the first terminal opens). xterm.js ships in
+// node_modules.
 const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/onboarding.css': [join(import.meta.dir, 'app', 'onboarding.css'), 'text/css; charset=utf-8'],
   '/style.css': [join(import.meta.dir, 'app', 'style.css'), 'text/css; charset=utf-8'],
+  '/chime.wav': [join(import.meta.dir, 'app', 'chime.wav'), 'audio/wav'],
   '/vendor/role-icons.js': [join(import.meta.dir, 'vendor', 'role-icons.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.css': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), 'text/css; charset=utf-8'],
