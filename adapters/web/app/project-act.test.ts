@@ -87,6 +87,7 @@ const worker = Staff.make({
   subagents: { _tag: 'Present', count: SubagentCount.make(1), model: ModelName.make('test-model'), roles: [RoleKey.make('role:host')] },
   roles: [RoleKey.make('role:host')],
   subscription: SubscriptionKey.make('subscription:local'), why: why('The fixture staff.'),
+  checks: [{ _tag: 'Started' }],
 })
 const subscription = Schema.decodeUnknownSync(Subscription)({
   key: 'subscription:local', account: 'test', plan: 'fixed',

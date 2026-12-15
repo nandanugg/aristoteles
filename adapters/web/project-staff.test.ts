@@ -510,47 +510,48 @@ test('staff cards and session rows show the check pill: yellow count with open c
     const sessionsOf = (project: Project) => sessionList({ project, history, events, openTerminal: () => {} })
     let state = base
 
-    // No facts yet: every staff card and session row shows the derived yellow count, never a
-    // red or empty state, and the title names all five open checks. Three staffed role cards
-    // and two host sessions (the ended onboarding session and the live one) draw a pill.
-    const zero = staffCheckPills(viewOf(state))
-    expect(zero).toHaveLength(5)
-    for (const pill of zero) {
+    // Stored opening/trial checks are already present: the host has Started and Watched
+    // (two of five), the two trial-tested staff have Started (one of five). No pill shows 0.
+    const initial = staffCheckPills(viewOf(state))
+    expect(initial).toHaveLength(5)
+    const initialHost = initial.filter((pill) => pill.text === '2 of 5 checks')
+    expect(initialHost).toHaveLength(3)
+    for (const pill of initialHost) {
       const classes = pill.classes.split(/\s+/)
-      expect(pill.text).toBe('0 of 5 checks')
       expect(classes).toContain('partial')
       expect(classes).not.toContain('ready')
       expect(classes).not.toContain('reject')
-      expect(pill.title).toBe('Open checks: Started, Answered, Watched, Stopped, Metered')
+      expect(pill.title).toBe('Open checks: Answered, Stopped, Metered')
     }
+    expect(initial.filter((pill) => pill.text === '1 of 5 checks')).toHaveLength(2)
+    expect(initial.some((pill) => pill.text.includes('0 of 5'))).toBe(false)
 
-    // Two facts: the host card and its session rows show two of five, and the title names
-    // only the three open checks in their ruled order.
-    for (const tag of ['Started', 'Answered'] as const) {
-      const checked = yield* recordStaffCheck(journal, state, live.key, { _tag: tag })
-      if (checked === null) throw new Error('Expected a new staff check fact')
-      state = checked.state
-      events = yield* journal.eventsAfter(ReadPosition.make(0))
-    }
+    // A live check event adds Answered to the host's stored checks: three of five.
+    const answered = yield* recordStaffCheck(journal, state, live.key, { _tag: 'Answered' })
+    if (answered === null) throw new Error('Expected a new staff check fact')
+    state = answered.state
+    events = yield* journal.eventsAfter(ReadPosition.make(0))
+    // A check already stored at the opening is not recorded again.
+    expect(yield* recordStaffCheck(journal, state, live.key, { _tag: 'Started' })).toBeNull()
     const partial = staffCheckPills(viewOf(state))
-    const partialHost = partial.filter((pill) => pill.text === '2 of 5 checks')
+    const partialHost = partial.filter((pill) => pill.text === '3 of 5 checks')
     expect(partialHost).toHaveLength(3)
     for (const pill of partialHost) {
       expect(pill.classes.split(/\s+/)).toContain('partial')
-      expect(pill.title).toBe('Open checks: Watched, Stopped, Metered')
+      expect(pill.title).toBe('Open checks: Stopped, Metered')
     }
-    expect(partial.filter((pill) => pill.text === '0 of 5 checks')).toHaveLength(2)
+    expect(partial.filter((pill) => pill.text === '1 of 5 checks')).toHaveLength(2)
     const partialSessions = staffCheckPills(sessionsOf(state))
     expect(partialSessions).toHaveLength(2)
     for (const pill of partialSessions) {
-      expect(pill.text).toBe('2 of 5 checks')
+      expect(pill.text).toBe('3 of 5 checks')
       expect(pill.classes.split(/\s+/)).toContain('partial')
-      expect(pill.title).toBe('Open checks: Watched, Stopped, Metered')
+      expect(pill.title).toBe('Open checks: Stopped, Metered')
     }
 
-    // All five facts: the host card and its session rows turn green Ready, while the other
-    // staff keep their yellow zero count.
-    for (const tag of ['Watched', 'Stopped', 'Metered'] as const) {
+    // All five facts: the host card and its session rows turn green Ready, while the trial
+    // staff keep their yellow one-of-five count.
+    for (const tag of ['Stopped', 'Metered'] as const) {
       const checked = yield* recordStaffCheck(journal, state, live.key, { _tag: tag })
       if (checked === null) throw new Error('Expected a new staff check fact')
       state = checked.state
@@ -565,7 +566,8 @@ test('staff cards and session rows show the check pill: yellow count with open c
       expect(classes).not.toContain('partial')
       expect(pill.title).toBe('All five checks recorded')
     }
-    expect(done.filter((pill) => pill.text === '0 of 5 checks')).toHaveLength(2)
+    expect(done.filter((pill) => pill.text === '1 of 5 checks')).toHaveLength(2)
+    expect(done.some((pill) => pill.text.includes('0 of 5'))).toBe(false)
     const readySessions = staffCheckPills(sessionsOf(state))
     expect(readySessions).toHaveLength(2)
     for (const pill of readySessions) {
