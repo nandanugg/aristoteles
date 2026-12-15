@@ -9,7 +9,6 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptDirection, activateTasks, artifactQuote, draftFor, resultInput } from '../../../../src/store/task.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import {
@@ -89,7 +88,7 @@ for (const kind of kinds) test('artifact admission replays ' + kind + ' witness 
           const opened = yield* create(journal)
           const active = yield* activateTasks(journal, opened.state, directed(currentArtifacts),
             [Name.make('Source'), Name.make('Report'), Name.make('Archive')])
-          project = (yield* startWork(journal, active)).state
+          project = active
           expectConsistent(project)
           break
         }
@@ -266,14 +265,9 @@ const finishTask = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
 test('Project.next is refused after activation, and a direction acceptance adds an artifact without replacing the set', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const active = yield* activated(journal)
+    const started = yield* activated(journal)
+    expect(started.phase._tag).toBe('Started')
     const next = { files: approvedFiles }
-    const refusedActive = yield* Effect.result(ownerInput(journal, {
-      read: active.read, line: 'Project', move: 'next', input: next,
-    }))
-    if (refusedActive._tag !== 'Failure') throw new Error('Project.next must be refused on Active')
-    expect(refusedActive.failure.code).toBe('WrongMove')
-    const started = (yield* startWork(journal, active)).state
     const refusedStarted = yield* Effect.result(ownerInput(journal, {
       read: started.read, line: 'Project', move: 'next', input: next,
     }))
@@ -283,7 +277,7 @@ test('Project.next is refused after activation, and a direction acceptance adds 
     const v2 = directed([...declared.artifacts, ledger])
     const accepted = yield* acceptDirection(journal, started, v2, latestAccepted(started))
     const phase = accepted.phase
-    if (phase._tag !== 'Active' && phase._tag !== 'Started') throw new Error('The project stays open')
+    if (phase._tag !== 'Started') throw new Error('The project stays open')
     expect(phase.artifacts).toContain(Name.make('Source'))
     expect(phase.artifacts).toContain(Name.make('Report'))
     expect(phase.artifacts).toContain(Name.make('Ledger'))
@@ -323,7 +317,7 @@ test('a direction acceptance removing an artifact rechecks Done work using it an
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     // Verdict 1: Holds settles the removed-artifact recheck to Done under v3.
     const journal = yield* open(path)
-    const started = (yield* startWork(journal, (yield* activated(journal)))).state
+    const started = yield* activated(journal)
     const v2 = directed([...declared.artifacts, ledger])
     const afterAdd = yield* acceptDirection(journal, started, v2, latestAccepted(started))
     const { key, project } = yield* nameArtifact(journal, afterAdd, 'Report')
@@ -334,7 +328,7 @@ test('a direction acceptance removing an artifact rechecks Done work using it an
     const v3 = directed([...declared.artifacts, ledger].filter(({ name }) => name !== 'Report'))
     const accepted = yield* acceptDirection(journal, done, v3, latestAccepted(done))
     const phase = accepted.phase
-    if (phase._tag !== 'Active' && phase._tag !== 'Started') throw new Error('The project stays open')
+    if (phase._tag !== 'Started') throw new Error('The project stays open')
     expect(phase.artifacts).toContain(Name.make('Source'))
     expect(phase.artifacts).toContain(Name.make('Ledger'))
     const rechecked = accepted.tasks.get(key)?.phase
@@ -350,7 +344,7 @@ test('a direction acceptance removing an artifact rechecks Done work using it an
 test('a removed-artifact recheck settles to Breaks, rework raises WrongTask, and the owner drops it', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const started = (yield* startWork(journal, (yield* activated(journal)))).state
+    const started = yield* activated(journal)
     const v2 = directed([...declared.artifacts, ledger])
     const afterAdd = yield* acceptDirection(journal, started, v2, latestAccepted(started))
     const { key, project } = yield* nameArtifact(journal, afterAdd, 'Report')
@@ -392,8 +386,7 @@ test('a removed-artifact recheck settles to Breaks, rework raises WrongTask, and
 test('a Read artifact is refused for a write even when the owner approves it', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const active = yield* activate(journal, ['Source'])
-    const started = (yield* startWork(journal, active)).state
+    const started = yield* activate(journal, ['Source'])
     const { key, project } = yield* nameArtifact(journal, started, 'Source')
     // A write result names its Read artifact and cites it: the write itself is refused.
     const report = { ...resultInput(project.read, 7, 1), key }

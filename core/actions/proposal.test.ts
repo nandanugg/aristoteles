@@ -20,7 +20,7 @@ import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { assignProposalReview } from './proposal.ts'
-import { observeSession, readOpenProject, readProjectWithHistory } from './staff-session.ts'
+import { observeSession, readOpenProject, readProjectWithHistory, recordStaffCheck } from './staff-session.ts'
 
 const first = { line: 'Proposal', key: ProposalKey.make('proposal:first') } as const
 const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { actor: Effect.succeed(actor) })
@@ -250,7 +250,7 @@ test('only the owner changes a responsibility, which takes effect after review a
       (state, event) => Result.getOrThrow(applyEvent(state, event, history)), reviewed.state)
     expect(String(responsibilityOf(acceptedOnly, hostRole(acceptedOnly).key)?.value.summary.lead)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
-      { line: 'Project', from: 'Active', move: 'apply', input: { proposal: first.key } },
+      { line: 'Project', from: 'Started', move: 'apply', input: { proposal: first.key } },
     ])
     expect(acceptedOnly).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
@@ -350,6 +350,12 @@ test('the browser moves from the owner-ready direction to work under its bound h
     writeFileSync(join(directory, 'AGENTS.md'), approvedText)
     const staffed = yield* sharedStaffing(journal)
     const live = yield* startFixtureSession(journal, staffed)
+    let checked = live.state
+    for (const check of [{ _tag: 'Answered' }, { _tag: 'Stopped' }, { _tag: 'Metered' }] as const) {
+      const recorded = yield* recordStaffCheck(journal, checked, session.key, check)
+      if (!recorded) throw new Error(`Expected the host ${check._tag} check to record`)
+      checked = recorded.state
+    }
     const bootstrap = fakeBootstrap()
     const activate = projectActivationOperations(directory, journal, bootstrap.provider)
     const host = hostKey(1)
@@ -360,13 +366,13 @@ test('the browser moves from the owner-ready direction to work under its bound h
       yield* activate.acknowledge(host, bootstrap.nonces.get(host)!)
       })
     // An onboarding direction goes straight to the owner; there is no fresh review.
-    const drafted = yield* cliProposal(journal, live.state, ask(), staffAuthorityOf())
+    const drafted = yield* cliProposal(journal, checked, ask(), staffAuthorityOf())
     const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
     const proposal = submitted.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'WaitingForOwner') throw new Error('Missing owner-ready direction')
     const launch = launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const built = yield* Effect.promise(() => Bun.build({
-      entrypoints: [resolve(import.meta.dir, '../../test/browser/project-onboarding.page.ts')], target: 'browser',
+      entrypoints: [resolve(import.meta.dir, '../../adapters/web/app/project-main.ts')], target: 'browser',
     }))
     if (!built.success || !built.outputs[0]) throw new Error('Could not bundle the project page')
     const script = built.outputs[0]
@@ -375,13 +381,14 @@ test('the browser moves from the owner-ready direction to work under its bound h
       fetch: (request) => {
         const url = new URL(request.url)
         switch (url.pathname) {
-          case '/': return new Response('<!doctype html><main></main><script type="module" src="/app.js"></script>',
+          case '/': return new Response('<!doctype html><div id="app"></div><script type="module" src="/app.js"></script>',
             { headers: { 'content-type': 'text/html' } })
+          case '/health': return Response.json({ name: 'test', status: 'ok' })
           case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript' } })
-          case '/snapshot': return Effect.runPromise(projectSnapshot(journal))
-          case '/events': return Effect.runPromise(projectEvents(journal, ReadPosition.make(Number(url.searchParams.get('after')))))
-          case '/submissions': return Effect.runPromise(projectSubmission(journal, request, launch, runActivation).pipe(auth(ownerAuthority)))
-          case '/activation-files': return Effect.runPromise(projectActivationApproval(journal, directory).pipe(auth(ownerAuthority)))
+          case '/api/project/snapshot': return Effect.runPromise(projectSnapshot(journal))
+          case '/api/project/events': return Effect.runPromise(projectEvents(journal, ReadPosition.make(Number(url.searchParams.get('after')))))
+          case '/api/project/submissions': return Effect.runPromise(projectSubmission(journal, request, launch, runActivation).pipe(auth(ownerAuthority)))
+          case '/api/project/activation-files': return Effect.runPromise(projectActivationApproval(journal, directory).pipe(auth(ownerAuthority)))
           default: return new Response(null, { status: 404 })
         }
       },
@@ -389,19 +396,37 @@ test('the browser moves from the owner-ready direction to work under its bound h
     const browser = yield* Effect.acquireRelease(Effect.promise(() => chromium.launch()), (browser) => Effect.promise(() => browser.close()))
     const page = yield* Effect.promise(() => browser.newPage())
     yield* Effect.promise(() => page.goto(server.url.href))
-    const card = page.locator('[id="proposal:first"]')
     yield* Effect.promise(() => page.getByRole('region', { name: 'Directions', exact: true }).waitFor())
-    yield* Effect.promise(() => card.getByText('Ready', { exact: true }).waitFor())
-    yield* Effect.promise(() => page.getByRole('tab', { name: 'Activation', exact: true }).click())
+    for (const [name, heading] of [
+      ['Draft roles', '2. Roles'],
+      ['Draft staff', '3. Staff'],
+      ['Draft the workflow', '4. Workflow'],
+      ['Review everything', '5. Activate'],
+    ] as const) {
+      yield* Effect.promise(() => page.getByRole('button', { name, exact: true }).click())
+      yield* Effect.promise(() => page.getByRole('heading', { name: heading, exact: true }).waitFor())
+      if (name === 'Draft staff') {
+        const ready = page.locator('.staff-step .state', { hasText: 'Ready' })
+        yield* Effect.promise(() => ready.waitFor())
+        expect((yield* Effect.promise(() => ready.textContent()))?.trim()).toBe('Ready')
+      }
+    }
+    yield* Effect.promise(() => page.getByText('Activating starts the work.', { exact: true }).waitFor())
     const acceptStart = performance.now()
     yield* Effect.promise(() => page.getByRole('button', { name: 'Accept and activate', exact: true }).click())
-    yield* Effect.promise(() => page.getByRole('button', { name: 'Start work', exact: true }).waitFor())
+    yield* Effect.promise(() => page.locator('section[aria-label="Your turn"]')
+      .getByText('Nothing waits on you.', { exact: true }).waitFor())
     const timeToAccept = performance.now() - acceptStart
     expect(timeToAccept).toBeLessThan(1000)
     console.log(`Project browser: click-to-accepted ${timeToAccept.toFixed(1)} ms`)
-    yield* Effect.promise(() => page.getByRole('button', { name: 'Start work', exact: true }).click())
-    yield* Effect.promise(() => page.getByText('Step · Work is open.').waitFor())
-    const afterWork = yield* readOpenProject(journal)
+    // Accept and activate starts work: the project is Started with its bound host, with no
+    // separate Start work owner control.
+    let afterWork = yield* readOpenProject(journal)
+    const deadline = Date.now() + 5000
+    while (afterWork.phase._tag !== 'Started' && Date.now() < deadline) {
+      yield* Effect.promise(() => Bun.sleep(25))
+      afterWork = yield* readOpenProject(journal)
+    }
     expect(afterWork.phase).toMatchObject({ _tag: 'Started', startedIn: expect.any(Number) })
     expect(boundHostSession(afterWork)?.key).toBe(host)
   }))),

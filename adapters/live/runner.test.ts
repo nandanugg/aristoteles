@@ -8,7 +8,7 @@ import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { Address, LaunchText, Markdown, Name, Rationale, ReadPosition, StaffSessionKey, staffedIn, runnerId, type Staff } from '../../core/schema/project.ts'
 import { open, staff as probeStaff, ownerInput, staffInput, startSession } from '../../src/store/project.probe.ts'
-import { agree, hostKey, readyActivation, startWork } from '../../src/store/project-activation.probe.ts'
+import { agree, hostKey, readyActivation } from '../../src/store/project-activation.probe.ts'
 import { draftFor } from '../../src/store/task.probe.ts'
 import { sendTask } from '../../core/actions/task.ts'
 import { Authority } from '../../core/actions/project.ts'
@@ -315,7 +315,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
     yield* fixture.operations.reserve(hostKey1)
     yield* fixture.operations.spawn
     const acked = yield* fixture.operations.acknowledge(hostKey1, fixture.nonces.get(hostKey1)!)
-    const started = yield* startWork(fixture.journal, acked.state)
+    const started = acked
     const hostLive = started.state.sessions.get(hostKey1)
     if (hostLive?._tag !== 'Live') throw new Error('Expected the host pane')
     const task = TaskKey.make('task:thread-stop')

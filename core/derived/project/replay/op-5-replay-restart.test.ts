@@ -10,7 +10,6 @@ import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -136,16 +135,15 @@ test('groupReportRestart releases the whole group when the serving child dies an
       staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
       subscriptions: new Map([[subscription.key, subscription]]),
     })
-    const active = yield* activateTasks(journal, staffed, staged)
-    const started = yield* startWork(journal, active)
-    const live = started.state.sessions.get(session.key)
+    const started = yield* activateTasks(journal, staffed, staged)
+    const live = started.sessions.get(session.key)
     if (live?._tag !== 'Live') throw new Error('Missing bound host session')
     const ra1 = TaskKey.make('task:group-ra1')
     const ra2 = TaskKey.make('task:group-ra2')
     const rb = TaskKey.make('task:group-rb')
     const parent = TaskKey.make('task:group-parent')
-    let state = (yield* ownerInput(journal, { read: started.state.read, ...line(parent), move: 'open',
-      input: partition([ra1, ra2], started.state, parent) })).state
+    let state = (yield* ownerInput(journal, { read: started.read, ...line(parent), move: 'open',
+      input: partition([ra1, ra2], started, parent) })).state
     state = yield* queued(journal, state, ra1, live)
     state = (yield* send(journal, state.read, rb, host, maker)).state
     state = yield* queued(journal, state, rb, live)

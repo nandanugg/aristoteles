@@ -269,7 +269,7 @@ test('work <command> prints its short guide with its output, and --noguide print
       },
       staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'],
         subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: ['role:host'] },
-        model: 'test-model', launch: 'sleep 1', why: 'The host runs the project.', subscription: 'subscription:local' },
+        model: 'test-model', launch: 'sleep 1', brief: { _tag: 'None' }, why: 'The host runs the project.', subscription: 'subscription:local' },
       subscription: { key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
         sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
     }
@@ -312,18 +312,22 @@ test('an interposed --on value leaves the command and its guide intact', async (
     const added = yield* create(journal)
     return (yield* activateTasks(journal, added.state)).read
   })))
+  const question = (key) => Bun.YAML.stringify({ key, owner: { _tag: 'Project' },
+    text: 'What now?', expects: { _tag: 'ShortAnswer' } })
   try {
     const guided = join(dir, '.work', 'guided')
     const read = await ready(guided)
-    const started = run(['project', '--on', String(read), 'start', '--project=guided'], dir, { tty: true, env: { } })
-    expect(started.code).toBe(0)
-    expect(started.out).toContain('Committed event')
-    expect(started.out).toContain('[guide live-work]')
+    writeFileSync(join(dir, 'question.yaml'), question('question:interposed'))
+    const asked = run(['question', '--on', String(read), 'owner', '--file=question.yaml'], dir, { tty: true, env: { } })
+    expect(asked.code).toBe(0)
+    expect(asked.out).toContain('Committed event')
+    expect(asked.out).toContain('[guide live-work]')
     // A separate repository folder: this test is about the guide, not shared guidance.
     other = project()
     const silentDb = join(other, '.work', 'silent')
     const silentRead = await ready(silentDb)
-    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide', '--project=silent'], other,
+    writeFileSync(join(other, 'question.yaml'), question('question:silent'))
+    const silent = run(['question', '--on', String(silentRead), '--noguide', 'owner', '--file=question.yaml'], other,
       { tty: true, env: { } })
     expect(silent.code).toBe(0)
     expect(silent.out).toContain('Committed event')

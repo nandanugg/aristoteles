@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
@@ -47,7 +46,7 @@ const report = (journal: Journal, state: Project, key: typeof TaskKey.Type, file
     })),
   } })
 const openChain = (journal: Journal, value: Direction, keys: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, value)
   const { key, ...draft } = draftFor(active)
   let state = (yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: plan(keys[0]!),

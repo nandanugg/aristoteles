@@ -11,7 +11,6 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
@@ -88,7 +87,7 @@ const finish = (journal: Journal, project: Project, key: Of<typeof TaskKey>, res
 })
 const openHandoff = (journal: Journal, after: readonly Of<typeof TaskKey>[]) => Effect.gen(function* () {
   const staffed = yield* sharedStaffing(journal)
-  const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, pairedDirection))).state
+  const active = yield* activateTasks(journal, staffed, pairedDirection)
   const live = (yield* launchStaff(journal, active, 1, 2)).state
   const worker = live.sessions.get(workerKey)
   if (worker?._tag !== 'Live') throw new Error('Expected the maker session')
@@ -168,7 +167,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const openParent = (journal: Journal, project: Project, key: Of<typeof TaskKey>, partition: ReturnType<typeof plan>) =>
   Effect.gen(function* () {

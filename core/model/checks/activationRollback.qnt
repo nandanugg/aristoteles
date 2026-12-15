@@ -25,12 +25,12 @@ module activationRollbackCase {
     val record = commit(withHost, true)
     all {
       state.record.phase == Activating, state.record.file == Marked,
-      record.phase == Active,
+      record.phase == Started,
       state' = { ...state, record: record }
     }
   }
   action cancel = all {
-    Set(Activating, Active).contains(state.record.phase),
+    Set(Activating, Started).contains(state.record.phase),
     state' = { ...state, record: rollback(state.record),
       askedAfterCommit: state.askedAfterCommit or state.record.binding > 0 }
   }
@@ -49,7 +49,7 @@ module activationRollbackCase {
   action step = any { markFile, editFile, launchHost, activate, cancel, restoreFile, crashDuringCleanup, finishCleanup,
     state' = state }
   val Safety = (state.edited implies state.record.file == Newer) and
-    (state.askedAfterCommit implies state.record.phase == Active and state.record.binding == 1) and
+    (state.askedAfterCommit implies state.record.phase == Started and state.record.binding == 1) and
     (state.finished implies state.record.phase == Onboarding and state.record.alive == Set())
   val Success = state.finished and state.restored and state.record.file == Approved
   val Fault = state.finished and state.interrupted and state.edited

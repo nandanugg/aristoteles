@@ -6,7 +6,6 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
 import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { sharedStaffing, maker } from '../../../../src/store/staff-session.probe.ts'
 import {
@@ -57,7 +56,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
   })
   const staffed = yield* sharedStaffing(journal)
   const active = yield* activateTasks(journal, staffed, selected)
-  const running = (yield* startWork(journal, active)).state
+  const running = active
   return (yield* startSession(journal, running, {
     key: makerSession.key, staff: makerSession.staff, address: makerSession.address, staffedIn: staffedIn(running),
   })).state

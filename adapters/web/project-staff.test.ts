@@ -20,14 +20,14 @@ import {
 import { maker } from '../../src/store/staff-session.probe.ts'
 import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { startWork } from '../../src/store/project-activation.probe.ts'
 import {
   activateTasks, commandOutcomes, promptDirection, resultInput, send, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
   Address, Direction, ProposalKey, Rationale, ReadPosition, Staff, StaffingPlan, StaffSessionKey, TaskKey,
-  staffedIn, type LiveSession, type Of, type Project } from '../../core/schema/project.ts'
+  guidanceOfProject, rememberProjectGuidance, staffCheckOrder, staffedIn, type LiveSession, type Of, type Project,
+} from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
   withJournal(async (path) => {
@@ -86,11 +86,10 @@ const ready = (path: string) => Effect.gen(function* () {
     staff: new Map([[hostStaff.key, hostStaff], [pipelineStaff.key, pipelineStaff], [queueStaff.key, queueStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, staged)
-  const started = yield* startWork(journal, active)
-  const live = started.state.sessions.get(session.key)
+  const started = yield* activateTasks(journal, staffed, staged)
+  const live = started.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
-  return { journal, project: started.state, live }
+  return { journal, project: started, live }
 })
 
 // A factory returns the component's own node; a test that reads the rendered page calls the
@@ -501,20 +500,22 @@ test('staff cards show subagents Present count, subagent model and the model for
   })))),
 )
 
-test('staff cards and session rows show the check pill: yellow count with open checks, green Ready at five', () =>
+test('staff cards and session rows show the check pill: partial count with open checks, Ready when every check is recorded', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const { history } = yield* readProjectWithHistory(journal)
+    const total = staffCheckOrder.length
     let events = yield* journal.eventsAfter(ReadPosition.make(0))
     const viewOf = (project: Project) => staffView({ project, history, events, openTerminal: () => {} })
     const sessionsOf = (project: Project) => sessionList({ project, history, events, openTerminal: () => {} })
     let state = base
 
-    // Stored opening/trial checks are already present: the host has Started and Watched
-    // (two of five), the two trial-tested staff have Started (one of five). No pill shows 0.
+    // Stored opening/trial checks are already present: the host has Started and Watched,
+    // the two trial-tested staff have Started. No pill shows a zero count.
     const initial = staffCheckPills(viewOf(state))
-    expect(initial).toHaveLength(5)
-    const initialHost = initial.filter((pill) => pill.text === '2 of 5 checks')
+    const initialHost = initial.filter((pill) => pill.text === `2 of ${total} checks`)
+    const initialTrial = initial.filter((pill) => pill.text === `1 of ${total} checks`)
+    expect(initial).toHaveLength(initialHost.length + initialTrial.length)
     expect(initialHost).toHaveLength(3)
     for (const pill of initialHost) {
       const classes = pill.classes.split(/\s+/)
@@ -523,10 +524,10 @@ test('staff cards and session rows show the check pill: yellow count with open c
       expect(classes).not.toContain('reject')
       expect(pill.title).toBe('Open checks: Answered, Stopped, Metered')
     }
-    expect(initial.filter((pill) => pill.text === '1 of 5 checks')).toHaveLength(2)
-    expect(initial.some((pill) => pill.text.includes('0 of 5'))).toBe(false)
+    expect(initialTrial).toHaveLength(2)
+    expect(initial.some((pill) => pill.text.includes('0 of'))).toBe(false)
 
-    // A live check event adds Answered to the host's stored checks: three of five.
+    // A live check event adds Answered to the host's stored checks.
     const answered = yield* recordStaffCheck(journal, state, live.key, { _tag: 'Answered' })
     if (answered === null) throw new Error('Expected a new staff check fact')
     state = answered.state
@@ -534,23 +535,23 @@ test('staff cards and session rows show the check pill: yellow count with open c
     // A check already stored at the opening is not recorded again.
     expect(yield* recordStaffCheck(journal, state, live.key, { _tag: 'Started' })).toBeNull()
     const partial = staffCheckPills(viewOf(state))
-    const partialHost = partial.filter((pill) => pill.text === '3 of 5 checks')
+    const partialHost = partial.filter((pill) => pill.text === `3 of ${total} checks`)
     expect(partialHost).toHaveLength(3)
     for (const pill of partialHost) {
       expect(pill.classes.split(/\s+/)).toContain('partial')
       expect(pill.title).toBe('Open checks: Stopped, Metered')
     }
-    expect(partial.filter((pill) => pill.text === '1 of 5 checks')).toHaveLength(2)
+    expect(partial.filter((pill) => pill.text === `1 of ${total} checks`)).toHaveLength(2)
     const partialSessions = staffCheckPills(sessionsOf(state))
     expect(partialSessions).toHaveLength(2)
     for (const pill of partialSessions) {
-      expect(pill.text).toBe('3 of 5 checks')
+      expect(pill.text).toBe(`3 of ${total} checks`)
       expect(pill.classes.split(/\s+/)).toContain('partial')
       expect(pill.title).toBe('Open checks: Stopped, Metered')
     }
 
-    // All five facts: the host card and its session rows turn green Ready, while the trial
-    // staff keep their yellow one-of-five count.
+    // Every StaffCheck member: the host card and its session rows turn green Ready, while
+    // the trial staff keep their yellow partial count.
     for (const tag of ['Stopped', 'Metered'] as const) {
       const checked = yield* recordStaffCheck(journal, state, live.key, { _tag: tag })
       if (checked === null) throw new Error('Expected a new staff check fact')
@@ -564,10 +565,10 @@ test('staff cards and session rows show the check pill: yellow count with open c
       const classes = pill.classes.split(/\s+/)
       expect(classes).toContain('ready')
       expect(classes).not.toContain('partial')
-      expect(pill.title).toBe('All five checks recorded')
+      expect(pill.title).toBe(`All ${total} checks recorded`)
     }
-    expect(done.filter((pill) => pill.text === '1 of 5 checks')).toHaveLength(2)
-    expect(done.some((pill) => pill.text.includes('0 of 5'))).toBe(false)
+    expect(done.filter((pill) => pill.text === `1 of ${total} checks`)).toHaveLength(2)
+    expect(done.some((pill) => pill.text.includes('0 of'))).toBe(false)
     const readySessions = staffCheckPills(sessionsOf(state))
     expect(readySessions).toHaveLength(2)
     for (const pill of readySessions) {
@@ -576,6 +577,29 @@ test('staff cards and session rows show the check pill: yellow count with open c
     }
   })))),
 )
+
+test('a staff with no check facts renders no pill on the staff view or its session rows', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base } = yield* ready(path)
+    const { history } = yield* readProjectWithHistory(journal)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const guidance = new Map(guidanceOfProject(base))
+    for (const [key, value] of guidance) {
+      if (value._tag !== 'Staffing') continue
+      const staff = new Map([...value.staff].map(([staffKey, member]) => [
+        staffKey, { ...member, checks: [] } as unknown as Staff,
+      ]))
+      guidance.set(key, { ...value, staff })
+    }
+    const project = rememberProjectGuidance({ ...base }, guidance)
+    for (const view of [
+      staffView({ project, history, events, openTerminal: () => {} }),
+      sessionList({ project, history, events, openTerminal: () => {} }),
+    ]) {
+      expect(staffCheckPills(view)).toEqual([])
+      expect(renderedText(view)).not.toContain('0 of')
+    }
+  })))))
 
 test('the staff check pill styles Ready green and the derived count yellow, never red', () => {
   const css = readFileSync(join(import.meta.dir, 'app', 'style.css'), 'utf8')
@@ -588,5 +612,14 @@ test('the staff check pill styles Ready green and the derived count yellow, neve
   expect(ready).toContain('var(--accept-tint)')
   expect(ready).not.toContain('--reject')
   expect(css).toMatch(/\.staff-sessions \.staff-check\s*\{[^}]*flex:\s*none/)
+  const onboarding = readFileSync(join(import.meta.dir, 'app', 'onboarding.css'), 'utf8')
+  const onboardingPartial = onboarding.match(/\.onboarding-next \.state\.partial\s*\{([^}]*)\}/)?.[1] ?? ''
+  expect(onboardingPartial).toContain('var(--amber)')
+  expect(onboardingPartial).toContain('var(--amber-tint)')
+  expect(onboardingPartial).not.toContain('--reject')
+  const onboardingReady = onboarding.match(/\.onboarding-next \.state\.ready\s*\{([^}]*)\}/)?.[1] ?? ''
+  expect(onboardingReady).toContain('var(--accept)')
+  expect(onboardingReady).toContain('var(--accept-tint)')
+  expect(onboardingReady).not.toContain('--reject')
 })
 

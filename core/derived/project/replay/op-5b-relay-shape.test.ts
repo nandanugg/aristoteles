@@ -7,7 +7,7 @@ import { RelayedActDraft, Submission } from '../../../schema/project.ts'
 // impossible pair at decode rather than admitting it to the fold.
 
 const decode = Schema.decodeUnknownResult(RelayedActDraft, { onExcessProperty: 'error' })
-const direct = { key: 'act:start', words: 'Start the work.', move: { _tag: 'Start' } } as const
+const direct = { key: 'act:retry', words: 'Try the work again.', move: { _tag: 'TryAgain', task: 'task:sample' } } as const
 const ask = { key: 'act:drop', words: 'Drop it.', move: { _tag: 'Drop', task: 'task:sample', why: 'Stopped.', found: { _tag: 'None' } } } as const
 const partition = {
   why: 'Divide the work.', reviewFit: 'Both parts are small.', parts: [{
@@ -37,16 +37,16 @@ test('the split move decodes only with its own judgement', () => {
 
 test('the submission wire refuses the impossible pair before the fold', () => {
   const wire = (input: object) => ({
-    read: 1, line: 'Act', key: 'act:start', move: 'relay', input,
+    read: 1, line: 'Act', key: 'act:retry', move: 'relay', input,
   })
   const refused = Schema.decodeUnknownResult(Submission, { onExcessProperty: 'error' })(
-    wire({ words: 'Start the work.', move: { _tag: 'Start' }, risk: { _tag: 'Direct' } }))
+    wire({ words: 'Try the work again.', move: { _tag: 'TryAgain', task: 'task:sample' }, risk: { _tag: 'Direct' } }))
   expect(Result.isFailure(refused)).toBe(true)
   const unjudged = Schema.decodeUnknownResult(Submission, { onExcessProperty: 'error' })(
     wire({ words: 'Split it.', move: { _tag: 'Split', task: 'task:parent', partition } }))
   expect(Result.isFailure(unjudged)).toBe(true)
   expect(Result.isSuccess(Schema.decodeUnknownResult(Submission, { onExcessProperty: 'error' })(
-    wire({ words: 'Start the work.', move: { _tag: 'Start' } })))).toBe(true)
+    wire({ words: 'Try the work again.', move: { _tag: 'TryAgain', task: 'task:sample' } })))).toBe(true)
 })
 
 test('a valid act keeps its checked wire shape', () => {

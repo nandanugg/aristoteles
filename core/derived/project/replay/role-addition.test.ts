@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { acceptDirection, activateTasks, send } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal,
@@ -39,8 +38,8 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = yield* create(journal)
-    const active = yield* startWork(journal, yield* activateTasks(journal, created.state))
-    const live = yield* startFixtureSession(journal, active.state)
+    const active = yield* activateTasks(journal, created.state)
+    const live = yield* startFixtureSession(journal, active)
     let state = live.state
     let added = false
     let sentNew = false

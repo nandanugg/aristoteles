@@ -3,7 +3,6 @@ import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { cliProposal, direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send, toWorking } from '../../../../src/store/task.probe.ts'
@@ -21,7 +20,7 @@ import { picked } from './itf.probe.ts'
 const partition = (journal: Journal) => Effect.gen(function* () {
   const value = Schema.decodeUnknownSync(Direction)({ ...direction, standards: [],
     ...stagesAndRelations(direction, ['First', 'Second'].map((name) => ({ name, role: direction.stages[0]!.role }))) })
-  const before = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
+  const before = yield* activateTasks(journal, (yield* create(journal)).state, value)
   const { key, ...draft } = draftFor(before)
   const parts = ['left', 'right'].map((name) => ({
     task: 'task:' + name, name, summary: { lead: 'Do this part.', points: ['Do this part.'] }, brief: 'Do this part.', reviewer: 'role:pipeline',
@@ -74,7 +73,7 @@ const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
 })
 const openParent = (journal: Journal, value: Direction, parts: ReturnType<typeof part>[]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, value)
   const { key, ...draft } = draftFor(active)
   const opened = yield* ownerInput(journal, { line: 'Task', key, read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: plan(...parts),

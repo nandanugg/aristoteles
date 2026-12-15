@@ -25,7 +25,7 @@ snapshot and reads later events by position to stay current through reconnects.
 The folder's shared guidance store owns directions, roles and staffing; every project
 follows the latest versions and reads roles and staffing through that snapshot. The
 opening roles and staffing seed the first project's folder and a later project opens
-straight to Active with no onboarding. Staff reference roles by key and subscriptions by key;
+straight to Started with no onboarding. Staff reference roles by key and subscriptions by key;
 sessions keep the assignments they started with.
 
 - A submitted proposal goes to a fresh reviewer who reports facts. The owner
@@ -41,13 +41,13 @@ sessions keep the assignments they started with.
   recorded yet. Paused sessions hold their work and slots through a reset. Ended
   sessions release both after the provider confirms the process has stopped. To
   move a paused staff assignment, the owner first runs `work session end <session>`.
-- The Project moves through Onboarding, Activating, Active and Started. A later project in an
-  onboarded folder opens straight to Active. Onboarding has one acceptance: Project.next
+- The Project moves through Onboarding, Activating, RollingBack and Started. A later project in
+  an onboarded folder opens straight to Started. Onboarding has one acceptance: Project.next
   accepts every waiting onboarding draft, enters Activating and approves the instruction files
   and declared artifacts implicitly. A rollback returns it to Onboarding. A project has no end.
   Activation pins the approved instruction inventory and binds one acknowledged
-  host. The host binding comes from the live staff session. The owner starts
-  work on the activation line. Recovery reconciles launch
+  host. The host binding comes from the live staff session. Activating.next enters
+  Started, so activation starts work with no further owner step. Recovery reconciles launch
   material and file markers against the journal.
 - The host sends a leaf task with accepted versions pinned. A staff report can
   record a result or raise a problem such as WrongTask. The engine records command

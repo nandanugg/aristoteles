@@ -20,7 +20,7 @@ test('opening another project in a folder is refused while a project is onboardi
     const activeA = yield* activateTasks(a, openedA.state)
     expect(activeA.phase._tag).not.toBe('Onboarding')
     const openedB = yield* create(b)
-    expect(openedB.state.phase._tag).toBe('Active')
+    expect(openedB.state.phase._tag).toBe('Started')
   }))),
 ))
 
@@ -40,6 +40,6 @@ test('a later project opening must match the folder roles and staffing', () =>
     if (staffDiffer._tag === 'Failure')
       expect(String(staffDiffer.failure.why)).toContain('staff differs')
     const openedB = yield* create(b)
-    expect(openedB.state.phase._tag).toBe('Active')
+    expect(openedB.state.phase._tag).toBe('Started')
   }))),
 ))

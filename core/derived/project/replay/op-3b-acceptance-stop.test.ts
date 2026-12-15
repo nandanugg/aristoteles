@@ -5,7 +5,6 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { Authority, CommitSubmission, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -47,7 +46,7 @@ const promises = (version: string) => [
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const openParent = (journal: Journal, project: Project) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, parentKey)

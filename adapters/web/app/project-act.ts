@@ -170,7 +170,6 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
     case 'Back': return backEffectLines(taskLabel(project, move.task), move)
     case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, move.task)} as is: ${move.why}`)]
     case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, move.task)} again.`)]
-    case 'Start': return [Markdown.make('Start the project work.')]
     case 'Drop': return dropEffectLines(taskLabel(project, move.task), move)
     case 'Accept': return acceptEffectLines(project, move)
     case 'Settings': return [

@@ -29,22 +29,35 @@ test('the activation panel shows counts and Accept and activate approves the dec
     try {
       browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
       yield* Effect.promise(() => browser.read(Number(f.project.read)))
-      yield* Effect.promise(() => browser.page.getByRole('tab', { name: 'Activation', exact: true }).dispatchEvent('click'))
-      yield* Effect.promise(() => browser.page.route('**/api/project/submissions', async (route) => {
+      const page = browser.page
+      // The stepper is view-only: walk its steps to the one acceptance.
+      for (const [button, heading] of [
+        ['Draft roles', '2. Roles'],
+        ['Draft staff', '3. Staff'],
+        ['Draft the workflow', '4. Workflow'],
+        ['Review everything', '5. Activate'],
+      ]) {
+        yield* Effect.promise(() => page.getByRole('button', { name: button, exact: true }).click())
+        yield* Effect.promise(() => page.getByRole('heading', { name: heading, exact: true }).waitFor())
+      }
+      yield* Effect.promise(() => page.route('**/api/project/submissions', async (route) => {
         sent = route.request().postDataJSON()
         await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
       }))
-      const panel = browser.page.getByRole('region', { name: 'Activation' })
+      const panel = page.getByRole('region', { name: 'Activate' })
       const counts = panel.locator('[aria-label="Onboarding counts"]')
       yield* Effect.promise(() => counts.waitFor())
       const words = yield* Effect.promise(() => counts.innerText())
-      expect(words).toContain('Directions')
-      expect(words).toContain('Roles')
-      expect(words).toContain('Staff')
-      expect(words).toContain('Relations')
+      expect(words).toContain('directions')
+      expect(words).toContain('roles')
+      expect(words).toContain('staff')
+      expect(words).toContain('relations')
+      yield* Effect.promise(() => panel.getByText('Activating starts the work.', { exact: true }).waitFor())
       expect(yield* Effect.promise(() => panel.locator('[aria-label="Approved artifacts"]').count())).toBe(0)
       expect(yield* Effect.promise(() => panel.locator('[aria-label="Approved files"]').count())).toBe(0)
       expect(yield* Effect.promise(() => panel.getByRole('button', { name: 'Review activation files', exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => panel.getByText('Report', { exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => panel.getByText('Source', { exact: true }).count())).toBe(0)
       yield* Effect.promise(() => panel.getByRole('button', { name: 'Accept and activate', exact: true }).click())
       const deadline = Date.now() + 5000
       while (sent === undefined && Date.now() < deadline) yield* Effect.promise(() => Bun.sleep(25))

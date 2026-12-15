@@ -39,7 +39,7 @@ const acceptedDirection = (project: Project): Version => {
   return { kind: 'Direction', name: proposal.subject.value.name, number: proposal.phase.number }
 }
 
-test('a later project opens active on the shared workflow, a stale basis is refused, and sync follows the latest', () =>
+test('a later project opens started on the shared workflow, a stale basis is refused, and sync follows the latest', () =>
   withJournal(async (pathA) => {
     const directory = dirname(dirname(pathA))
     const areaB = join(directory, '.work', 'b')
@@ -53,11 +53,11 @@ test('a later project opens active on the shared workflow, a stale basis is refu
       expect(Number(store.latest('Role', Name.make('role:host'))?.version)).toBe(1)
       expect(Number(store.latest('Role', Name.make('role:pipeline'))?.version)).toBe(1)
 
-      // A later project in the same folder opens straight to Active on the latest versions,
+      // A later project in the same folder opens straight to Started on the latest versions,
       // with no onboarding proposals and no Pick list.
       const b = yield* open(areaB)
       const createdB = yield* create(b)
-      expect(createdB.state.phase).toMatchObject({ _tag: 'Active' })
+      expect(createdB.state.phase).toMatchObject({ _tag: 'Started' })
       expect([...createdB.state.proposals.values()]).toEqual([])
       expect(createdB.state).not.toHaveProperty('picks')
       expect(acceptedDirections(createdB.state, journalGuidance(b).snapshot())

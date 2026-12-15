@@ -103,7 +103,7 @@ export const projectActivationOperations = (
     const phase = project.phase
     const session = hostSession(project)
     return session?._tag === 'Starting' &&
-      (phase._tag === 'Activating' || phase._tag === 'Active') ? session : null
+      (phase._tag === 'Activating' || phase._tag === 'Started') ? session : null
   }
   const currentPane = (key: Of<typeof StaffSessionKey>) => Effect.gen(function* () {
     if ((yield* provider.observe(key)) !== 'Running') return yield* Effect.fail(retired())
@@ -154,14 +154,14 @@ export const projectActivationOperations = (
     reserve: (key) => locked((project) => Effect.gen(function* () {
       yield* protectedIO(() => { projectLaunch(key) })
       const phase = project.phase
-      if (phase._tag !== 'Activating' && phase._tag !== 'Active') return yield* Effect.fail(wrong())
+      if (phase._tag !== 'Activating' && phase._tag !== 'Started') return yield* Effect.fail(wrong())
       const staff = staffOf(project, hostRole(project).key)
       if (!staff) return yield* Effect.fail(wrong())
       const previous = hostSession(project)
       let state = project
       if (previous && previous._tag !== 'Ended') {
         if (previous.key === key) return yield* Effect.fail(wrong())
-        if (previous._tag === 'Live' && phase._tag === 'Active' && (yield* provider.observe(previous.key)) !== 'Ended')
+        if (previous._tag === 'Live' && phase._tag === 'Started' && (yield* provider.observe(previous.key)) !== 'Ended')
           return yield* Effect.fail(wrong())
         yield* stop(previous.key)
         yield* protectedIO(() => removeProjectSession(dir, journal.directory, previous.key,
@@ -201,7 +201,7 @@ export const projectActivationOperations = (
     spawn: locked((project) => Effect.gen(function* () {
       const phase = project.phase
       const launch = candidate(project)
-      if (!launch || (phase._tag !== 'Activating' && phase._tag !== 'Active')) return yield* Effect.fail(wrong())
+      if (!launch || (phase._tag !== 'Activating' && phase._tag !== 'Started')) return yield* Effect.fail(wrong())
       const observed = yield* provider.observe(launch.key)
       if (observed === 'Running') return
       if (observed !== 'Ended') return yield* Effect.fail(unavailable())
@@ -213,7 +213,7 @@ export const projectActivationOperations = (
     acknowledge: (key, nonce) => locked((project) => Effect.gen(function* () {
       const phase = project.phase
       const launch = candidate(project)
-      if ((phase._tag !== 'Activating' && phase._tag !== 'Active') || launch?.key !== key)
+      if ((phase._tag !== 'Activating' && phase._tag !== 'Started') || launch?.key !== key)
         return yield* Effect.fail(retired())
       yield* proveHostSession(dir, journal, key, nonce)
       const pane = yield* currentPane(key)
@@ -238,10 +238,12 @@ export const projectActivationOperations = (
         }
         return yield* observeActivation(journal, state, { line: 'Project', from: 'RollingBack', move: 'back', input: {} })
       }
-      if (phase._tag !== 'Active' && phase._tag !== 'Started') return null
+      if (phase._tag !== 'Started') return null
       const launch = hostReplacement(project)
+      // An unacknowledged replacement is awaited with no changes while Running or Unknown; an
+      // Ended replacement is stopped, removed, and its Starting session is cancelled to Ended.
       if (launch._tag === 'Starting') {
-        if (phase._tag === 'Active' && (yield* provider.observe(launch.key)) !== 'Ended') return null
+        if ((yield* provider.observe(launch.key)) !== 'Ended') return null
         yield* stop(launch.key)
         yield* protectedIO(() => removeProjectSession(dir, journal.directory, launch.key,
           nameOfDatabase(journal.database)))
@@ -282,7 +284,7 @@ export const resumeProjectActivation = (
   if (action === 'relaunch' || (phase._tag === 'Activating' && (session === undefined || session._tag === 'Live'))) {
     yield* operations.reserve(newProjectLaunch())
     reserved = true
-  } else if (phase._tag === 'Active' || phase._tag === 'Started') {
+  } else if (phase._tag === 'Started') {
     yield* operations.reconcile
     return
   }

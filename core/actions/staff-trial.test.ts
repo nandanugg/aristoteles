@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { projectOnboard } from '../../adapters/cli/commands/project.ts'
-import { startWork } from '../../src/store/project-activation.probe.ts'
 import { acceptSettings, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { initialStaffing, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
@@ -117,7 +116,7 @@ test('a stale-read or unauthorized staffing submission does not run the trial', 
     const hostMember = base.staff.get(staff.key)!
     const newcomer = Schema.decodeUnknownSync(Staff)({
       _tag: 'Staff', key: 'staff:untried', name: 'Untried', roles: [maker.key],
-      subagents: { _tag: 'None' }, model: 'untried-model', launch: 'agent --untried',
+      subagents: { _tag: 'None' }, model: 'untried-model', launch: 'agent --untried', brief: { _tag: 'None' },
       why: 'Must not be tried by a refused submission', subscription: subscription.key,
       checks: [{ _tag: 'Started' }],
     })
@@ -159,7 +158,7 @@ test('a staffing draft trials new staff, stores the ordered passed checks and tr
     const hostMember = base.staff.get(staff.key)!
     const trialMember = Schema.decodeUnknownSync(Staff)({
       _tag: 'Staff', key: 'staff:trial', name: 'Trial', roles: [maker.key],
-      subagents: { _tag: 'None' }, model: 'trial-model', launch: 'agent --trial',
+      subagents: { _tag: 'None' }, model: 'trial-model', launch: 'agent --trial', brief: { _tag: 'None' },
       why: 'Tries the new staff', subscription: subscription.key, checks: [{ _tag: 'Started' }],
     })
     const plan: StaffingPlan = {
@@ -212,7 +211,7 @@ test('a staffing trial that passes no check refuses the draft naming every faile
     const otherMember = [...base.staff.values()].find((member) => member.key !== staff.key)!
     const newcomer = Schema.decodeUnknownSync(Staff)({
       _tag: 'Staff', key: 'staff:none', name: 'None', roles: [maker.key],
-      subagents: { _tag: 'None' }, model: 'none-model', launch: 'agent --none',
+      subagents: { _tag: 'None' }, model: 'none-model', launch: 'agent --none', brief: { _tag: 'None' },
       why: 'Tries the new staff', subscription: subscription.key, checks: [{ _tag: 'Started' }],
     })
     const plan: StaffingPlan = {
@@ -244,7 +243,40 @@ test('a staffing trial that passes no check refuses the draft naming every faile
     expect(yield* journal.eventsAfter(ReadPosition.make(0))).toHaveLength(before.length)
   })))))
 
-test('unchanged accepted staff keep checks without trial; launch, model and subagents changes trial again', () =>
+test('a staff brief change trials, and a changed Present brief text trials again on draft submit', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const base = initialStaffing()
+    const hostMember = base.staff.get(staff.key)!
+    const otherMember = [...base.staff.values()].find((member) => member.key !== staff.key)!
+    const planOf = (member: Staff): StaffingPlan => ({
+      staff: new Map([[staff.key, hostMember], [member.key, member]]),
+      subscriptions: base.subscriptions,
+    })
+    const briefed = Schema.decodeUnknownSync(Staff)({
+      ...otherMember, brief: { _tag: 'Present', text: 'Use the house brief.' },
+    })
+    const key = ProposalKey.make('proposal:staffing-brief')
+    const openedProbe = probeOf({ trial: () => Effect.succeed([{ _tag: 'Answered' }]) })
+    const opened = yield* onboardWith(journal, openedProbe.probe, project.read, proposeOpen(key, planOf(briefed)))
+    expect(openedProbe.trialCalls).toHaveLength(1)
+    const changedBrief = Schema.decodeUnknownSync(Staff)({
+      ...otherMember, brief: { _tag: 'Present', text: 'Use the changed brief.' },
+    })
+    const changedProbe = probeOf({ trial: () => Effect.succeed([{ _tag: 'Stopped' }]) })
+    const changed = yield* onboardWith(journal, changedProbe.probe, opened.state.read,
+      proposeDraftSubmit(key, planOf(changedBrief)))
+    expect(changedProbe.trialCalls).toHaveLength(1)
+    expect(changedProbe.trialCalls[0]?.staff).toMatchObject({
+      key: otherMember.key, brief: { _tag: 'Present', text: 'Use the changed brief.' },
+    })
+    const value = changed.state.proposals.get(key)?.subject.value
+    if (value?._tag !== 'Staffing') throw new Error('Expected a staffing draft')
+    expect(value.staff.get(otherMember.key)?.checks).toEqual([{ _tag: 'Stopped' }])
+  })))))
+
+test('unchanged accepted staff keep checks without trial; launch, model, brief and subagents changes trial again', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* sharedStaffing(journal)
@@ -268,6 +300,8 @@ test('unchanged accepted staff keep checks without trial; launch, model and suba
     const changes: readonly (readonly [string, Staff])[] = [
       ['launch', Schema.decodeUnknownSync(Staff)({ ...otherMember, launch: LaunchText.make('agent --changed') })],
       ['model', Schema.decodeUnknownSync(Staff)({ ...otherMember, model: ModelName.make('changed-model') })],
+      ['brief', Schema.decodeUnknownSync(Staff)({ ...otherMember,
+        brief: { _tag: 'Present', text: 'Use the changed brief.' } })],
       ['subagents', Schema.decodeUnknownSync(Staff)({ ...otherMember,
         subagents: { _tag: 'Present', count: SubagentCount.make(2), model: otherMember.model, roles: otherMember.roles } })],
     ]
@@ -344,7 +378,7 @@ test('a Fix staffing submit trials changed non-host staff and stores the passed 
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const staffed = yield* sharedStaffing(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, promptDirection))).state
+    const active = yield* activateTasks(journal, staffed, promptDirection)
     const live = yield* startFixtureSession(journal, active)
     const configured = yield* acceptSettings(journal, live.state, settingsValue(0))
     const sent = yield* send(journal, configured.read)

@@ -43,11 +43,11 @@ module activationCommitCase {
     }
   }
   action crashAfterCommit = all {
-    state.record.binding > 0, state.record.phase == Active, not(state.interrupted),
+    state.record.binding > 0, state.record.phase == Started, not(state.interrupted),
     state' = { ...state, interrupted: true }
   }
   action probeWork = all {
-    state.record.phase != Active,
+    state.record.phase != Started,
     state' = { ...state, earlyWork: state.earlyWork or work(state.record, 1).retired.contains(1) }
   }
   action step = any { approve, markFile, startHost, launchHost, acknowledge, loseHost,
@@ -55,10 +55,10 @@ module activationCommitCase {
   val Safety = not(state.earlyWork) and
     (state.record.binding > 0 implies state.record.file == Marked and
       state.record.alive.contains(state.record.binding) and state.record.acked.contains(state.record.binding)) and
-    ((state.record.phase == Active) == (state.record.binding > 0)) and
+    ((state.record.phase == Started) == (state.record.binding > 0)) and
     state.record.alive.subseteq(Set(state.record.reserved))
-  val Success = state.record.phase == Active and state.record.binding == 1
-  val Fault = state.offeredStale and state.interrupted and state.record.phase == Active and state.record.binding == 2
+  val Success = state.record.phase == Started and state.record.binding == 1
+  val Fault = state.offeredStale and state.interrupted and state.record.phase == Started and state.record.binding == 2
 }
 module activationCommit {
   import activationCommitCase(currentAck = true).* from "./activationCommit"

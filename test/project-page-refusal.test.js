@@ -8,7 +8,6 @@ import { startProjectServer } from '../adapters/web/project-server.ts'
 import { Rationale } from '../core/schema/project.ts'
 import { create, open, session, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -27,7 +26,7 @@ const gitOwner = (dir) => {
 }
 const active = (journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+  return yield* activateTasks(journal, opened.state)
 })
 const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   const line = { line: 'Proposal', key }
@@ -57,9 +56,14 @@ test('a stale direction action keeps its refusal in the dialog', () =>
     let browser
     let release
     try {
-      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
+      // The waiting direction's dialog lives on the post-activation Directions screen; the
+      // onboarding page is view-only and opens no direction dialog.
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#directions', server.url).href))
       yield* Effect.promise(() => browser.read(Number(project.read)))
-      const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
+      const directions = browser.page.locator('section[aria-label="Directions"]')
+      yield* Effect.promise(() => directions.waitFor())
+      const card = directions.locator('button.review-card[data-state="WaitingForOwner"]')
+        .filter({ hasText: 'Write a document' }).first()
       // The page polls while the dialog is open; a DOM click avoids Playwright's actionability
       // retry against a node the poll re-renders, while still running the real handler.
       yield* Effect.promise(() => card.dispatchEvent('click'))

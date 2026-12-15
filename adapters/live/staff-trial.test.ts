@@ -2,12 +2,13 @@ import { afterEach, expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Effect } from 'effect'
-import { LaunchText, ReadPosition, type Staff } from '../../core/schema/project.ts'
+import { Effect, Schema } from 'effect'
+import { LaunchText, ReadPosition, Staff } from '../../core/schema/project.ts'
 import { open, staff as fixtureStaff, withJournal } from '../../src/store/project.probe.ts'
 import { sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { bootstrapSocket } from './bootstrap.ts'
 import { projectRuns } from './project-runs.ts'
+import { withStaffBrief } from '../words/project.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -21,6 +22,15 @@ const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const candidate = (launch?: string): Omit<Staff, 'checks'> => {
   const { checks: _checks, ...rest } = fixtureStaff
   return launch === undefined ? rest : { ...rest, launch: LaunchText.make(launch) }
+}
+const candidateWithBrief = (
+  launch: string,
+  brief: { readonly _tag: 'None' } | { readonly _tag: 'Present'; readonly text: string },
+): Omit<Staff, 'checks'> => {
+  const { checks: _checks, ...rest } = Schema.decodeUnknownSync(Staff)({
+    ...fixtureStaff, launch: LaunchText.make(launch), brief,
+  })
+  return rest
 }
 const noPrivateSession = (dir: string) => {
   const listed = mux(dir, 'list-sessions', '-F', '#{session_name}')
@@ -116,6 +126,45 @@ test('a pane trial runs the launch template, probes four checks, and leaves no s
     expect(checks.map(({ _tag }) => _tag)).not.toContain('Metered')
     expect((yield* journal.eventsAfter(ReadPosition.make(0))).length).toBe(before.length)
     noPrivateSession(dir)
+  })))))
+
+const writePromptResponder = (dir: string, capture: string) => {
+  const script = join(dir, 'trial-prompt-responder.mjs')
+  writeFileSync(script, [
+    "import { writeFileSync } from 'node:fs'",
+    "import { createInterface } from 'node:readline'",
+    "const promptAt = process.argv.indexOf('--prompt')",
+    `writeFileSync(${JSON.stringify(capture)}, String(process.argv[promptAt + 1] ?? ''))`,
+    "console.log('ready')",
+    "const lines = createInterface({ input: process.stdin })",
+    "lines.on('line', (line) => {",
+    '  const marker = /aristoteles-check-[0-9a-f]+-[0-9a-f]+/u.exec(line)?.[0]',
+    "  if (marker) console.log('reply ' + marker + ' ok')",
+    "  if (line.includes('stop now and reply stopped')) console.log('stopped')",
+    '})',
+    'setInterval(() => {}, 1000)',
+    '',
+  ].join('\n'))
+  return script
+}
+
+test('a pane trial prompt carries a Present staff brief and leaves None unchanged', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const dir = dirname(dirname(path))
+    const capture = join(dir, 'trial-prompt')
+    const script = writePromptResponder(dir, capture)
+    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief)
+    const launch = `${process.execPath} ${script} --session {session} --model {model} --prompt {prompt}`
+    const trialPrompt = 'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.'
+    const text = 'Keep trial replies under ten lines.'
+    yield* runs.staffProbe.trial(candidateWithBrief(launch, { _tag: 'Present', text }), project)
+    expect(readFileSync(capture, 'utf8')).toBe(`${trialPrompt}\n\nCustom instruction: ${text}`)
+    yield* runs.staffProbe.trial(candidateWithBrief(launch, { _tag: 'None' }), project)
+    const nonePrompt = readFileSync(capture, 'utf8')
+    expect(nonePrompt).toBe(trialPrompt)
+    expect(nonePrompt).not.toContain('Custom instruction')
   })))))
 
 test('a pane trial whose Watched fails never probes Answered and records no Stopped', () =>

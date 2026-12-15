@@ -40,13 +40,13 @@ module onboardingAcceptCase {
           accepted: state.accepted.union(Set(draft)) },
     }
   }
-  // The host then commits activation, moving Activating to Active.
+  // The host then commits activation, moving Activating to Started and opening work.
   action activate = {
-    val moved = move(state.record, ActivationNext, Active)
+    val moved = move(state.record, ActivationNext, Started)
     all {
       state.record.phase == Activating,
       state.accepted == drafts,
-      moved.phase == Active,
+      moved.phase == Started,
       state' = { ...state, record: moved },
     }
   }
@@ -57,8 +57,8 @@ module onboardingAcceptCase {
     // Accepting any draft leaves Onboarding in the same step.
     (state.record.phase == Onboarding implies state.accepted == Set()) and
     (state.record.phase != Onboarding implies state.accepted == drafts)
-  // Every waiting draft accepted and the project Active.
-  val Success = state.record.phase == Active and state.accepted == drafts and
+  // Every waiting draft accepted and the project Started.
+  val Success = state.record.phase == Started and state.accepted == drafts and
     state.waiting == Set() and not(state.refused)
   // A lone draft accept is refused and leaves the project Onboarding.
   val Fault = state.refused and state.record.phase == Onboarding and

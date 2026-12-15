@@ -28,6 +28,10 @@ witness() {
   if [ "$check:$kind" = 'holdWhileWaiting:fault' ] || [ "$check:$kind" = 'holdCrashRelease:fault' ]; then seed=3; fi
   # A launch identity denotes a single process lifetime in the live adapter.
   if [ "$check:$kind" = 'activationCommit:success' ]; then seed=38; fi
+  # The host binding fault launches the replacement before binding it, and the mutant
+  # delivers the pending replacement before binding.
+  if [ "$check:$kind" = 'activationHostBinding:fault' ]; then seed=18; fi
+  if [ "$check:$kind" = 'activationHostBinding:mutant' ]; then seed=1; fi
   # The feedback chain witness keeps its piece executor live so a cited leaf resumes Working.
   if [ "$check" = 'feedbackChain' ]; then seed=1; fi
   # The page witnesses carry the reconnect and gap-recovery claims: a dropped connection

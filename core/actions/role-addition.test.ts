@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { projectActivationFiles } from '../../adapters/live/activation.ts'
 import { assignProposalReview } from './proposal.ts'
-import { agree, startWork } from '../../src/store/project-activation.probe.ts'
+import { agree } from '../../src/store/project-activation.probe.ts'
 import { acceptDirection, activateTasks, send } from '../../src/store/task.probe.ts'
 import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
@@ -209,8 +209,8 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const created = yield* create(journal)
     // Opening supplies only the two project roles and a host for them.
     expect(rolesOf(created.state).map(({ key }) => String(key))).toEqual(['role:host', 'role:pipeline'])
-    const active = yield* startWork(journal, yield* activateTasks(journal, created.state))
-    const live = yield* startFixtureSession(journal, active.state)
+    const active = yield* activateTasks(journal, created.state)
+    const live = yield* startFixtureSession(journal, active)
 
     const proposedRole = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
     const added = roleOf(proposedRole.state.roles, roleKey)

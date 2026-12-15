@@ -24,15 +24,15 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 
 | Kind | Ruled names |
 | --- | --- |
-| State | `Accepted`, `Activating`, `Active`, `Answered`, `Applied`, `Asked`, `Declined`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
+| State | `Accepted`, `Activating`, `Answered`, `Applied`, `Asked`, `Declined`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
 | State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Requested`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Started`, `Starting` |
 | State | `WaitingForOwner`, `Working` |
 | Move | `accept`, `addBudget`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `check`, `drop` |
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
-| Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
+| Move | `sendBack`, `split`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
 | Move | `close`, `stop`, `stopped`, `relay`, `withdraw`, `decline` |
-| Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
-| Tag | `Act`, `Answer`, `Applied`, `Asked`, `Back`, `Declined`, `Direct`, `Drop`, `Risky`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
+| Tag | `Accepted`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Act`, `Answer`, `Applied`, `Asked`, `Back`, `Declined`, `Direct`, `Drop`, `Risky`, `SendBack`, `TakeAsIs`, `TryAgain`, `Accept` |
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Completion`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
@@ -99,6 +99,7 @@ table above only.
 | Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `Availability` = tagged `Available | Used` for the budget meter and `Task.automaticRetry`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); `ActiveRunCount` = non-negative integer (`countFrom(0)`) count of current Working work items under a run root; each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Staff checks | `Staff.checks: NonEmptyArray(StaffCheck)` holds passed trial/opening facts and is unioned with Session `check` events of that staff's sessions; `StaffCheck` = `Started | Answered | Watched | Stopped | Metered` |
+| Staff brief | `Staff.brief: None | Present { text: Brief }`: the staff member's custom instruction, printed into every session brief of that staff (session start and child launches); staffing drafts carry it, and the page shows it under "Custom instruction" or `None` |
 | Runner | `Runner` = `Pane { id } | Thread { thread, environment }`: where a session runs, named by its address tag; `runnerId` returns the checked `Address.Runner` |
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |

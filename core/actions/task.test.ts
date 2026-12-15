@@ -10,13 +10,13 @@ import { Deferred, Effect, Fiber, Result, Schema } from 'effect'
 import { projectBriefCommand, projectReportCommand, projectSendCommand } from '../../adapters/cli/commands/project.ts'
 import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
-import { agree, readyActivation, startWork } from '../../src/store/project-activation.probe.ts'
+import { agree, readyActivation } from '../../src/store/project-activation.probe.ts'
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Label, Named, Brief, Name, ProposalKey, ReadPosition, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { Direction, Label, Named, Brief, Name, ProposalKey, ReadPosition, boundHostSession, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -36,13 +36,11 @@ const body = (input: unknown) => new Request('http://localhost/submissions', {
   method: 'POST', body: JSON.stringify(input),
 })
 
-test('the host sends a checked brief only after work starts and its basis stays pinned', () => withJournal((path) =>
+test('the host sends a checked brief once activation starts work and its basis stays pinned', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = yield* create(journal)
-    const active = yield* activateTasks(journal, created.state)
-    expect(yield* Effect.result(sendDraft(journal, active))).toMatchObject(refused('WrongMove'))
-    const { state: started } = yield* startWork(journal, active)
+    const started = yield* activateTasks(journal, created.state)
     const draft = draftFor(started)
     expect(yield* Effect.result(projectSendCommand(journal, started.read, Bun.YAML.stringify(draft)).pipe(auth(ownerAuthority))))
       .toMatchObject(refused('WrongActor'))
@@ -114,11 +112,26 @@ test('the host sends a checked brief only after work starts and its basis stays 
   }))),
 ))
 
+test('after activation starts work the host sends a task with no further owner step', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const started = yield* activateTasks(journal, opened.state)
+    expect(started.phase._tag).toBe('Started')
+    expect(boundHostSession(started)?.key).toBe(boundHost)
+    const sent = yield* send(journal, started.read)
+    expect(sent.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(events.some((event) => event.line === 'Project' && String(event.move) === 'start')).toBe(false)
+    expect(events.at(-1)).toMatchObject({ line: 'Task', key: taskKey, from: null, move: 'open' })
+  }))),
+))
+
 test('task open refuses an unknown stage and stores the sender’s chosen reviewer', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const started = yield* activateTasks(journal, opened.state)
     const draft = draftFor(started)
     expect(yield* Effect.result(sendDraft(journal, started, { ...draft, stage: Name.make('Missing') })))
       .toMatchObject(refused('InvalidInput'))
@@ -136,7 +149,7 @@ test('the sender chooses a task’s reviewer, including self-review', () => with
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const started = yield* activateTasks(journal, opened.state)
     const draft = draftFor(started)
     const self = { ...draft, key: TaskKey.make('task:self-review'), reviewer: host.key }
     const sent = yield* sendDraft(journal, started, self)
@@ -151,8 +164,7 @@ test('staff output carries staff text and no owner summary lead', () => withJour
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = yield* create(journal)
-    const active = yield* activateTasks(journal, created.state)
-    const { state: started } = yield* startWork(journal, active)
+    const started = yield* activateTasks(journal, created.state)
     const sent = yield* sendDraft(journal, started)
     const task = sent.state.tasks.get(taskKey)!
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:staff-output-responsibility') } as const
@@ -230,7 +242,7 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
       ],
     })
     const opened = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, scoped))
+    const started = yield* activateTasks(journal, opened.state, scoped)
     const hostKey = TaskKey.make('task:scoped-host')
     const pipelineKey = TaskKey.make('task:scoped-pipeline')
     const hostDraft = draftFor(started, hostKey)
@@ -255,7 +267,7 @@ test('a task fact must be declared by its pinned direction', () => withJournal((
       artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
+    const started = yield* activateTasks(journal, opened.state, declared)
     const live = yield* startFixtureSession(journal, started)
     const undeclared = draftFor(live.state, TaskKey.make('task:undeclared'))
     expect(yield* Effect.result(sendDraft(journal, live.state, { ...undeclared, labels: [
@@ -284,7 +296,7 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
       artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
+    const started = yield* activateTasks(journal, opened.state, declared)
     const live = yield* startFixtureSession(journal, started)
     const draft = draftFor(live.state)
     const response = yield* projectSubmission(journal, body({
@@ -312,8 +324,8 @@ test('a write result names an approved Write artifact and cites it', () => withJ
       ],
     })
     const opened = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared,
-      [Name.make('Report'), Name.make('Source')]))
+    const started = yield* activateTasks(journal, opened.state, declared,
+      [Name.make('Report'), Name.make('Source')])
     yield* startFixtureSession(journal, started)
     const named = (name: string) =>
       Schema.decodeUnknownSync(Named)({ _tag: 'Named', name, instance: 'the artifact' })
@@ -392,7 +404,7 @@ test('competing starts admit one attempt and a whole-file report uses the checke
     const journal = yield* open(path)
     const other = yield* open(path)
     const created = yield* create(journal)
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, created.state))
+    const started = yield* activateTasks(journal, created.state)
     const live = yield* startFixtureSession(journal, started)
     const sent = yield* send(journal, live.state.read)
     const begin = (run: typeof journal) => projectReportCommand(run, taskKey, sent.state.read, '{}')
@@ -487,7 +499,7 @@ test('HTTP records a result before running its pinned command and journals a suc
         source: { _tag: 'None' }, observed: { exit: 0, stdout: '7' },
       } }],
     })
-    expect(yield* Effect.result(ownerInput(journal, { read: project.read, line: 'Project', move: 'start', input: {} }))).toMatchObject(refused('WrongMove'))
+    expect(yield* Effect.result(ownerInput(journal, { read: project.read, line: 'Project', move: 'start', input: {} }))).toMatchObject(refused('InvalidInput'))
   }))),
 ))
 
@@ -535,7 +547,7 @@ test('the task panel marks changed lines and shows only committed command outcom
   }))),
 ), 30_000)
 
-test('the first authenticated send keeps the read basis from Start work', () => withJournal((path) =>
+test('the first authenticated send keeps the read basis from activation', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const fixture = yield* readyActivation(path)
     const { journal, operations, credentials } = fixture
@@ -549,7 +561,7 @@ test('the first authenticated send keeps the read basis from Start work', () => 
     process.env.TMUX_PANE = '%' + Number.parseInt(boundHost.slice(8), 16)
     try {
       const credential = yield* credentials.collect(boundHost, nonce)
-      const { state: started } = yield* startWork(journal, committed.state)
+      const started = committed.state
       const sent = yield* projectSendCommand(journal, started.read, Bun.YAML.stringify(draftFor(started)))
         .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
       expect(sent.state.phase).toMatchObject({ _tag: 'Started', startedIn: started.read })

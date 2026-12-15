@@ -8,7 +8,7 @@
 module settingsAcceptCase {
   import lines.* from "../lines"
   const settingsAcceptGuard: bool
-  type Stage = Onboarding | Active
+  type Stage = Onboarding | Started
   type Kind = Settings | Direction
   type Limit = Default | Zero
   var state: {
@@ -17,14 +17,14 @@ module settingsAcceptCase {
   }
 
   action init = {
-    nondet stage = Set(Onboarding, Active).oneOf()
+    nondet stage = Set(Onboarding, Started).oneOf()
     nondet kind = Set(Settings, Direction).oneOf()
     state' = { stage: stage, kind: kind, proposal: Drafting(1), accepted: Default,
       refused: false, unchecked: false }
   }
 
   action acceptDraft = {
-    val admitted = state.kind == Settings and state.stage == Active
+    val admitted = state.kind == Settings and state.stage == Started
     all {
       state.proposal == Drafting(1),
       if (admitted or not(settingsAcceptGuard)) {
@@ -44,10 +44,10 @@ module settingsAcceptCase {
   // A setting that moves came only from the admitted direct accept.
   val Safety = not(state.unchecked) and
     (state.accepted == Zero implies state.proposal == Accepted(1)) and
-    (state.kind == Settings and state.stage == Active and state.proposal == Accepted(1)
+    (state.kind == Settings and state.stage == Started and state.proposal == Accepted(1)
       implies state.accepted == Zero)
-  // An active Settings draft is accepted directly and sets the new value.
-  val Success = state.kind == Settings and state.stage == Active and
+  // A started Settings draft is accepted directly and sets the new value.
+  val Success = state.kind == Settings and state.stage == Started and
     state.proposal == Accepted(1) and state.accepted == Zero and not(state.refused)
   // A Direction or onboarding Settings draft is refused and the setting stays default.
   val Fault = state.refused and state.proposal == Drafting(1) and

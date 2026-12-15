@@ -4,7 +4,6 @@ import {
   create, host, open, ownerInput, pipeline, session, startSession, staff, staffInput, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
 import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
-import { startWork } from '../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send,
 } from '../../../src/store/task.probe.ts'
@@ -42,11 +41,10 @@ const ready = (path: string) => Effect.gen(function* () {
     staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, staged)
-  const started = yield* startWork(journal, active)
-  const live = started.state.sessions.get(session.key)
+  const started = yield* activateTasks(journal, staffed, staged)
+  const live = started.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
-  return { journal, project: started.state, live }
+  return { journal, project: started, live }
 })
 
 const openRoot = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
@@ -101,7 +99,7 @@ test('admission names the predecessor, the contract, and the replaced part', () 
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
@@ -134,7 +132,7 @@ test('a dropped part waits on nothing: admission only gates the start out of Sen
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
@@ -159,7 +157,7 @@ test('a serial part names the first blocker and skips a Finished drop', () => wi
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
@@ -192,7 +190,7 @@ test('a dropped predecessor that a Result order needs keeps blocking', () => wit
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
@@ -217,7 +215,7 @@ test('a Result order keeps a dropped predecessor after a done one', () => withJo
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
@@ -373,7 +371,7 @@ test('a restarted task waits for a live session while its started attempt stays 
     const journal = yield* open(path)
     const key = TaskKey.make('task:sample')
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     let state = (yield* send(journal, active.read)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} })).state
     // Ending the session restarts its work: the started attempt is now waiting for a report.
@@ -390,7 +388,7 @@ test('a working attempt waits to account for the attempt it replaced', () => wit
     const journal = yield* open(path)
     const key = TaskKey.make('task:again')
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const active = yield* activateTasks(journal, opened.state)
     let state = (yield* send(journal, active.read, key)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} })).state
     // The first attempt ends before it reports, so the restarted part starts a second one.
@@ -721,7 +719,7 @@ test('taskStart derives admission and observation inputs without storing a maySt
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, created.state))).state
+    const active = yield* activateTasks(journal, created.state)
     const key = TaskKey.make('task:start-derivation')
     const sent = (yield* send(journal, active.read, key)).state
     const task = sent.tasks.get(key)!

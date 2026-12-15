@@ -4,7 +4,7 @@ import { latestGuidance, type Version } from './version.ts'
 import type { ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import {
-  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
+  AccountName, Address, Brief, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
@@ -39,7 +39,7 @@ export const Subscription = Schema.Struct({
     Schema.TaggedStruct('Estimated', { share: WindowShare, why: Rationale }),
   ]),
 })
-// The five staff capability checks: started, answered, watched, stopped and metered. A staff
+// The staff capability checks: started, answered, watched, stopped and metered. A staff
 // member's checks are its passed trial/opening facts unioned with its sessions' Session check events.
 export const StaffCheck = Schema.Union([
   Schema.TaggedStruct('Started', {}),
@@ -50,10 +50,26 @@ export const StaffCheck = Schema.Union([
 ])
 export type StaffCheck = Of<typeof StaffCheck>
 
+// The staff checks in their declared order, derived from the StaffCheck union members so
+// the order and total have one source. A staff member is ready only when every member is
+// recorded; a partial staff shows the recorded count of this total.
+const staffCheckMember = (member: (typeof StaffCheck.members)[number]): Of<typeof StaffCheck> => {
+  const ast = member.fields._tag.ast
+  if (ast._tag !== 'Literal' || typeof ast.literal !== 'string')
+    throw new Error('Every StaffCheck member needs a literal tag.')
+  return Schema.decodeUnknownSync(StaffCheck)({ _tag: ast.literal })
+}
+export const staffCheckOrder: readonly Of<typeof StaffCheck>[] =
+  StaffCheck.members.map(staffCheckMember)
+
 // An AI staff record: the only kind of staffing member. Subagents are either absent or a
 // checked count, model and subset of the staff's own roles.
 export const Staff = Schema.TaggedStruct('Staff', {
   key: StaffKey, name: Name, model: ModelName, launch: LaunchText,
+  brief: Schema.Union([
+    Schema.TaggedStruct('None', {}),
+    Schema.TaggedStruct('Present', { text: Brief }),
+  ]),
   subagents: Schema.Union([
     Schema.TaggedStruct('None', {}),
     Schema.TaggedStruct('Present', {

@@ -6,7 +6,6 @@ import {
   create, open, ownerInput, session, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, taskKey, toWorking,
 } from '../../../../src/store/task.probe.ts'
@@ -33,7 +32,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
     ...direction, standards: [], ...stagesAndRelations(direction, ['First', 'Second', 'Third'].map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
+  return yield* activateTasks(journal, opened.state, selected)
 })
 const openParent = (journal: Journal, project: Project, partition: ReturnType<typeof plan>) => Effect.gen(function* () {
   const { key, ...draft } = draftFor(project)

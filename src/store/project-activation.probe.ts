@@ -22,8 +22,6 @@ export const agree = (
   journal: Journal, project: Project, files: Of<typeof ApprovedFiles>, _artifacts: readonly Of<typeof Name>[] = [],
 ) => ownerInput(journal, { read: project.read, line: 'Project', move: 'next', input: { files } })
 
-export const startWork = (journal: Journal, project: Project) => ownerInput(journal, { read: project.read, line: 'Project', move: 'start', input: {} })
-
 export const readyProject = (
   path: string, host = staff, projectDirectory?: Journal['directory'], value: Direction = direction,
 ) => Effect.gen(function* () {

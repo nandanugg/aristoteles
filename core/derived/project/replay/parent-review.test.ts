@@ -6,7 +6,6 @@ import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
@@ -128,7 +127,7 @@ const openBranches = (journal: Journal, project: Project) => Effect.gen(function
 test('parent review collects current inputs and preserves historical evidence across a cited return', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
+    const project = yield* activateTasks(journal, (yield* create(journal)).state, direction)
     const snapshot = yield* projectSnapshot(journal)
     const initialPayload = yield* Effect.promise(() => snapshot.json())
     const page = Result.getOrThrow(openPageProject(initialPayload, () => {}))
@@ -318,7 +317,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
     const { plan, report: submitted } = trace.states[0]!.state
     const pinned = submitted === 'KnownChanged' || submitted === 'KnownUnchanged'
       ? withKnownBreaks(['direct.txt', 'piece.txt']) : direction
-    const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, pinned))).state
+    const project = yield* activateTasks(journal, (yield* create(journal)).state, pinned)
     const wholeWork = plan === 'WholeWork'
     let state = wholeWork ? (yield* send(journal, project.read)).state : yield* openBranches(journal, project)
     let blocked = false
@@ -398,7 +397,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
 for (const tier of ['Direction', 'Standard'] as const) test('direct work requires its tier and its Rule — ' + tier, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
+    const project = yield* activateTasks(journal, (yield* create(journal)).state, direction)
     const whole = tier === 'Direction'
     const key = whole ? taskKey : direct
     const sent = whole ? (yield* send(journal, project.read)).state : yield* openBranches(journal, project)
@@ -450,7 +449,7 @@ const finishDirectPart = (journal: Journal, state: Project, key: typeof TaskKey.
 test('an unplaceable collected edit is refused instead of being dropped', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
+    const project = yield* activateTasks(journal, (yield* create(journal)).state, direction)
     let state = yield* openFreePair(journal, project, handoff)
     const work = (key: typeof TaskKey.Type, contents: string, changed: number) => Effect.gen(function* () {
       state = (yield* staffInput(journal, { ...taskLine(key), read: state.read, move: 'next', input: {} })).state
@@ -492,7 +491,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     const journal = yield* open(path)
     const pinned = withKnownBreaks(['first.txt'])
-    const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, pinned))).state
+    const project = yield* activateTasks(journal, (yield* create(journal)).state, pinned)
     const split = yield* openPair(journal, project, piece)
     const first = yield* finishDirectPart(journal, split, direct, 1)
     const second = yield* finishDirectPart(journal, first.completed.state, piece, 1)
@@ -576,7 +575,7 @@ const citationFile = 'piece.txt'
 
 const openNested = (journal: Journal, pinned: Direction, children: ReturnType<typeof part>[]) => Effect.gen(function* () {
   const staffed = yield* sharedStaffing(journal)
-  const project = (yield* startWork(journal, yield* activateTasks(journal, staffed, pinned))).state
+  const project = yield* activateTasks(journal, staffed, pinned)
   const live = (yield* launchStaff(journal, project, 1, 2)).state
   const worker = live.sessions.get(workerKey)
   if (worker?._tag !== 'Live') throw new Error('Expected the piece executor')
@@ -877,7 +876,7 @@ const finishPart = (journal: Journal, project: Project, key: typeof TaskKey.Type
   return yield* review(journal, reviewer, key, facts(reviewer, key, file, 'Holds'))
 })
 const finishFixture = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, direction)
   return yield* openPair(journal, active, handoff, after)
 })
 

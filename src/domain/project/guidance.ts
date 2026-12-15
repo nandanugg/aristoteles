@@ -126,14 +126,14 @@ export const proposalArtifactDiff = (
   return directionArtifactDiff(before?._tag === 'Direction' ? before.artifacts : [], proposal.subject.value.artifacts)
 }
 
-// Artifact names a direction proposal adds beyond what the active/started project already approves.
+// Artifact names a direction proposal adds beyond what the started project already approves.
 // One source for both requiredFollowing's Project.apply companion and project-activation's apply.
 export const newApprovedArtifacts = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
 ): readonly Artifact['name'][] => {
   if (proposal.subject.value._tag !== 'Direction') return []
   const { phase } = project
-  if (phase._tag !== 'Active' && phase._tag !== 'Started') return []
+  if (phase._tag !== 'Started') return []
   return proposalArtifactDiff(project, guidance, proposal).added
     .map(({ name }) => name)
     .filter((name) => !phase.artifacts.includes(name))

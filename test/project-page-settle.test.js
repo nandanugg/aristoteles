@@ -12,7 +12,6 @@ import {
   create, host, open, ownerInput, pipeline, session, staffInput, withJournal,
 } from '../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send } from '../src/store/task.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const part = (key, stage, order = { _tag: 'Independent' }) => ({
@@ -30,7 +29,7 @@ const part = (key, stage, order = { _tag: 'Independent' }) => ({
 const plan = (parts) => ({ why: 'Separate the work by purpose.', reviewFit: 'Review the handoff in one pass.', parts })
 const active = (journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+  return yield* activateTasks(journal, opened.state)
 })
 const gitOwner = (dir) => {
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)

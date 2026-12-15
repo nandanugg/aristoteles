@@ -123,15 +123,12 @@ test('a fake host onboards using only work guide topics and their examples', () 
       }
       const ops = projectActivationOperations(dir, journal, provider)
       const resumed = yield* Effect.result(resumeProjectActivation(journal, ops, 'resume'))
-      expect((yield* readOpenProject(journal)).phase._tag).toBe('Active')
+      expect((yield* readOpenProject(journal)).phase._tag).toBe('Started')
 
-      // Start work, then rehearse a run/artifact example with the host token already bound
-      // to its pane. The guide says to replace the keys, summary, brief, stage, labels,
-      // artifact, run, and direction with the project's accepted values.
+      // Activation starts work, then rehearse a run/artifact example with the host token
+      // already bound to its pane. The guide says to replace the keys, summary, brief, stage,
+      // labels, artifact, run, and direction with the project's accepted values.
       const activated = yield* readOpenProject(journal)
-      const working = yield* ownerInput(journal, {
-        read: activated.read, line: 'Project', move: 'start', input: {},
-      })
       const task = block(run(['guide', 'task'], ROOT).stdout.toString(), 'TaskDraft')
       const acceptedDirection = staffed.proposals.get(ProposalKey.make('proposal:direction'))
       if (acceptedDirection?.phase._tag !== 'Accepted') throw new Error('The direction was not accepted')
@@ -153,7 +150,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
         run: { _tag: 'None' },
       })
       writeFileSync(join(dir, 'task.yaml'), Bun.YAML.stringify(task))
-      const sent = run(['send', '--on=' + String(working.state.read), '--file=task.yaml', '--noguide'], dir,
+      const sent = run(['send', '--on=' + String(activated.read), '--file=task.yaml', '--noguide'], dir,
         { ...env, TMUX: socket, TMUX_PANE: pane, ARISTOTELES_TOKEN: token })
       expect({ code: sent.exitCode, err: sent.stderr.toString() }).toMatchObject({ code: 0 })
       expect(sent.stdout.toString()).toContain('Committed event')

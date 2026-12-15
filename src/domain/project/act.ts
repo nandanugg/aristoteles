@@ -18,7 +18,6 @@ export const ActMove = Schema.Union([
   Schema.TaggedStruct('Back', { task: TaskKey, summary: Summary, brief: Brief, why: Rationale }),
   Schema.TaggedStruct('TakeAsIs', { task: TaskKey, why: Rationale }),
   Schema.TaggedStruct('TryAgain', { task: TaskKey }),
-  Schema.TaggedStruct('Start', {}),
   Schema.TaggedStruct('Drop', { task: TaskKey, why: Rationale, found: FoundField }),
   Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
   // The owner's settings change: its values and the owner's reason.
@@ -69,7 +68,7 @@ export const actLine = line({
 export type Bucket = 'Direct' | 'Ask' | 'Judged'
 export const moveBucket = (move: ActMove): Bucket => {
   switch (move._tag) {
-    case 'Answer': case 'SendBack': case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Start':
+    case 'Answer': case 'SendBack': case 'Back': case 'TakeAsIs': case 'TryAgain':
     case 'Settings':
       return 'Direct'
     case 'Drop': case 'Accept': return 'Ask'
@@ -113,7 +112,7 @@ export const moveChangedIn = (project: Project, move: ActMove): Of<typeof EventN
     case 'SendBack': case 'Accept': return proposalOf(project, move)?.changedIn
     case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split':
       return project.tasks.get(move.task)?.changedIn
-    case 'Start': case 'Settings': return project.changedIn
+    case 'Settings': return project.changedIn
   }
 }
 
@@ -161,7 +160,7 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
       return undefined
     }
     case 'Settings':
-      return project.phase._tag === 'Active' || project.phase._tag === 'Started'
+      return project.phase._tag === 'Started'
         ? undefined : invalid('A relayed settings change applies only after activation.')
     case 'Drop': {
       const task = project.tasks.get(move.task)

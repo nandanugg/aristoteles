@@ -7,7 +7,6 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { TaskKey, settingsOf, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { create, open, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, promptDirection, reportReview, resultInput, send,
 } from '../../../../src/store/task.probe.ts'
@@ -68,7 +67,7 @@ const replay = (check: string, kind: Kind) => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const active = yield* activateTasks(journal, opened.state, promptDirection)
     const configured = yield* proposeSettings(journal, active, settingsValue(0))
     const zero = (yield* cliProposal(journal, configured.state, {
       line: 'Proposal', key: configured.key, move: 'accept', input: {},

@@ -7,7 +7,6 @@ import { hostSessionCredentials, openHostSession } from '../../../../adapters/li
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { Authority, type AuthenticatedActor } from '../../../actions/project.ts'
 import { activateTasks, draftFor, send } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import {
   create, open, ownerInput, role, session, staff, staffInput, startSession, subscription, withJournal,
@@ -28,7 +27,7 @@ import { expectConsistent } from './derivation.probe.ts'
 const makerRole = role('maker')
 const maker = Schema.decodeUnknownSync(Staff)({
   _tag: 'Staff', key: 'staff:maker', name: 'Maker', roles: [makerRole.key], subagents: { _tag: 'None' },
-  model: 'test-model', launch: 'agent', why: 'Do the part.', subscription: subscription.key,
+  model: 'test-model', launch: 'agent', brief: { _tag: 'None' }, why: 'Do the part.', subscription: subscription.key,
   checks: [{ _tag: 'Started' }],
 })
 const makerSession = StaffSessionKey.make('session:' + '2'.repeat(32))
@@ -67,7 +66,7 @@ const activeProject = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const makerLive = (journal: Journal, project: Project) => Effect.gen(function* () {
   const started = yield* startSession(journal, project, {

@@ -4,7 +4,6 @@ import { Effect, Result, Schema } from 'effect'
 import { staffSessionOperations } from '../../../../adapters/live/staff-session.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, role, session, staff, staffInput, subscription, startFixtureSession, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reportReview, resultInput, reviewAs, send } from '../../../../src/store/task.probe.ts'
@@ -50,8 +49,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
       staff: new Map([hostStaff, ownStaff, queuedStaff].map((staff) => [staff.key, staff])), subscriptions: new Map([[subscription.key, subscription]]),
     })
     const active = yield* activateTasks(journal, staffed, direction)
-    const started = yield* startWork(journal, active)
-    const live = yield* startFixtureSession(journal, started.state)
+    const live = yield* startFixtureSession(journal, active)
     let state = (yield* startSession(journal, live.state, {
       key: ownKey, staff: ownStaff.key, address: session.address, staffedIn: staffedIn(live.state),
     })).state

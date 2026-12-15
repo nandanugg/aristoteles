@@ -1,19 +1,25 @@
 module activationHostBindingCase {
   import activation.* from "../activation"
   const onlyBound: bool
+  const checkDead: bool
   pure val marked = mark(authorize(initial, true))
   pure val started = commit(ack(spawn(reserve(marked, 1), 1), 1), true)
-  var state: { record: Record, rejectedPending: bool, interrupted: bool, deniedAfterUse: bool, servedAfterUse: bool }
-  action init = state' = { record: started, rejectedPending: false, interrupted: false, deniedAfterUse: false, servedAfterUse: false }
+  var state: { record: Record, rejectedPending: bool, interrupted: bool, deniedAfterUse: bool,
+    servedAfterUse: bool, chosenWhileAlive: bool, oldServedAfterReplacement: bool,
+    oldWorkedAfterReplacement: bool }
+  action init = state' = { record: started, rejectedPending: false, interrupted: false,
+    deniedAfterUse: false, servedAfterUse: false, chosenWhileAlive: false,
+    oldServedAfterReplacement: false, oldWorkedAfterReplacement: false }
   action loseHost = all {
-    state.record.top == 0, state.record.binding == 1, state.record.alive.contains(1),
+    state.record.binding == 1, state.record.alive.contains(1),
     state' = { ...state, record: die(state.record, 1) }
   }
   action startReplacement = {
-    val record = rebind(state.record, 2)
+    val record = rebind(state.record, 2, checkDead)
     all {
       record != state.record,
-      state' = { ...state, record: record }
+      state' = { ...state, record: record,
+        chosenWhileAlive: state.chosenWhileAlive or state.record.alive.contains(state.record.binding) }
     }
   }
   action launchReplacement = all {
@@ -32,10 +38,6 @@ module activationHostBindingCase {
     settleBinding(state.record) != state.record,
     state' = { ...state, record: settleBinding(state.record) }
   }
-  action openProject = all {
-    openTop(state.record) != state.record,
-    state' = { ...state, record: openTop(state.record) }
-  }
   action collect = {
     nondet launch = Set(1, 2).oneOf()
     val served = canDeliver(state.record, launch, onlyBound)
@@ -47,16 +49,28 @@ module activationHostBindingCase {
         rejectedPending: state.rejectedPending or (record == state.record and
           state.record.pending == launch and state.record.binding != launch),
         deniedAfterUse: state.deniedAfterUse or (retired and not(served)),
-        servedAfterUse: state.servedAfterUse or (retired and served) }
+        servedAfterUse: state.servedAfterUse or (retired and served),
+        oldServedAfterReplacement: state.oldServedAfterReplacement or
+          (state.record.binding == 2 and launch == 1 and served) }
     }
   }
   action firstWork = all {
     work(state.record, state.record.binding) != state.record,
     state' = { ...state, record: work(state.record, state.record.binding) }
   }
+  action oldWork = {
+    val record = work(state.record, 1)
+    all {
+      state.record.binding == 2, state.record.alive.contains(1),
+      state' = { ...state, record: record,
+        oldWorkedAfterReplacement: state.oldWorkedAfterReplacement or (record != state.record) }
+    }
+  }
   action step = any { loseHost, startReplacement, launchReplacement, chooseBinding, crashBeforeNote,
-    reconcile, openProject, collect, firstWork, state' = state }
-  val Safety = not(state.servedAfterUse) and (state.record.top != 0 implies state.record.top == state.record.binding) and
+    reconcile, collect, firstWork, oldWork, state' = state }
+  val Safety = not(state.servedAfterUse) and not(state.chosenWhileAlive) and
+    not(state.oldServedAfterReplacement) and not(state.oldWorkedAfterReplacement) and
+    (state.record.binding == 2 implies not(state.record.alive.contains(1))) and
     (state.record.delivered.contains(2) implies state.record.binding == 2) and
     (state.record.binding == 2 implies state.record.alive.contains(2)) and
     state.record.retired.subseteq(state.record.delivered)
@@ -65,8 +79,11 @@ module activationHostBindingCase {
     state.record.top == 2 and state.record.pending == 0 and state.deniedAfterUse
 }
 module activationHostBinding {
-  import activationHostBindingCase(onlyBound = true).* from "./activationHostBinding"
+  import activationHostBindingCase(onlyBound = true, checkDead = true).* from "./activationHostBinding"
 }
 module activationHostBindingMutant {
-  import activationHostBindingCase(onlyBound = false).* from "./activationHostBinding"
+  import activationHostBindingCase(onlyBound = false, checkDead = true).* from "./activationHostBinding"
+}
+module activationHostBindingRebindMutant {
+  import activationHostBindingCase(onlyBound = true, checkDead = false).* from "./activationHostBinding"
 }

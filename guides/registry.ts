@@ -115,8 +115,6 @@ export const COMMANDS: readonly {
     summary: 'Send a proposal back to its draft with the reason.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
   { path: ['activation'], usage: 'work activation resume|relaunch|rollback',
     summary: 'Recover a project activation; the host may run it.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
-  { path: ['project', 'start'], usage: 'work project start --on=<read>',
-    summary: 'Start work on an activated project.', input: [], guides: ['live-work'], surface: 'host', dispatch: 'cli' },
   { path: ['project', 'delete'], usage: 'work project delete <name> [--confirm=<name>]',
     summary: 'Preview, then with the exact confirmation stop this project’s sessions and page and remove only its .work area. The bound host runs it; the owner confirms in the conversation.',
     input: [], guides: ['live-work'], surface: 'host', dispatch: 'cli' },

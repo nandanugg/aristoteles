@@ -15,7 +15,6 @@ import {
   type Project, type StaffingPlan,
 } from '../../schema/project.ts'
 import { digest, type Journal } from '../../services/project.ts'
-import { startWork } from '../../../src/store/project-activation.probe.ts'
 import { acceptStaffing } from '../../../src/store/proposal.probe.ts'
 import { create, open, role, session, startSession, staffInput, subscription, withJournal } from '../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../src/store/question.probe.ts'
@@ -40,7 +39,7 @@ const makeStaff = (
   key: string, name: string, roles: readonly string[], model: string,
   subagentModel: string, subagentRoles: readonly string[],
 ) => Schema.decodeUnknownSync(Staff)({
-  _tag: 'Staff', key, name, roles, model, launch: 'agent',
+  _tag: 'Staff', key, name, roles, model, launch: 'agent', brief: { _tag: 'None' },
   subagents: { _tag: 'Present', count: SubagentCount.make(1), model: subagentModel, roles: subagentRoles },
   why: 'Checks one model.', subscription: subscription.key,
   checks: [{ _tag: 'Started' }],
@@ -68,8 +67,7 @@ const withModels = (
     [hostRole.key, pipelineRole.key], models.host.staff, models.host.role, [hostRole.key, pipelineRole.key])
   const opened = yield* create(journal, [makerRole], hostStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, planFor(models))
-  const active = yield* activateTasks(journal, staffed)
-  yield* startWork(journal, active)
+  yield* activateTasks(journal, staffed)
   const project = yield* Effect.flatMap(readProjectWithHistory(journal), ({ project }) => Effect.succeed(project))
   yield* run(journal, project)
 }))))

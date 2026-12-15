@@ -11,7 +11,6 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { fold, historyOf } from '../../../state/project.ts'
 import { currentCollectedFiles } from '../../../state/parent-review.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, toWorking, taskKey } from '../../../../src/store/task.probe.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
@@ -98,7 +97,7 @@ const finish = (
 })
 
 const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, serialDirection))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, serialDirection)
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: split(part(first), part(second, after)),

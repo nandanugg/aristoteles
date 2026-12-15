@@ -344,6 +344,9 @@ const failedChecks = (checks: readonly Of<typeof StaffCheck>[]): readonly Of<typ
 
 const sameStaffConfig = (left: Omit<Staff, 'checks'>, right: Omit<Staff, 'checks'>): boolean => {
   if (left.launch !== right.launch || left.model !== right.model) return false
+  if (left.brief._tag !== right.brief._tag) return false
+  if (left.brief._tag === 'Present' && right.brief._tag === 'Present' && left.brief.text !== right.brief.text)
+    return false
   if (left.subagents._tag !== right.subagents._tag) return false
   if (left.subagents._tag === 'None' || right.subagents._tag === 'None') return true
   if (left.subagents.count !== right.subagents.count || left.subagents.model !== right.subagents.model)
@@ -524,12 +527,12 @@ const moveFor = (
       const folderReady = latestGuidanceItems(history.snapshot, 'Direction').length > 0 &&
         latestGuidanceItems(history.snapshot, 'Staffing').length > 0
       const open = { ...projectMove, from: null,
-        input: openingConfiguration(prepared.projectOpen, folderReady ? 'Active' : 'Onboarding') }
+        input: openingConfiguration(prepared.projectOpen, folderReady ? 'Started' : 'Onboarding') }
       if (!folderReady) return Result.succeed(open)
       const latest = (['Direction', 'Role', 'Staffing', 'Settings'] as const).flatMap((kind) =>
         latestGuidanceItems(history.snapshot, kind).map(({ name, number }) => ({ kind, name, number })))
       return Result.succeed([open, ...latest.map((version) => ({
-        line: 'Project' as const, from: 'Active' as const, move: 'apply' as const,
+        line: 'Project' as const, from: 'Started' as const, move: 'apply' as const,
         input: { _tag: 'Version' as const, version },
       }))])
     }
@@ -548,7 +551,7 @@ const moveFor = (
         }))
       return Result.succeed([...accepts, { ...projectMove, from: 'Onboarding' as const }])
     }
-    return Result.succeed({ ...projectMove, from: 'Active' })
+    return Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current project phase.')))
   }
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {
@@ -571,7 +574,7 @@ const moveFor = (
       if (request.input._tag === 'Partition')
         return authenticated._tag === 'Human' ? moved({ ...request, from: null }) : Result.fail(wrongActor())
       const activation = project.phase
-      if (authenticated._tag !== 'Host' || (activation._tag !== 'Active' && activation._tag !== 'Started') ||
+      if (authenticated._tag !== 'Host' || activation._tag !== 'Started' ||
           authenticated.session.key !== boundHostSession(project)?.key)
         return Result.fail(retired())
       return moved({ ...request, from: null, input: request.input })
@@ -1112,8 +1115,7 @@ export const submitChecked = (
       const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
         Result.flatMap(moveFor(_project, request, authenticated, history, prepared), (move) => {
           const moves = Array.isArray(move) ? move : [move]
-          if (!settingsOpen || !_project ||
-              (_project.phase._tag !== 'Active' && _project.phase._tag !== 'Started'))
+          if (!settingsOpen || !_project || _project.phase._tag !== 'Started')
             return Result.succeed(moves)
           const open = moves[0]
           if (!open || open.line !== 'Proposal' || open.move !== 'open')

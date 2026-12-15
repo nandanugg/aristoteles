@@ -1,4 +1,3 @@
-import { startWork } from '../../src/store/project-activation.probe.ts'
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
@@ -175,7 +174,7 @@ test('the live adapter serializes child starts across roles assigned to one staf
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const staffed = yield* sharedStaffing(journal)
-    const { state: project } = yield* startWork(journal, yield* activateTasks(journal, staffed))
+    const project = yield* activateTasks(journal, staffed)
     let started = 0
     const provider: Sessions = {
       stop: () => Effect.void,
@@ -205,7 +204,7 @@ test('a child launched against a replaced plan is reconciled and can try again o
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const staffed = yield* sharedStaffing(journal)
-    const { state: project } = yield* startWork(journal, yield* activateTasks(journal, staffed))
+    const project = yield* activateTasks(journal, staffed)
     let pending = false
     let replace = true
     let stopped = 0

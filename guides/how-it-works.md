@@ -41,7 +41,7 @@ Three shapes cover most work:
 The engine is a set of line tables. Each line has phases and moves from one phase to another.
 A move states the checked input it accepts and the party that owes it. The lines are:
 
-- **Project** — opening, onboarding, activation, active work, ending.
+- **Project** — opening, onboarding, activation, started work, ending.
 - **Proposal** — draft, submit, owner review (a fresh review outside onboarding), owner
   acceptance or send-back, removal.
 - **Question** — open, answer, drop.
@@ -84,8 +84,9 @@ Onboarding is made of proposals. Each draft has a subject and a value:
 
 - **Direction** — the result's purpose, ordered stages, its `relations` between those stages,
   standards, rules, examples, known breaks, and the label names and artifacts a task may use.
-- **Staffing** — subscriptions and every staff assignment, with each staff's `subagents` entry
-  or `None` and its subscription key.
+- **Staffing** — subscriptions and every staff assignment, with each staff's `brief` custom
+  instruction (`None` or `Present { text }`), `subagents` entry or `None`, and its subscription
+  key.
 - **Responsibility** — a role's icon, summary, introduction, and duties.
 - **Role** — a new work role with its icon.
 - **Settings** — project-wide retry limit and host wait.
@@ -104,7 +105,7 @@ through review again.
 An onboarding proposal has no fresh child: the drafts wait for the owner on the page, or the
 owner tells the host what to change. Onboarding runs once per folder; the opening roles and
 staffing are seeded as folder guidance, and every later project in the folder opens straight to
-Active on the store's latest versions. The host drafts the direction, roles
+Started on the store's latest versions. The host drafts the direction, roles
 and any staffing change; nothing is accepted per step. The page's one control, **Accept and
 activate**, accepts every waiting onboarding draft and activates in one transaction. Artifacts
 and instruction files are approved implicitly with it. An in-conversation request is her send
@@ -262,8 +263,8 @@ The bound host relays the owner's instruction as an Act: the owner's words and t
 The move's bucket decides what happens:
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised task correction, take as is, try again, start
-  work, or a settings change.
+  of a proposal waiting for the owner, a raised task correction, take as is, try again, or a
+  settings change.
 - **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement; the host says whether it applies at

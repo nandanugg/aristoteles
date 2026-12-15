@@ -12,7 +12,6 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { continueFolded, fold, foldWithHistory, historyOf } from '../../../state/project.ts'
 import { currentCollectedFiles } from '../../../state/parent-review.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
@@ -108,7 +107,7 @@ const finish = (
 })
 
 const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, serialDirection))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, serialDirection)
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
@@ -119,7 +118,7 @@ const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => 
 
 const openHandoff = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
   const staffed = yield* sharedStaffing(journal)
-  const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, pairedDirection))).state
+  const active = yield* activateTasks(journal, staffed, pairedDirection)
   const live = (yield* launchStaff(journal, active, 1, 2)).state
   const worker = live.sessions.get(workerKey)
   if (worker?._tag !== 'Live') throw new Error('Expected the maker session')

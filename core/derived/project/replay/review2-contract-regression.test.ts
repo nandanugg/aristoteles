@@ -8,7 +8,6 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
 import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
   ContractText, Direction, ProposalKey, ReadPosition, TaskKey, acceptedContract, taskReviewCriteria,
@@ -49,7 +48,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const openParent = (journal: Journal, project: Project, key: Of<typeof TaskKey>, partition: ReturnType<typeof plan>) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)

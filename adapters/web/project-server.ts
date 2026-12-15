@@ -13,7 +13,9 @@ import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock } from '../../core/services/project.ts'
 import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
+import { briefedProjectBootstrap } from '../live/bootstrap.ts'
 import { projectRuns } from '../live/project-runs.ts'
+import { withStaffBrief } from '../words/project.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 import { watchStopped } from './project-stop.ts'
@@ -183,10 +185,11 @@ export const startProjectServer = async (
   const commands = liveTaskCommands(dir)
   const launch = Effect.scoped(Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, name, 'Write', vars)
-    yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal, liveProjectBootstrap(dir, key)), 'resume')
+    yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal,
+      briefedProjectBootstrap(dir, key, liveProjectBootstrap(dir, key), withStaffBrief)), 'resume')
   }))
   const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, name, 'Write', vars),
-    (journal) => projectRuns(dir, journal, vars).review))
+    (journal) => projectRuns(dir, journal, vars, undefined, withStaffBrief).review))
   const watched = Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, name, 'Write', vars)
     // A newer shared guidance version lands before this tick reads the project; a failure is
@@ -196,7 +199,7 @@ export const startProjectServer = async (
       ? `${synced.failure.code} · ${synced.failure.why}`
       : synced.success.notices[0] === undefined ? undefined : String(synced.success.notices[0])
     const project = yield* readOpenProject(journal)
-    const operations = projectRuns(dir, journal, vars)
+    const operations = projectRuns(dir, journal, vars, undefined, withStaffBrief)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
     // One bad marker path must not skip the ordinary observations or the review pass: a failed
     // stop read is logged and the tick goes on without a paused set. `Exit` also isolates a
@@ -241,7 +244,7 @@ export const startProjectServer = async (
       if (request.method !== 'GET' && !write && !terminal) return invalid()
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, name, write ? 'Write' : 'Read', vars)
-        const runs = projectRuns(dir, journal, vars)
+        const runs = projectRuns(dir, journal, vars, undefined, withStaffBrief)
         const token = bearer(request)
         const actor = token === undefined
           ? pageOwner(journal)

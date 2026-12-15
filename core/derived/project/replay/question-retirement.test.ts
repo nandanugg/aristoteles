@@ -11,7 +11,6 @@ import {
 } from '../../../schema/project.ts'
 import { fold } from '../../../state/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs } from '../../../../src/store/task.probe.ts'
 import { questionsFor } from '../next-step.ts'
@@ -20,7 +19,7 @@ const firstKey = TaskKey.make('task:first')
 
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+  return yield* activateTasks(journal, opened.state, promptDirection)
 })
 
 const part = (key: string) => ({

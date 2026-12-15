@@ -465,7 +465,7 @@ const applyProposalMoveRaw = (
   if (event.from === 'Drafting' && event.move === 'accept') {
     if (actor._tag !== 'Human') return wrongActor()
     if (stage.subject.value._tag !== 'Settings') return wrongMove()
-    if (project.phase._tag !== 'Active' && project.phase._tag !== 'Started') return wrongMove()
+    if (project.phase._tag !== 'Started') return wrongMove()
     return acceptStage()
   }
   if (event.from === 'Drafting') {

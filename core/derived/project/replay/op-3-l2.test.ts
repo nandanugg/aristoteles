@@ -18,7 +18,6 @@ import {
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { recheckUnaffected } from '../guidance-changes.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
@@ -141,7 +140,7 @@ const outcomeText = (outcome: { criterion: { readonly _tag: string; readonly tex
   String(outcome.criterion._tag === 'Contract' ? outcome.criterion.text : outcome.criterion.brief)
 
 const openParts = (journal: Journal, value: Direction, parts = [part(first), part(second)]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, value)
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: split(...parts),
@@ -154,7 +153,7 @@ const openParts = (journal: Journal, value: Direction, parts = [part(first), par
 const nestedParent = TaskKey.make('task:l2-nested-parent')
 const nestedStandard = TaskKey.make('task:l2-nested-standard')
 const openNested = (journal: Journal, value: Direction, parts = [part(first), part(second)]) => Effect.gen(function* () {
-  const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, value)
   const { key, ...draft } = draftFor(active)
   let state = (yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: split(part(nestedStandard)),
@@ -185,7 +184,7 @@ const hostedDirection: Direction = Schema.decodeUnknownSync(Direction)({
 const openHosted = (journal: Journal) => Effect.gen(function* () {
   const created = yield* create(journal, [maker], hostStaff)
   const staffed = yield* acceptStaffing(journal, created.state, hostedPlan)
-  const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, hostedDirection))).state
+  const active = yield* activateTasks(journal, staffed, hostedDirection)
   const live = active.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Expected the bound host session')
   const { key, ...draft } = draftFor(active, undefined, host, maker)

@@ -8,7 +8,6 @@ import { startProjectServer } from '../adapters/web/project-server.ts'
 import { Direction } from '../core/schema/project.ts'
 import { create, open, session, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -26,7 +25,7 @@ const gitOwner = (dir) => {
 }
 const active = (journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))).state
+  return yield* activateTasks(journal, opened.state, declared)
 })
 const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   const line = { line: 'Proposal', key }
@@ -54,9 +53,14 @@ test('the direction dialog shows the declared labels and artifact set', () =>
     const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     let browser
     try {
-      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
+      // The declared scope is part of the post-activation direction dialog on the Directions
+      // screen. The onboarding page is view-only and shows only the summary and the sequence.
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#directions', server.url).href))
       yield* Effect.promise(() => browser.read(Number(project.read)))
-      const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
+      const directions = browser.page.locator('section[aria-label="Directions"]')
+      yield* Effect.promise(() => directions.waitFor())
+      const card = directions.locator('button.review-card[data-state="WaitingForOwner"]')
+        .filter({ hasText: 'Write a document' }).first()
       yield* Effect.promise(() => card.dispatchEvent('click'))
       const dialog = browser.page.getByRole('dialog', { name: 'Direction', exact: true })
       const labels = dialog.getByRole('region', { name: 'Labels and artifacts' })

@@ -6,7 +6,6 @@ import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
@@ -66,7 +65,7 @@ const promises = (version: string) => [
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 // The same project with a launch the test can really spawn: the recovery below must start a
 // fresh review child through the provider, not just rewrite a record.
@@ -78,7 +77,7 @@ const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, selected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 // A hosted review needs the reviewer's staff to have no subagents: every 0-slot reviewer's
 // rechecks under the same guidance parent form one group served by one fresh child.
@@ -92,7 +91,7 @@ const groupProjectFor = (journal: Journal) => Effect.gen(function* () {
     subscriptions: new Map([[subscription.key, subscription]]),
   })
   const active = yield* activateTasks(journal, staffed, groupSelected)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 const openParent = (journal: Journal, project: Project, key = parentKey, suffix = '', reviewer = pipeline) =>
   Effect.gen(function* () {

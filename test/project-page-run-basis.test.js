@@ -14,7 +14,6 @@ import { Direction, TaskKey, parentOf } from '../core/schema/project.ts'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { create, host, open, ownerInput, pipeline, session, staffInput, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../src/store/task.probe.ts'
-import { startWork } from '../src/store/project-activation.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -87,7 +86,7 @@ const partition = (parts, why = 'The change set names each item once.') => ({
 })
 const active = (journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, runDirection))).state
+  const started = yield* activateTasks(journal, opened.state, runDirection)
   return (yield* startFixtureSession(journal, started)).state
 })
 const workPart = (journal, project, key, item, state = { _tag: 'Revision', ref: 'v-' + item }) => Effect.gen(function* () {

@@ -1,5 +1,6 @@
-// A new staff starts with no roles, takes one from the plan, and the engine's staffing checker
-// accepts the sent plan. This is the regression for the old fake `role:new-N` key.
+// A new staff takes the roles the host's staffing plan gives it, and the engine's staffing
+// checker accepts the sent plan. The view-only Staff step shows the host first, the new staff
+// with its check status, and no New staff or Remove control.
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { dirname } from 'node:path'
@@ -39,6 +40,16 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
     const staffed = yield* acceptStaffing(journal, created.state, plan)
     const directed = yield* acceptDirection(journal, staffed, promptDirection)
     const live = (yield* startFixtureSession(journal, directed)).state
+    // The host sent the plan through the engine's staffing checker, and the new staff took the
+    // roles the plan gives it. The page can no longer create staff; it shows the drafted plan.
+    const project = yield* readOpenProject(journal)
+    const accepted = [...project.proposals.values()].findLast(({ phase, subject }) =>
+      phase._tag === 'Accepted' && subject.value._tag === 'Staffing' &&
+      subject.value.staff.has('staff:rani'))
+    expect(accepted).toBeDefined()
+    if (accepted?.subject.value._tag !== 'Staffing') throw new Error('Not a staffing proposal')
+    expect(Result.isSuccess(validateStaffing(project, accepted.subject.value, 'submit'))).toBe(true)
+    expect(accepted.subject.value.staff.get('staff:rani')?.roles).toEqual([writer.key, checker.key])
     Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))])
     Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name])
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
@@ -47,25 +58,29 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
       browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
       const page = browser.page
       yield* Effect.promise(() => browser.read(Number(live.read)))
-      yield* Effect.promise(() => page.getByRole('tab', { name: 'Staffing', exact: true }).click())
-      const staffing = page.getByRole('region', { name: 'Staffing', exact: true })
-      yield* Effect.promise(() => staffing.getByRole('button', { name: 'New staff', exact: true }).click())
-      yield* Effect.promise(() => staffing.getByLabel('Staff for Writer').selectOption({ label: 'Staff 1' }))
-      yield* Effect.promise(() => staffing.getByRole('button', { name: 'Send the staffing for review', exact: true }).click())
-      let project = yield* readOpenProject(journal)
-      const sent = (current) => [...current.proposals.values()].find(({ subject, phase }) =>
-        phase._tag === 'WaitingForOwner' && subject.value._tag === 'Staffing' &&
-        [...subject.value.staff.values()].some(({ key }) => key === 'staff:new-1'))
-      let proposal = sent(project)
-      for (let index = 0; index < 400 && proposal === undefined; index++) {
-        yield* Effect.sleep(25)
-        project = yield* readOpenProject(journal)
-        proposal = sent(project)
-      }
-      expect(proposal).toBeDefined()
-      expect(proposal.phase._tag).toBe('WaitingForOwner')
-      if (proposal.subject.value._tag !== 'Staffing') throw new Error('Not a staffing proposal')
-      expect(Result.isSuccess(validateStaffing(project, proposal.subject.value, 'submit'))).toBe(true)
+      yield* Effect.promise(() => page.getByRole('heading', { name: '1. Directions', exact: true }).waitFor())
+      yield* Effect.promise(() => page.getByRole('button', { name: 'Draft roles', exact: true }).click())
+      yield* Effect.promise(() => page.getByRole('heading', { name: '2. Roles', exact: true }).waitFor())
+      yield* Effect.promise(() => page.getByRole('button', { name: 'Draft staff', exact: true }).click())
+      yield* Effect.promise(() => page.getByRole('heading', { name: '3. Staff', exact: true }).waitFor())
+      const staffStep = page.locator('.staff-step')
+      const cards = staffStep.locator('.sgrid article')
+      yield* Effect.promise(() => cards.first().waitFor())
+      expect(yield* Effect.promise(() => cards.count())).toBe(2)
+      // The host is first; the new staff is shown with its checks and no edit control.
+      const hostCard = cards.first()
+      yield* Effect.promise(() => hostCard.getByRole('heading', { name: 'Worker', exact: true }).waitFor())
+      yield* Effect.promise(() => hostCard.getByText('Host', { exact: true }).waitFor())
+      const rani = staffStep.locator('article.scard').filter({ hasText: 'Rani' })
+      yield* Effect.promise(() => rani.getByRole('heading', { name: 'Rani', exact: true }).waitFor())
+      yield* Effect.promise(() => hostCard.getByText('2 of 5 checks', { exact: true }).waitFor())
+      yield* Effect.promise(() => rani.getByText('1 of 5 checks', { exact: true }).waitFor())
+      yield* Effect.promise(() => rani.getByText('Starts with', { exact: true }).waitFor())
+      yield* Effect.promise(() => rani.getByText('Custom instruction', { exact: true }).waitFor())
+      expect(yield* Effect.promise(() => staffStep.getByRole('button').count())).toBe(0)
+      expect(yield* Effect.promise(() => staffStep.locator('form, input, select, textarea, button').count())).toBe(0)
+      for (const name of ['New staff', 'Remove Staff 1', 'Add subscription', 'Send the staffing for review'])
+        expect(yield* Effect.promise(() => page.getByRole('button', { name, exact: true }).count())).toBe(0)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

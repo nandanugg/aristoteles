@@ -21,7 +21,6 @@ import type { Journal } from '../../../services/project.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
 } from '../../../../src/store/task.probe.ts'
@@ -46,7 +45,7 @@ const customDirection = Schema.decodeUnknownSync(Direction)({
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, customDirection)
-  return (yield* startWork(journal, active)).state
+  return active
 })
 
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>

@@ -8,7 +8,6 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal, pipeline } from '../../../../src/store/project.probe.ts'
 import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { Direction, QuestionKey, ReadPosition, TaskKey, parentOf, taskMembership, type Of, type Project } from '../../../schema/project.ts'
@@ -33,7 +32,7 @@ const projectFor = (journal: Journal, stageCount = 3) => Effect.gen(function* ()
     ]),
   })
   const opened = yield* create(journal)
-  return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
+  return yield* activateTasks(journal, opened.state, selected)
 })
 const part = (key: string, after: readonly typeof TaskKey.Type[] = []) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',

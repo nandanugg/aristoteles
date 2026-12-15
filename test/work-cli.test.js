@@ -41,7 +41,7 @@ const opening = (launch) => ({
   },
   staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'],
     subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: ['role:host'] },
-    model: 'test-model', launch, why: 'The host runs the project.', subscription: 'subscription:local' },
+    model: 'test-model', launch, brief: { _tag: 'None' }, why: 'The host runs the project.', subscription: 'subscription:local' },
   subscription: { key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
     sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
 })
@@ -617,9 +617,12 @@ test('owner choices need the owner terminal and the hook marker stays inside the
     put(dir, 'project.yaml', opening('sleep 1'))
     const env = { }
     expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
-    const ownerOnly = run(['project', 'start', '--on=1'], { dir, env })
+    const ownerOnly = run(['onboard', 'accept', 'proposal:test', '--on=1'], { dir, env })
     expect(ownerOnly.code).toBe(1)
     expect(ownerOnly.err).toContain('owner’s terminal')
+    const removedStart = run(['project', 'start', '--on=1'], { dir, env })
+    expect(removedStart.code).toBe(1)
+    expect(removedStart.err).toContain('InvalidInput')
 
     const hooks = join(dir, '.work', 'test', 'hooks')
     mkdirSync(hooks, { recursive: true })
