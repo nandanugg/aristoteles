@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { Effect, Schema } from 'effect'
 import { Authority, submit } from '../actions/project.ts'
-import { startChild } from '../actions/staff-session.ts'
+import { readOpenProject, startChild } from '../actions/staff-session.ts'
 import {
   Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, acceptedVersion, refuse,
   promptCriteriaIn, taskCommandRules, taskPromptCriteria,
@@ -17,7 +17,7 @@ import {
   acceptDirection, artifactQuote, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../src/store/task.probe.ts'
 import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
-import { runReadyTaskCommands, runTaskCommands } from './project-commands.ts'
+import { runReadyTaskCommands, runTaskCommands, type TaskCommands } from './project-commands.ts'
 
 const rule = promptDirection.standards[0]!.rules[0]!
 
@@ -188,4 +188,65 @@ test('runTaskCommands releases its reservation to NotStarted when commands.run f
     const reviewing = yield* runTaskCommands(reopened, taskKey, liveTaskCommands(directory))
     expect(reviewing.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
     expect(readFileSync(join(directory, 'rerun-count'), 'utf8')).toBe('issued\nissued\n')
+  })))), 30_000)
+
+const singleCommandDirection = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard,
+    rules: [{ ...rule, name: 'Observed', brief: 'The marker holds.', verification: { _tag: 'Command', text } }],
+  })),
+})
+
+const heldCommands: TaskCommands = {
+  files: () => Effect.void,
+  read: () => Effect.succeed({ _tag: 'NotStarted' }),
+  reserve: () => Effect.succeed({ _tag: 'Exists' }),
+  save: () => Effect.void,
+  run: () => Effect.die(new Error('A held guard must not run the command.')),
+}
+
+const readyForMarkerCommand = (journal: Journal, commandText: string) => Effect.gen(function* () {
+  const working = yield* toWorking(journal, singleCommandDirection(commandText))
+  return (yield* staffInput(journal, {
+    line: 'Task', key: taskKey, read: working.state.read, move: 'next',
+    input: { attempt: 1, answer: 'Wrote the marker' },
+  })).state
+})
+
+test('runTaskCommands fails with Unavailable without running the command or appending events when commands.reserve returns Exists', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const ready = yield* readyForMarkerCommand(journal, 'cat marker')
+    const held = yield* Effect.result(runTaskCommands(journal, taskKey, heldCommands))
+    expect(held).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+    expect(yield* journal.eventsAfter(ready.read)).toEqual([])
+  })))), 30_000)
+
+test('runTaskCommands runs the command once to move a ReadyToReview task to Reviewing once the command guard is free', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    yield* readyForMarkerCommand(journal, "printf 'ran\\n' >> guard-count; cat marker")
+    yield* Effect.result(runTaskCommands(journal, taskKey, heldCommands))
+    const once = yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))
+    expect(once.event.from).toBe('ReadyToReview')
+    expect(once.state.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
+    expect(readFileSync(join(directory, 'guard-count'), 'utf8')).toBe('ran\n')
+  })))), 30_000)
+
+test('repeating runTaskCommands after a task reaches Reviewing refuses with WrongMove without re-running the command or appending events', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    yield* readyForMarkerCommand(journal, "printf 'ran\\n' >> repeat-count; cat marker")
+    const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+    const repeated = yield* Effect.result(runTaskCommands(journal, taskKey, liveTaskCommands(directory)))
+    expect(repeated).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    expect((yield* readOpenProject(journal)).read).toBe(reviewing.read)
+    expect(readFileSync(join(directory, 'repeat-count'), 'utf8')).toBe('ran\n')
   })))), 30_000)
