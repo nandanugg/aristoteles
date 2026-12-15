@@ -173,6 +173,8 @@ export const stopRequestPane = (dir: string, launch: string, pane: string): 'Don
   return 'Unavailable'
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+export const withStaffBrief = (prompt: string, staff: Pick<ProjectStaff, 'brief'>): string =>
+  staff.brief._tag === 'Present' ? `${prompt}\n\nCustom instruction: ${staff.brief.text}` : prompt
 const commandFor = (staff: Pick<ProjectStaff, 'launch' | 'model'>, launch: string, prompt: string) => {
   const values = { session: providerSessionLaunchUuid(launch), model: shellWord(staff.model), prompt: shellWord(prompt) }
   const command = withStopHook(staff.launch)
@@ -199,13 +201,13 @@ const launchFailure = (what: string, command: string, stderr: string) =>
 
 // The host bootstrap uses the journal's launch identity and the approved staff template.
 export const spawnProjectBootstrap = (
-  dir: string, launch: string, nonce: string, staff: Pick<ProjectStaff, 'launch' | 'model'>, project: URL,
+  dir: string, launch: string, nonce: string, staff: Pick<ProjectStaff, 'launch' | 'model' | 'brief'>, project: URL,
 ): void => {
-  const prompt = [
+  const prompt = withStaffBrief([
     launchOpening('host'),
     guideText('pointer/LaunchAck', { launch }),
     guideText('pointer/LaunchWait'),
-  ].join(' ')
+  ].join(' '), staff)
   const command = commandFor(staff, launch, prompt)
   preflight(dir, staff, command)
   const args = [

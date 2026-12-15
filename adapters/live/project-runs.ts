@@ -17,7 +17,7 @@ import type { Committed, Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
-import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
+import { bootstrapPane, observeBootstrap, paneObserved, withStaffBrief } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
 import { recordSessionChecks, staffSessionOperations, type Sessions } from './staff-session.ts'
@@ -394,8 +394,9 @@ export const projectRuns = (
   }
   const child = (project: Project, session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'], staff: Staff,
     line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line'], queuedIn: Of<typeof EventNumber>) => perform(() => {
+    const launchStaff = staffForRole(staff, roleOfLine(project, line))
     launch(session.address, newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn },
-      staffForRole(staff, roleOfLine(project, line)), guideText('pointer/ReviewWait'))
+      launchStaff, withStaffBrief(guideText('pointer/ReviewWait'), launchStaff))
   })
   // The exact child one planned stop may take: a task review's one group child, or the one
   // proposal review bound to its own line. A record whose pane already ended is re-stopped
@@ -509,11 +510,11 @@ export const projectRuns = (
       const project = yield* readOpenProject(journal)
       const runner = yield* perform(() => hostRunner(project))
       const nonce = LaunchNonce.make(randomBytes(32).toString('hex'))
+      const prompt = runner._tag === 'Pane' ? guideText('pointer/SessionAck', { session: key })
+        : guideText('pointer/ActiveWait')
       const address = yield* perform(() => launch(runner, suffix(key),
         { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
-        runner._tag === 'Pane' ? guideText('pointer/SessionAck', { session: key })
-          : guideText('pointer/ActiveWait'),
-        nonce))
+        withStaffBrief(prompt, staff), nonce))
       // A pane's own process must prove the launch with its nonce (`work session ack`); only
       // a thread's id comes back synchronously and can be acknowledged here.
       return address._tag === 'Thread' ? address : null

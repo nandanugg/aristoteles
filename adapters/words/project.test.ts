@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
-import { Schema } from 'effect'
-import { Proposal } from '../../core/schema/project.ts'
-import { proposalStateWords } from './project.ts'
+import { Effect, Schema } from 'effect'
+import { Proposal, Staff } from '../../core/schema/project.ts'
+import { journalGuidance } from '../../core/services/project.ts'
+import { readOpenProject } from '../../core/actions/staff-session.ts'
+import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { proposalStateWords, projectIntroductionWords } from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
 const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
@@ -13,4 +16,33 @@ const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
 test('a first review is Assessing; a review after a send-back is Revising', () => {
   expect(proposalStateWords(reviewing(0))).toBe('Assessing')
   expect(proposalStateWords(reviewing(1))).toBe('Revising')
+})
+
+const introduction = (member: Staff) => withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const journal = yield* open(path)
+  const opened = yield* create(journal, [], member)
+  yield* startFixtureSession(journal, opened.state, session)
+  const project = yield* readOpenProject(journal)
+  const live = project.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Expected a live session')
+  return String(projectIntroductionWords(project, journalGuidance(journal).snapshot(), live, project.read))
+}))))
+
+test('a Present staff brief prints its custom instruction in the session introduction', async () => {
+  const text = 'Keep each answer under 200 lines.'
+  const member = Schema.decodeUnknownSync(Staff)({ ...staff, brief: { _tag: 'Present', text } })
+  const intro = await introduction(member)
+  expect(intro).toContain(`Custom instruction: ${text}`)
+})
+
+test('a None staff brief prints no custom instruction and adds no blank line', async () => {
+  const text = 'Keep each answer under 200 lines.'
+  const present = await introduction(Schema.decodeUnknownSync(Staff)({
+    ...staff, brief: { _tag: 'Present', text },
+  }))
+  const none = await introduction(Schema.decodeUnknownSync(Staff)({
+    ...staff, brief: { _tag: 'None' },
+  }))
+  expect(none).not.toContain('Custom instruction')
+  expect(present.split('\n').filter((line) => line !== `Custom instruction: ${text}`).join('\n')).toBe(none)
 })

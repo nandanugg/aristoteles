@@ -440,6 +440,7 @@ export const projectIntroductionWords = (
   const directions = acceptedDirections(project, guidance)
   return Introduction.make([
     `Session introduction for ${staff.name}`,
+    ...(staff.brief._tag === 'Present' ? [`Custom instruction: ${staff.brief.text}`] : []),
     ...roles,
     ...(directions.length ? directions.flatMap((direction) => [
       `Accepted direction ${direction.value.name} (version ${direction.number})`,
