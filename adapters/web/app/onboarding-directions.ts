@@ -20,6 +20,7 @@ function DirectionColumn({ direction, directions, roles, open, onToggle }: {
   readonly roles: readonly Role[]
   readonly open: boolean
   readonly onToggle: () => void
+  readonly key: string
 }) {
   const details = useRef<HTMLDetailsElement>(null)
   const animation = useRef<Animation | null>(null)
@@ -93,6 +94,9 @@ function DirectionColumn({ direction, directions, roles, open, onToggle }: {
   </details>`
 }
 
+export const directionColumn = (props: Parameters<typeof DirectionColumn>[0]): ReturnType<typeof html> =>
+  html`<${DirectionColumn} ...${props} />`
+
 function OnboardingDirections({ directions, roles }: {
   readonly directions: readonly Direction[]
   readonly roles: readonly Role[]
@@ -119,14 +123,14 @@ function OnboardingDirections({ directions, roles }: {
           <button type="button" onClick=${() => setAll(true)}>Open all</button>
           <button type="button" onClick=${() => setAll(false)}>Fold all</button>
         </div>
-        <div class="cols">${directions.map((direction, index) => html`<${DirectionColumn}
-          key=${`${direction.name}:${index}`}
-          direction=${direction}
-          directions=${directions}
-          roles=${roles}
-          open=${opened.has(index)}
-          onToggle=${() => toggle(index)}
-        />`)}</div>`}
+        <div class="cols">${directions.map((direction, index) => directionColumn({
+          key: `${direction.name}:${index}`,
+          direction,
+          directions,
+          roles,
+          open: opened.has(index),
+          onToggle: () => toggle(index),
+        }))}</div>`}
   </section>`
 }
 

@@ -1,7 +1,6 @@
 // The sequence thumbnail of one direction: role lifelines, stage bands and relation arrows
 // derived from the direction's own stages and relations. Other directions that share a role
 // appear faded as context. Clicking the thumbnail opens the same diagram full screen.
-import { Fragment } from 'preact'
 import { html } from 'htm/preact'
 import { useId, useState } from 'preact/hooks'
 import { Name, type Direction, type Role } from '../../../core/schema/project.ts'
@@ -199,25 +198,28 @@ function SequenceSvg({ direction, directions, roles }: {
   </svg>`
 }
 
+export const sequenceSvg = (props: Parameters<typeof SequenceSvg>[0]): ReturnType<typeof html> =>
+  html`<${SequenceSvg} ...${props} />`
+
 export const directionSequence = (props: {
   readonly direction: Direction
   readonly directions: readonly Direction[]
   readonly roles: readonly Role[]
-}): ReturnType<typeof html> => {
+}): readonly (ReturnType<typeof html> | null)[] => {
   const { direction, directions, roles } = props
   const [open, setOpen] = useState(false)
-  return html`<${Fragment}>
-    <button type="button" class="seqbtn" aria-label=${`Enlarge the sequence of ${direction.name}`}
+  return [
+    html`<button type="button" class="seqbtn" aria-label=${`Enlarge the sequence of ${direction.name}`}
       onClick=${() => setOpen(true)}>
-      <${SequenceSvg} direction=${direction} directions=${directions} roles=${roles} />
-    </button>
-    ${open ? modal({
+      ${sequenceSvg({ direction, directions, roles })}
+    </button>`,
+    open ? modal({
       title: Name.make('How the work runs'),
       kind: Name.make('full'),
       headingAside: html`<span class="seq-direction">${direction.name}</span>`,
       onClose: () => setOpen(false),
-      children: html`<${SequenceSvg} direction=${direction} directions=${directions} roles=${roles} />
+      children: html`${sequenceSvg({ direction, directions, roles })}
         <p class="note">Inside the dashed area is what this direction covers; faded steps belong to the direction named beside them. Blue sends work on, orange brings it back.</p>`,
-    }) : null}
-  <//>`
+    }) : null,
+  ]
 }

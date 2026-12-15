@@ -189,6 +189,12 @@ test('every factory props field is required except the documented defaults', () 
   const names = all.map(({ declaration }) => declaration.name.text)
   expect(names).toContain('directionBody')
   expect(names).toContain('questionCard')
+  // The view-only onboarding steps with a factory body are checked too: their props reach the
+  // component record, so a missing step prop fails here. (The staff and activate steps build
+  // their bodies inline and have no factory arrow.)
+  expect(names).toContain('onboardingDirections')
+  expect(names).toContain('onboardingWorkflow')
+  expect(names).toContain('onboardingView')
   const unexpected = []
   for (const { declaration } of all) {
     const name = declaration.name.text
