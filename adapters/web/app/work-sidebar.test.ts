@@ -1,12 +1,14 @@
 /// <reference types="bun-types" />
 import { expect, test } from 'bun:test'
 import { Schema } from 'effect'
+import { options, toChildArray, type VNode } from 'preact'
 import {
   Direction, EventNumber, Project, Role, StoredEvent, Task, TaskKey, taskMembership,
   type Of,
 } from '../../../core/schema/project.ts'
 import { TICKET_PALETTE, ticketColour } from './ticket-colour.ts'
-import { finishedTasks } from './work-sidebar.ts'
+import { DEFAULT_DISPLAY_PREFERENCES, type DisplayPreferencesControls } from './theme.ts'
+import { finishedTasks, workSidebar } from './work-sidebar.ts'
 
 const role = (key: string, name: string) => Schema.decodeUnknownSync(Role)({
   key: 'role:' + key, name, icon: `https://example.test/roles/${key}.svg`,
@@ -182,4 +184,143 @@ test('ticketColour is deterministic for a root task key', () => {
   for (const name of ['task:alpha', 'task:beta', 'task:sample', 'task:export-report']) {
     expect(TICKET_PALETTE).toContain(ticketColour(TaskKey.make(name)))
   }
+})
+
+
+const renderSidebar = (props: Parameters<typeof workSidebar>[0]): unknown => {
+  const factory = workSidebar(props) as VNode<Record<string, unknown>>
+  const view = factory.type as (props: Record<string, unknown>) => unknown
+  const component = {
+    props: factory.props,
+    __h: [] as unknown[],
+    __v: { __m: [0, 0], __: null },
+    setState: () => {},
+  }
+  const internal = options as unknown as {
+    __r?: (node: unknown) => void
+    __s?: boolean
+    diffed?: (node: unknown) => void
+  }
+  const node = { ...factory, __c: component }
+  const prior = internal.__s
+  internal.__s = true
+  try {
+    internal.__r?.(node)
+    return view(factory.props)
+  } finally {
+    internal.__s = prior
+    internal.diffed?.(node)
+  }
+}
+
+const findNodes = (
+  node: unknown, match: (props: Record<string, unknown>) => boolean,
+): readonly Record<string, unknown>[] => {
+  const found: Record<string, unknown>[] = []
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) { for (const item of value) walk(item); return }
+    if (value === null || typeof value !== 'object') return
+    const vnode = value as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      return
+    }
+    const props = vnode.props ?? {}
+    if (match(props)) found.push(props)
+    walk(toChildArray(props.children ?? []))
+  }
+  walk(node)
+  return found
+}
+
+const renderedText = (node: unknown): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(renderedText).join('')
+  if (node !== null && typeof node === 'object') {
+    const vnode = node as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function')
+      return renderedText((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+    return renderedText(vnode.props?.children ?? '')
+  }
+  return ''
+}
+
+const displayControls = (over: Partial<DisplayPreferencesControls> = {}): DisplayPreferencesControls => ({
+  preferences: DEFAULT_DISPLAY_PREFERENCES,
+  setTheme: () => {},
+  setAnimation: () => {},
+  setSound: () => {},
+  setAlert: () => {},
+  testSound: () => {},
+  ...over,
+})
+
+test('a finished task row opens the task view', () => {
+  const fixture = finishedFixture([2_000])
+  const opened: string[] = []
+  const view = renderSidebar({
+    project: fixture.project, events: fixture.events,
+    openTask: (key) => opened.push(String(key)),
+    onClose: () => {},
+    display: displayControls(),
+  })
+  const row = findNodes(view, (props) => props.class === 'dt')[0]!
+  ;(row.onClick as () => void)()
+  expect(opened).toEqual([String(fixture.keys[0])])
+})
+
+test('the finished list ends with Older work and the close controls report closing', () => {
+  const fixture = finishedFixture([2_000])
+  let closed = 0
+  const view = renderSidebar({
+    project: fixture.project, events: fixture.events,
+    openTask: () => {}, onClose: () => { closed += 1 }, display: displayControls(),
+  })
+  expect(renderedText(view)).toContain('Older work: ask the host')
+  const scrim = findNodes(view, (props) => props.class === 'scrim')[0]!
+  ;(scrim.onClick as () => void)()
+  expect(closed).toBe(1)
+})
+
+test('display controls report theme, animation, sound and alert changes', () => {
+  const calls: unknown[] = []
+  const view = renderSidebar({
+    project: finishedFixture([2_000]).project, events: finishedFixture([2_000]).events,
+    openTask: () => {}, onClose: () => {},
+    display: displayControls({
+      setTheme: (value) => calls.push(['theme', value]),
+      setAnimation: (value) => calls.push(['animation', value]),
+      setSound: (value) => calls.push(['sound', value]),
+      setAlert: (event, value) => calls.push(['alert', event, value]),
+      testSound: () => calls.push(['testSound']),
+    }),
+  })
+  const radio = findNodes(view, (props) => props.type === 'radio' && props.value === 'dark')[0]!
+  ;(radio.onChange as () => void)()
+  const animation = findNodes(view, (props) => props['aria-label'] === 'Animation')[0]!
+  ;(animation.onChange as () => void)()
+  const sound = findNodes(view, (props) => props['aria-label'] === 'Sound on alerts')[0]!
+  ;(sound.onChange as () => void)()
+  const raise = findNodes(view, (props) => props['data-ev'] === 'raise')[0]!
+  ;(raise.onChange as () => void)()
+  const test = findNodes(view, (props) => props.onClick === (view as unknown as Record<string, unknown>).onClick)
+  void test
+  const button = findNodes(view, (props) => renderedText(props.children) === 'Play the alert sound')[0]!
+  ;(button.onClick as () => void)()
+  expect(calls).toEqual([
+    ['theme', 'dark'], ['animation', 'off'], ['sound', 'on'], ['alert', 'raise', 'off'], ['testSound'],
+  ])
+})
+
+test('alert toggles are disabled while the master sound is off', () => {
+  const fixture = finishedFixture([2_000])
+  const view = renderSidebar({
+    project: fixture.project, events: fixture.events,
+    openTask: () => {}, onClose: () => {}, display: displayControls(),
+  })
+  const events = findNodes(view, (props) => typeof props['data-ev'] === 'string')
+  expect(events).toHaveLength(4)
+  expect(events.every((props) => props.disabled === true)).toBe(true)
+  const fieldset = findNodes(view, (props) => props.class === 'evs')[0]!
+  expect(fieldset.disabled).toBe(true)
 })

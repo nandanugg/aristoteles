@@ -69,3 +69,16 @@ test('/ serves the page shell', () => withJournal(async (path) => {
     expect(await page.text()).toContain('id="app"')
   } finally { server.stop() }
 }))
+
+test('/chime.wav serves the vendored alert sound as audio', () => withJournal(async (path) => {
+  gitInit(path)
+  const server = await startTestServer(path, {}, 0)
+  try {
+    const response = await fetch(new URL('/chime.wav', server.url))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('audio/wav')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('RIFF')
+    expect(String.fromCharCode(...bytes.slice(8, 12))).toBe('WAVE')
+  } finally { server.stop() }
+}))
