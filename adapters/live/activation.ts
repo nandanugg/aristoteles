@@ -240,6 +240,8 @@ export const projectActivationOperations = (
       }
       if (phase._tag !== 'Started') return null
       const launch = hostReplacement(project)
+      // An unacknowledged replacement is awaited with no changes while Running or Unknown; an
+      // Ended replacement is stopped, removed, and its Starting session is cancelled to Ended.
       if (launch._tag === 'Starting') {
         if ((yield* provider.observe(launch.key)) !== 'Ended') return null
         yield* stop(launch.key)

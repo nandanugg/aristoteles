@@ -332,11 +332,12 @@ test('a dead bound host is replaced in Started and the old launch is refused', (
   }))),
 ))
 
-test('a replacement launch that ends before acknowledgement is cleaned up from Started', () => withJournal((path) =>
+test('an ended unacknowledged replacement is cleaned up from Started (ended branch)', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyActivation(path)
     const old = hostKey(1)
     const replacement = hostKey(2)
+    const name = nameOfDatabase(f.journal.database)
     yield* agree(f.journal, f.project, f.files)
     yield* f.operations.mark
     yield* f.operations.reserve(old)
@@ -355,7 +356,8 @@ test('a replacement launch that ends before acknowledgement is cleaned up from S
       expect(yield* Effect.result(f.credentials.collect(replacement, f.nonces.get(replacement)!)))
         .toMatchObject(refused('RetiredSession'))
       expect(yield* Effect.result(f.credentials.authenticate(old, credential))).toMatchObject(refused('RetiredSession'))
-      // The replacement process ends before acknowledging; reconcile cancels its launch.
+      // The replacement process ends before acknowledging; reconcile stops and removes it.
+      expect(readProjectSessionFile(f.directory, f.journal.directory, replacement, 'nonce', name)).not.toBeNull()
       f.running.delete(replacement)
       expect(yield* Effect.result(f.operations.acknowledge(replacement, f.nonces.get(replacement)!)))
         .toMatchObject(refused('RetiredSession'))
@@ -363,6 +365,55 @@ test('a replacement launch that ends before acknowledgement is cleaned up from S
       expect(cleaned?.state.phase).toMatchObject({ _tag: 'Started' })
       expect(cleaned?.state.sessions.get(replacement)?._tag).toBe('Ended')
       expect(f.running.has(replacement)).toBe(false)
+      for (const file of ['nonce', 'secret', 'verifier'] as const)
+        expect(readProjectSessionFile(f.directory, f.journal.directory, replacement, file, name)).toBeNull()
+    } finally {
+      if (savedPane === undefined) delete process.env.TMUX_PANE
+      else process.env.TMUX_PANE = savedPane
+    }
+  }))),
+))
+
+test('a running unacknowledged replacement waits in reconcile from Started', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const f = yield* readyActivation(path)
+    const old = hostKey(1)
+    const replacement = hostKey(2)
+    const name = nameOfDatabase(f.journal.database)
+    yield* agree(f.journal, f.project, f.files)
+    yield* f.operations.mark
+    yield* f.operations.reserve(old)
+    yield* f.operations.spawn
+    yield* f.operations.acknowledge(old, f.nonces.get(old)!)
+    const savedPane = process.env.TMUX_PANE
+    process.env.TMUX_PANE = '%' + Number.parseInt(old.slice(8), 16)
+    try {
+      const credential = yield* f.credentials.collect(old, f.nonces.get(old)!)
+      expect(credential).toMatch(/^host\.[a-f0-9]{64}$/)
+      f.running.delete(old)
+      yield* f.operations.reserve(replacement)
+      yield* f.operations.spawn
+      const before = yield* readOpenProject(f.journal)
+      expect(before.phase._tag).toBe('Started')
+      expect(hostSession(before)).toMatchObject({ _tag: 'Starting', key: replacement })
+      expect(f.running.has(replacement)).toBe(true)
+      const nonce = readProjectSessionFile(f.directory, f.journal.directory, replacement, 'nonce', name)
+      expect(nonce).not.toBeNull()
+      for (const file of ['secret', 'verifier'] as const)
+        expect(readProjectSessionFile(f.directory, f.journal.directory, replacement, file, name)).not.toBeNull()
+      const reconciled = yield* f.operations.reconcile
+      expect(reconciled).toBeNull()
+      const after = yield* readOpenProject(f.journal)
+      expect(after).toEqual(before)
+      expect(after.read).toBe(before.read)
+      expect(after.phase._tag).toBe('Started')
+      expect(after.sessions.get(replacement)?._tag).toBe('Starting')
+      expect(hostSession(after)).toMatchObject({ _tag: 'Starting', key: replacement })
+      expect(yield* f.journal.eventsAfter(before.read)).toEqual([])
+      expect(f.running.has(replacement)).toBe(true)
+      expect(readProjectSessionFile(f.directory, f.journal.directory, replacement, 'nonce', name)).toBe(nonce)
+      for (const file of ['secret', 'verifier'] as const)
+        expect(readProjectSessionFile(f.directory, f.journal.directory, replacement, file, name)).not.toBeNull()
     } finally {
       if (savedPane === undefined) delete process.env.TMUX_PANE
       else process.env.TMUX_PANE = savedPane
