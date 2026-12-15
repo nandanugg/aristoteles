@@ -89,7 +89,7 @@ const pipelineRole = Schema.decodeUnknownSync(Role)({
   key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg',
 })
 const project = Schema.decodeUnknownSync(Project)({
-  owner, roles: { host: hostRole, pipeline: pipelineRole, work: [] },
+  owner, roles: { host: hostRole, pipeline: pipelineRole, work: [], removed: [] },
   openedIn: EventNumber.make(1),
   proposals: [], sessions: [], tasks: [], questions: [], acts: [],
   phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: 4,

@@ -27,7 +27,7 @@ import {
   pipelineHeadingWords, pipelineKindRiskParts, pipelineModalChangeWords, pipelineModalWhyWords,
   pipelineMoreWords,
   pipelineNoChangeWords, pipelineOpenDiffWords, pipelineRelationLineWords, pipelineRiskWords,
-  pipelineRoleHeadingWords, pipelineRoleListWords, pipelineRuleLineWords, pipelineScopeWords,
+  pipelineRoleHeadingWords, pipelineRoleListWords, pipelineRoleNameWords, pipelineRuleLineWords, pipelineScopeWords,
   pipelineSourceValueWords, pipelineStackAriaWords, pipelineStackListAriaWords,
   pipelineStackSummaryWords, pipelineStaffAllLines, pipelineStaffFieldLabelWords,
   pipelineStageLineWords, pipelineStageWords, pipelineStandardFieldLabelWords,
@@ -48,7 +48,7 @@ export const PIPELINE_STAGES = [
 }[]
 export type PipelineStage = (typeof PIPELINE_STAGES)[number]['stage']
 
-const PIPELINE_KINDS = ['Direction', 'Role', 'Responsibility', 'Staffing'] as const
+const PIPELINE_KINDS = ['Direction', 'Role', 'Responsibility', 'Removed', 'Staffing'] as const
 export type PipelineKind = (typeof PIPELINE_KINDS)[number]
 const isPipelineKind = (tag: string): tag is PipelineKind =>
   (PIPELINE_KINDS as readonly string[]).includes(tag)
@@ -461,6 +461,10 @@ export const pipelineDiff = (
     case 'Direction': diffDirection(lines, project, before, value); break
     case 'Role':
     case 'Responsibility': diffRole(lines, project, before, value); break
+    case 'Removed':
+      diffText(lines, pipelineDiffLabels.role, pipelineRoleNameWords(project, value.role), undefined)
+      diffText(lines, pipelineDiffLabels.why, undefined, String(value.why))
+      break
     case 'Staffing': diffStaffing(lines, project, before, value); break
   }
   return lines

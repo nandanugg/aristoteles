@@ -24,6 +24,7 @@ export const proposalTitle = (project: Project, value: ProposalValue): string =>
   if (value._tag === 'Contract') return 'Contract'
   if (value._tag === 'Responsibility') return roleOf(project.roles, value.role)?.name ?? value.role
   if (value._tag === 'Role') return value.name
+  if (value._tag === 'Removed') return `Remove ${roleOf(project.roles, value.role)?.name ?? value.role}`
   if (value._tag === 'Settings') return 'Project settings'
   return nameIn(value) ?? 'Proposal'
 }
@@ -183,6 +184,8 @@ function ProposalCard({ proposal, project, guidance, openDirection, stateWords }
             ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
+            : value._tag === 'Removed' ? html`<p>Remove role ${roleOf(project.roles, value.role)?.name ?? value.role}.</p>
+              <p>${value.why}</p>`
             : html`<div>${summaryView({ summary: value.summary })}</div><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
       ${phase.review._tag === 'Reviewed' ? html`

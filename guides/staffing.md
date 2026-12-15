@@ -43,7 +43,9 @@ staff. Before briefing its subagents, a staff session reads
 guide live-work). The subscription record has a key, account, plan, usage window, a session
 limit or Unlimited, and an estimate or `NoEstimate`; the page and CLI show it as
 `<plan> · <account>`.
-Staffing admits no person; the project owner is a party, not a staff member.
+Staffing admits no person; the project owner is a party, not a staff member. When a work role
+is removed, its staff keep serving that role until its current work ends; a staffing plan keeps
+the removed role assigned to the same staff until then.
 
 A stage names its role; a task names a stage for its worker role, and the sender chooses its
 `reviewer` role (any role, including its own for self-review). Both are roles served by AI

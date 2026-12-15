@@ -36,6 +36,8 @@ export const valueDetail = (value: ProposalValue) => {
     case 'Responsibility':
       return html`${summaryView({ summary: value.summary })}
         <ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>`
+    case 'Removed':
+      return Markdown.make(`Remove ${value.role} · ${value.why}`)
     case 'Staffing':
       return Markdown.make(`${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`)
     case 'Contract':

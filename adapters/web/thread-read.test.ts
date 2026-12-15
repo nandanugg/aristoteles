@@ -26,6 +26,7 @@ const projectWith = (sessions: readonly unknown[]) => Schema.decodeUnknownSync(P
     host: { key: 'role:host', name: 'Host', icon: 'https://example.test/roles/host.svg' },
     pipeline: { key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/roles/pipeline.svg' },
     work: [],
+    removed: [],
   },
   openedIn: 1, proposals: [], sessions, tasks: [], questions: [], acts: [],
   phase: { _tag: 'Onboarding' }, changedIn: 1, read: 1,

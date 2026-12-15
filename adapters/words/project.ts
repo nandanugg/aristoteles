@@ -559,6 +559,9 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             if (value._tag === 'Role')
               return [`Added role ${value.name} (version ${number})`,
                 value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
+            if (value._tag === 'Removed')
+              return [`Removed role ${roleOf(project.roles, value.role)?.name ?? value.role} (version ${number})`,
+                value.why].join('\n')
             if (value._tag === 'Staffing') {
               const staff = value.staff.get(session.staff)
               return [`Applied staffing (version ${number})`, ...(staff
@@ -1047,6 +1050,7 @@ const proposalTitleWords = (value: ProposalValue): string => {
     case 'Staffing': return 'Staffing arrangement'
     case 'Settings': return 'Project settings'
     case 'Contract': return 'Contract'
+    case 'Removed': return `Removed role · ${String(value.role)}`
   }
 }
 
@@ -1078,7 +1082,7 @@ export const connectionNotUpdatingWords = (time: string): string =>
 // ---- pipeline bar
 // The pipeline bar's owner-facing wording: stages, cards, header, diff labels and lines.
 // The page composes no shown string itself.
-type PipelineKindTag = 'Direction' | 'Role' | 'Responsibility' | 'Staffing'
+type PipelineKindTag = 'Direction' | 'Role' | 'Responsibility' | 'Removed' | 'Staffing'
 type PipelineStageTag = 'Drafting' | 'Reviewing' | 'WaitingForOwner'
 type PipelineRoleLike = Extract<ProposalValue, { readonly _tag: 'Role' | 'Responsibility' }>
 
@@ -1097,6 +1101,7 @@ export const pipelineKindWords = (kind: PipelineKindTag): string => {
     case 'Direction': return 'Direction'
     case 'Role': return 'Role'
     case 'Responsibility': return 'Responsibility'
+    case 'Removed': return 'Role removal'
     case 'Staffing': return 'Staffing'
   }
 }

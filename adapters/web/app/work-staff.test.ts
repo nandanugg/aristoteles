@@ -104,7 +104,7 @@ const build = (
 ): ProjectRecord => {
   const base = Schema.decodeUnknownSync(Project)({
     owner: { _tag: 'Human' },
-    roles: { host, pipeline, work: [maker, prover, writer] },
+    roles: { host, pipeline, work: [maker, prover, writer], removed: [] },
     openedIn: 1, proposals: [], sessions, tasks: [], questions: [], acts: [],
     phase: { _tag: 'Onboarding' }, changedIn: 1, read: 1,
   })

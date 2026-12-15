@@ -151,7 +151,7 @@ const project = (
   options: { readonly guidanceSession?: boolean } = {},
 ) => Schema.decodeUnknownSync(Project)( {
   owner: { _tag: 'Human' },
-  roles: { host: hostRole, pipeline: pipelineRole, work: [checkerRole] },
+  roles: { host: hostRole, pipeline: pipelineRole, work: [checkerRole], removed: [] },
   openedIn: 1,
   proposals: proposals.map((item) => Schema.encodeSync(Proposal)(item)),
   sessions: options.guidanceSession ? [liveSession] : [],

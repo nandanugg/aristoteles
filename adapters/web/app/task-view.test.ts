@@ -108,7 +108,7 @@ const parent = (
 const encodeTask = Schema.encodeSync(Task)
 const projectOf = (tasks: readonly Of<typeof Task>[]) => Schema.decodeUnknownSync(Project)({
   owner: { _tag: 'Human' },
-  roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole] },
+  roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole], removed: [] },
   openedIn: 1,
   proposals: [], sessions: [], tasks: tasks.map((task) => encodeTask(task)), questions: [], acts: [],
   phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },

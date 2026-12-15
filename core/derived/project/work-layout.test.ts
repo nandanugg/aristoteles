@@ -202,7 +202,7 @@ const parent = (
 const projectOf = (tasks: readonly unknown[]): Project =>
   Schema.decodeUnknownSync(Project)({
     owner: { _tag: 'Human' },
-    roles: { host: hostRole, pipeline: pipelineRole, work: [makerRole] },
+    roles: { host: hostRole, pipeline: pipelineRole, work: [makerRole], removed: [] },
     openedIn: 1,
     proposals: [],
     sessions: [],

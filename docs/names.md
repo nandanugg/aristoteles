@@ -83,7 +83,7 @@ table above only.
 | --- | --- |
 | Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version |
 | Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, and relations impose no completion count (the sender chooses a task's reviewer) |
-| Roles | `Roles` = `{ host, pipeline, work }`: one Host role, one Pipeline role, and a map of Work roles; a `Role` = `{ key, name, icon }` has no `_tag`, and its responsibility is read from the Role guidance item |
+| Roles | `Roles` = `{ host, pipeline, work, removed }`: one Host role, one Pipeline role, active Work roles map, and removed Work roles map; `roleOf` resolves active work, then removed work, then Host or Pipeline, while `rolesOf` lists active roles only; a `Role` = `{ key, name, icon }` has no `_tag`, and its responsibility is read from the Role guidance item |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |

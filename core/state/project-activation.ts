@@ -52,10 +52,16 @@ const applyProjectPhaseRaw = (
     const staffing = staffingVersion(project, history.guidance)?.value
     if (staffing?._tag === 'Staffing') for (const member of staffing.staff.values())
       for (const role of member.roles) named.add(role)
-    const missing = [...named].filter((key) => roleOf(project.roles, key) === undefined).sort()
+    const missing = [...named].filter((key) =>
+      roleOf(project.roles, key) === undefined || project.roles.removed.has(key)).sort()
     if (missing.length) {
-      const removed = new Set([...project.proposals.values()].flatMap(({ key, phase, subject }) =>
-        phase._tag === 'Removed' && subject.value._tag === 'Role' ? [roleKeyFor(key)] : []))
+      const removed = new Set<Of<typeof RoleKey>>([
+        ...project.roles.removed.keys(),
+        ...[...project.proposals.values()].flatMap(({ key, phase, subject }) =>
+          phase._tag === 'Removed' && subject.value._tag === 'Role' ? [roleKeyFor(key)] : []),
+        ...[...project.proposals.values()].flatMap(({ phase, subject }) =>
+          phase._tag === 'Accepted' && subject.value._tag === 'Removed' ? [subject.value.role] : []),
+      ])
       return Result.fail(refuse('InvalidInput', Rationale.make(missing.map((key) => removed.has(key)
         ? `${key} was removed; accept a direction and staffing that don't name it, or propose the role again`
         : `${key} is not accepted; accept it, or accept a direction and staffing that don't name it`).join('. '))))

@@ -91,6 +91,7 @@ Onboarding is made of proposals. Each draft has a subject and a value:
   key.
 - **Responsibility** — a role's icon, summary, introduction, and duties.
 - **Role** — a new work role with its icon.
+- **Removed** — a work role removal with its role key and why.
 - **Settings** — project-wide retry limit and host wait.
 - **Contract** — promises between dependent parts of one parent task.
 - **Fix** — a direction, staffing, responsibility, settings, or contract change tied to a
@@ -133,7 +134,10 @@ results. The Major rule is that a change is Major when it:
 - removes an artifact.
 
 Every other change is Minor. A Role proposal is always Major. Settings stays the owner's own act
-through a relayed `Settings`.
+through a relayed `Settings`. A role removal is always Major and applies folder-wide through the
+role's shared guidance item. Host and Pipeline cannot be removed. Existing work at a removed
+role may finish or move, its staff keep serving it until that work ends, no new task or review
+may be sent to it, and a later Role proposal may add it back.
 
 The Project page is read-only after onboarding. It shows what waits on the owner — Major
 proposals, open questions, raised tasks, budget-waiting runs — and says to tell the host; it

@@ -139,6 +139,10 @@ export const acceptEffectLines = (
       ...value.duties.map((duty) => Markdown.make('- ' + duty)),
     ]
     case 'Role': return roleEffectLines(value)
+    case 'Removed': return [
+      Markdown.make(`Accept the removal of ${roleLabel(project, value.role)}`),
+      Markdown.make(`Why: ${value.why}`),
+    ]
     case 'Contract': return [
       Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
       ...value.promises.map((promise) => Markdown.make('- ' + promise)),

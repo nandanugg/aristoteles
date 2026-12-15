@@ -205,10 +205,16 @@ A Role proposal carries the built-in rules R1–R3 from `work onboard rules` (a 
 object, no method, and the output it owns). A new role is a Major change: the page shows the
 proposal read-only, and the owner decides through the host's relayed `Accept`, `SendBack`, or
 `Remove` with their words. The proposal key names the new role key: `proposal:builder` adds
-`role:builder`. Accepting it adds one entry to the roles map; it never changes or removes an
-existing role. A role is edited only by a Responsibility proposal and is never deleted. Both
-Role and Responsibility proposals carry the role's `icon`; the owner sees that icon on the
-page, or a plain placeholder when its URL is unreachable.
+`role:builder`. Accepting it adds one entry to the roles map; it never changes another role. A
+role is edited by a Responsibility proposal and removed by a Role removal proposal. Both Role
+and Responsibility proposals carry the role's `icon`; the owner sees that icon on the page, or
+a plain placeholder when its URL is unreachable.
+
+A role removal is a Role proposal with a `Removed` value carrying the active work role and a
+`why`. It is always Major and applies folder-wide through that role's shared guidance item. Host
+and Pipeline cannot be removed. Work at a removed role may finish or be moved, and its staff
+keep serving it until that work ends; no new task, part or review may be sent to it, and a new
+Direction cannot name it. A removed role may be added back later by a new Role proposal.
 
 The new role is uncovered until a staffing proposal assigns it to AI staff. No stage may be
 worked while its role has no staff, so propose the staffing change after the role is accepted.
