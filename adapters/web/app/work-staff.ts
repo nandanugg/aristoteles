@@ -9,10 +9,14 @@ import { hostRole, latestSession, projectStaff, roleOf, runnerId, staffModelForR
 import type {
   ModelName, Name, Of, Project, RoleKey, Staff, StaffSession, StaffSessionKey, StoredEvent, Task, TaskKey,
 } from '../../../core/schema/project.ts'
-import { threadHref } from './model.ts'
+import {
+  staffDownWords, staffIdleWords, staffOpenThreadLabel, staffPanelLabel, staffSubagentWords,
+  staffThreadSeparator, staffThreadWords, staffTitleEllipsis, staffUsageUnreadableWords, staffWatchLabel, threadHref,
+} from '../../words/project.ts'
 
-// A thread read the shell fetched through readThreadNames (W5): the live title or null, and
+// A thread read the shell fetched through readThreadNames (W5): the live name or null, and
 // the page's link (the live T3 link or the address fallback), keyed by its staff session.
+// The shape matches the server's ThreadRead locally so this browser module imports no server code.
 type ThreadReads = ReadonlyMap<Of<typeof StaffSessionKey>, Readonly<{
   readonly name: Of<typeof Name> | null
   readonly href: string
@@ -64,21 +68,10 @@ export type WorkStaffProps = Readonly<{
   readonly usageFor: (staff: Staff) => ComponentChildren | null | undefined
 }>
 
-// Local UI labels for the new sidebar (the words adapter does not own these yet). The thread
-// link reuses the page's one threadHref; "Open in T3 Code" matches the existing page wording.
-const UK = {
-  watch: 'Watch',
-  thread: 'In T3 Code, thread',
-  openInT3: 'Open in T3 Code',
-  subagent: 'subagent · ',
-  idle: 'Waiting for work',
-  usageUnreadable: "Usage can't be read for this staff member.",
-} as const
-
 export const SHORT_TITLE_LENGTH = 18
 
 export const shortTitle = (title: string, max = SHORT_TITLE_LENGTH): string =>
-  title.length > max ? title.slice(0, Math.max(1, max - 1)) + '…' : title
+  title.length > max ? title.slice(0, Math.max(1, max - 1)) + staffTitleEllipsis : title
 
 export const roleName = (project: Project, key: Of<typeof RoleKey>): string =>
   roleOf(project.roles, key)?.name ?? key
@@ -165,7 +158,7 @@ export const staffRows = (project: Project): readonly StaffRow[] =>
   })
 
 // The runner line for the staff's latest session: Watch for a Live/Paused Pane, the live
-// thread title and link for a Live/Paused Thread (falling back to the thread address and
+// thread name and link for a Live/Paused Thread (falling back to the thread address and
 // threadHref until the shell's read arrives). Starting or Ended sessions have no address.
 export const staffRunnerView = (
   project: Project,
@@ -223,23 +216,24 @@ function StaffCard({ project, row, threads, openTerminal, openTask, down, usage 
 }) {
   const { staff } = row
   const runner = staffRunnerView(project, staff, threads)
-  const warn = down !== undefined && down !== ''
+  const warning = down === undefined || down === '' ? null : staffDownWords(down)
+  const warn = warning !== null
   const hasWork = row.current.length > 0 || row.subagents.length > 0
   return html`<div class=${`sr2${warn ? ' warn' : ''}`} data-staff=${staff.key}>
-    ${warn ? html`<p class="sw2">⚠ ${down}</p>` : null}
+    ${warning === null ? null : html`<p class="sw2">${warning}</p>`}
     <div class="srh">
       <span class="av2" aria-hidden="true">${staffInitials(staff)}</span>
       <h4><span class=${`dotlive${hasWork ? '' : ' idle'}`}></span>${staff.name}</h4>
       ${runner._tag === 'Pane'
-        ? html`<button type="button" class="linkbtn" onClick=${() => openTerminal(runner.key)}>${UK.watch}</button>`
+        ? html`<button type="button" class="linkbtn" onClick=${() => openTerminal(runner.key)}>${staffWatchLabel}</button>`
         : null}
     </div>
     ${runner._tag === 'Thread'
-      ? html`<p class="t3">${UK.thread} <b>${runner.label}</b> · <a href=${runner.href} data-thread-for=${runner.key}>${UK.openInT3}</a></p>`
+      ? html`<p class="t3">${staffThreadWords} <b>${runner.label}</b>${staffThreadSeparator}<a href=${runner.href} data-thread-for=${runner.key}>${staffOpenThreadLabel}</a></p>`
       : null}
     <ul class="now">
       ${row.current.length === 0 && row.subagents.length === 0
-        ? html`<li class="idle">${UK.idle}</li>`
+        ? html`<li class="idle">${staffIdleWords}</li>`
         : html`
           ${row.current.map((task) => html`<li key=${task.key}>
             <span class="rlab">${task.roleName}</span>
@@ -247,12 +241,14 @@ function StaffCard({ project, row, threads, openTerminal, openTask, down, usage 
           </li>`)}
           ${row.subagents.map((task) => html`<li class="sa" key=${task.key}>
             <span class="rlab">${task.roleName}</span>
-            <span class="salab">${UK.subagent}${task.model}</span>
+            <span class="salab">${staffSubagentWords(String(task.model))}</span>
             ${TaskLink({ row: task, openTask })}
           </li>`)}
         `}
     </ul>
-    ${usage === undefined ? html`<p class="nm">${UK.usageUnreadable}</p>` : usage}
+    ${usage === null || usage === undefined
+      ? html`<p class="nm">${staffUsageUnreadableWords}</p>`
+      : usage}
   </div>`
 }
 
@@ -263,7 +259,7 @@ function WorkStaff({
   project, threads, openTerminal, openTask, downFor, usageFor,
 }: WorkStaffProps) {
   const rows = staffRows(project)
-  return html`<section class="panel" aria-label="Staff">
+  return html`<section class="panel" aria-label=${staffPanelLabel}>
     <div class="sl">
       ${rows.map((row) => staffCard({
         project, row, threads, openTerminal, openTask,

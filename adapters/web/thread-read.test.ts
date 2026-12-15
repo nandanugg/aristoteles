@@ -45,6 +45,8 @@ const pane = (key: Of<typeof StaffSessionKey>) => ({
   _tag: 'Live', key, staff: 'staff:host', staffedIn: 1, startedIn: 1, changedIn: 1,
   address: { _tag: 'Pane', id: Address.Pane.make('%1') },
 })
+// T3 Code's raw thread JSON names the display title `title`; readThreadNames returns the
+// parsed contract's ruled `name`.
 const show = (threadId: string, values: { readonly title?: string | null; readonly link?: string | null } = {}) =>
   JSON.stringify({
     thread: {
@@ -75,7 +77,7 @@ const env = (home: string) => ({
 
 // Two active Thread sessions, one Ended session with no address and one Pane session: only
 // the active Thread sessions are read, and the map is keyed by their session keys.
-test('readThreadNames reads the live title and link of live and paused thread sessions only', () => {
+test('readThreadNames reads the live name and link of live and paused thread sessions only', () => {
   const home = root()
   stub(home)
   const dir = join(home, 'show')

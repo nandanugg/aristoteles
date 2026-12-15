@@ -100,6 +100,7 @@ const build = (
       address: threadAddress },
   ],
   taskList: readonly TaskRecord[] = tasks,
+  planStaff: readonly Staff[] = [makerStaff, idleStaff, hostStaff],
 ): ProjectRecord => {
   const base = Schema.decodeUnknownSync(Project)({
     owner: { _tag: 'Human' },
@@ -112,7 +113,7 @@ const build = (
     Name.make('Staffing/staffing@1'),
     {
       _tag: 'Staffing', ...Schema.decodeUnknownSync(StaffingPlan)({
-        staff: [makerStaff, idleStaff, hostStaff], subscriptions: [subscription],
+        staff: planStaff, subscriptions: [subscription],
       }),
     },
   ]])
@@ -132,9 +133,12 @@ describe('shortTitle', () => {
 })
 
 describe('staff ordering and roles', () => {
-  test('orderedStaff puts the host-serving staff first and keeps every plan staff in plan order', () => {
-    expect(orderedStaff(project).map((member) => member.key)).toEqual([
-      hostStaff.key, makerStaff.key, idleStaff.key,
+  test('orderedStaff puts the host-serving staff first', () => {
+    expect(orderedStaff(project)[0]?.key).toBe(hostStaff.key)
+  })
+  test('orderedStaff keeps every other plan staff in plan order', () => {
+    expect(orderedStaff(project).slice(1).map((member) => member.key)).toEqual([
+      makerStaff.key, idleStaff.key,
     ])
   })
   test('staffRoleNames resolves each staff role through the project roles', () => {
@@ -150,12 +154,13 @@ describe('staff ordering and roles', () => {
 })
 
 describe('current tasks and subagents', () => {
-  test('staffTasks groups a session Working attempt at its worker role and an assigned review at its reviewer role', () => {
-    const { current } = staffTasks(project, hostStaff)
-    expect(current.map((task) => ({ key: String(task.key), role: task.roleName }))).toEqual([
-      { key: 'task:work', role: 'Host' },
-      { key: 'task:review', role: 'Pipeline' },
-    ])
+  test('staffTasks puts a session Working attempt at its worker role', () => {
+    const row = staffTasks(project, hostStaff).current.find((task) => String(task.key) === 'task:work')
+    expect(row?.roleName).toBe('Host')
+  })
+  test('staffTasks puts an assigned review at its reviewer role', () => {
+    const row = staffTasks(project, hostStaff).current.find((task) => String(task.key) === 'task:review')
+    expect(row?.roleName).toBe('Pipeline')
   })
   test('staffTasks leaves a waiting review out of the staff current tasks', () => {
     const keys = staffTasks(project, hostStaff).current.map((task) => String(task.key))
@@ -167,21 +172,21 @@ describe('current tasks and subagents', () => {
     }))).toEqual([
       { key: 'task:sub', role: 'Prover', model: 'haiku', short: shortTitle('Prove the export cases') },
     ])
-    expect(staffTasks(project, hostStaff).subagents.map((task) => String(task.key))).toEqual(['task:sub'])
   })
   test('staffTasks falls back to the staff model for a subagent task at a role not handed to subagents', () => {
     const [row] = staffTasks(project, makerStaff).subagents
     expect(String(row?.key)).toBe('task:other-sub')
     expect(String(row?.model)).toBe('sonnet')
   })
-  test('staffTasks puts a Working Subagent attempt on the subagent line and not in current tasks', () => {
+  test('staffTasks keeps a Working Subagent attempt out of the staff current tasks', () => {
     expect(staffTasks(project, hostStaff).current.map((task) => String(task.key))).not.toContain('task:sub')
   })
-  test('staffTasks shares the staff model for a role not handed to subagents', () => {
+  test('staffTasks shows no subagent line when the staff has no subagents ability', () => {
     const noSubagents = staffOf('other', 'Other Staff', [prover.key], 'plain-model', { _tag: 'None' })
     const sub = build([{ _tag: 'Live', key: hostSession, staff: noSubagents.key, staffedIn: 1, startedIn: 1, changedIn: 1,
       address: { _tag: 'Pane', id: Address.Pane.make('%1') } }],
-    [taskOf('task:hidden', 'Hidden subagent work', 'Prove', pipeline.key, working(hostSession, 'Subagent'))])
+    [taskOf('task:hidden', 'Hidden subagent work', 'Prove', pipeline.key, working(hostSession, 'Subagent'))],
+    [noSubagents])
     expect(staffTasks(sub, noSubagents).subagents).toEqual([])
   })
 })
@@ -190,26 +195,41 @@ describe('runner view', () => {
   test('staffRunnerView offers Watch for a live pane session', () => {
     expect(staffRunnerView(project, hostStaff, new Map())).toEqual({ _tag: 'Pane', key: hostSession })
   })
-  test('staffRunnerView falls back to the thread address and link before the read arrives', () => {
-    expect(staffRunnerView(project, makerStaff, new Map())).toEqual({
+  test('staffRunnerView falls back to the thread address label before the read arrives', () => {
+    expect(staffRunnerView(project, makerStaff, new Map())).toMatchObject({
       _tag: 'Thread',
       key: makerSession,
       name: null,
       label: String(runnerId(threadAddress)),
+    })
+  })
+  test('staffRunnerView falls back to the thread address link before the read arrives', () => {
+    expect(staffRunnerView(project, makerStaff, new Map())).toMatchObject({
+      _tag: 'Thread',
+      key: makerSession,
       href: threadHref(runnerId(threadAddress)),
     })
   })
-  test('staffRunnerView uses the live thread title and link when the read is present', () => {
+  test('staffRunnerView uses the live thread name when the read is present', () => {
     const threads = new Map<Of<typeof StaffSessionKey>, { readonly name: Of<typeof Name> | null; readonly href: string }>([
       [makerSession, { name: Name.make('Maker · Fix reset token reuse'), href: 'https://t3.test/threads/maker' }],
     ])
     expect(staffRunnerView(project, makerStaff, threads)).toMatchObject({
       _tag: 'Thread', name: 'Maker · Fix reset token reuse', label: 'Maker · Fix reset token reuse',
-      href: 'https://t3.test/threads/maker',
     })
   })
-  test('staffInitials takes up to two letters from the staff name', () => {
+  test('staffRunnerView uses the live thread link when the read is present', () => {
+    const threads = new Map<Of<typeof StaffSessionKey>, { readonly name: Of<typeof Name> | null; readonly href: string }>([
+      [makerSession, { name: Name.make('Maker · Fix reset token reuse'), href: 'https://t3.test/threads/maker' }],
+    ])
+    expect(staffRunnerView(project, makerStaff, threads)).toMatchObject({
+      _tag: 'Thread', href: 'https://t3.test/threads/maker',
+    })
+  })
+  test('staffInitials takes one letter from each of two name words', () => {
     expect(staffInitials(hostStaff)).toBe('HS')
+  })
+  test('staffInitials takes the first two letters of a one-word name', () => {
     expect(staffInitials('Worker')).toBe('WO')
   })
 })
@@ -250,61 +270,94 @@ describe('workStaff rendering', () => {
       openTask: () => {}, downFor: () => undefined, usageFor: () => undefined, ...props,
     })
 
-  test('workStaff renders role pills and shortened titles with the full title on hover', () => {
-    const view = render({ openTask: () => {} })
-    const text = renderedText(view)
-    expect(text).toContain('Host')
-    expect(text).toContain('Pipeline')
-    expect(text).toContain('Prover')
-    expect(text).toContain(shortTitle('Add a CSV export endpoint for reports'))
-    expect(text).not.toContain('Working')
-    expect(text).not.toContain('Reviewing')
+  test('workStaff labels the staff panel for assistive readers', () => {
+    const view = render()
+    expect(find(view, (props) => props.class === 'panel' && props['aria-label'] === 'Staff')).toHaveLength(1)
+  })
+
+  test('workStaff renders the role pill of each current task', () => {
+    const view = render()
+    const pills = find(view, (props) => props.class === 'rlab').map((props) => renderedText(props.children))
+    expect(pills).toEqual(expect.arrayContaining(['Host', 'Pipeline', 'Prover']))
+  })
+
+  test('workStaff shows the shortened task title with the full title on hover', () => {
+    const view = render()
+    expect(renderedText(view)).toContain(shortTitle('Add a CSV export endpoint for reports'))
     const links = find(view, (props) => props.class === 'linkbtn' && props.title === 'Add a CSV export endpoint for reports')
     expect(links).toHaveLength(1)
     expect(links[0]?.title).toBe('Add a CSV export endpoint for reports')
   })
 
-  test('workStaff renders a Watch button that opens the pane and a T3 thread line with its fallback', () => {
+  test('workStaff shows no raw task phase tag', () => {
+    const text = renderedText(render())
+    expect(text).not.toContain('Working')
+    expect(text).not.toContain('Reviewing')
+  })
+
+  test('workStaff renders a Watch button for a live pane session', () => {
+    expect(find(render(), (props) => props.class === 'linkbtn' && props.children === 'Watch')).toHaveLength(1)
+  })
+
+  test('workStaff opens the pane when Watch is clicked', () => {
     const opened: string[] = []
     const view = render({ openTerminal: (key) => opened.push(String(key)) })
     const watch = find(view, (props) => props.class === 'linkbtn' && props.children === 'Watch')
-    expect(watch).toHaveLength(1)
     ;(watch[0]?.onClick as () => void)()
     expect(opened).toEqual([String(hostSession)])
-    const text = renderedText(view)
-    expect(text).toContain('In T3 Code, thread')
-    expect(text).toContain(String(runnerId(threadAddress)))
-    const links = find(view, (props) => props.href === threadHref(runnerId(threadAddress)))
-    expect(links).toHaveLength(1)
   })
 
-  test('workStaff shows the live thread name and link from the threads map', () => {
+  test('workStaff renders a T3 thread line with its fallback link', () => {
+    const view = render()
+    expect(renderedText(view)).toContain(
+      `In T3 Code, thread ${String(runnerId(threadAddress))} · Open in T3 Code`)
+    expect(find(view, (props) => props.href === threadHref(runnerId(threadAddress)))).toHaveLength(1)
+  })
+
+  test('workStaff shows the live thread name from the threads map', () => {
     const threads = new Map<Of<typeof StaffSessionKey>, { readonly name: Of<typeof Name> | null; readonly href: string }>([
       [makerSession, { name: Name.make('Maker · Fix reset token reuse'), href: 'https://t3.test/threads/maker' }],
     ])
-    const view = render({ threads })
-    const text = renderedText(view)
+    const text = renderedText(render({ threads }))
     expect(text).toContain('Maker · Fix reset token reuse')
     expect(text).not.toContain(String(runnerId(threadAddress)))
-    expect(find(view, (props) => props.href === 'https://t3.test/threads/maker')).toHaveLength(1)
   })
 
-  test('workStaff renders a subagent line with its model and no empty subagent slots', () => {
-    const view = render()
-    const text = renderedText(view)
-    expect(text).toContain('subagent · haiku')
-    expect(find(view, (props) => props.class === 'sa')).toHaveLength(2)
+  test('workStaff links the live thread from the threads map', () => {
+    const threads = new Map<Of<typeof StaffSessionKey>, { readonly name: Of<typeof Name> | null; readonly href: string }>([
+      [makerSession, { name: Name.make('Maker · Fix reset token reuse'), href: 'https://t3.test/threads/maker' }],
+    ])
+    expect(find(render({ threads }), (props) => props.href === 'https://t3.test/threads/maker')).toHaveLength(1)
+  })
+
+  test('workStaff renders a subagent line with its model', () => {
+    expect(renderedText(render())).toContain('subagent · haiku')
+  })
+
+  test('workStaff renders one subagent line per active subagent task', () => {
+    expect(find(render(), (props) => props.class === 'sa')).toHaveLength(2)
   })
 
   test('workStaff marks the card warning-styled when a down warning is given', () => {
     const view = render({ downFor: (staff) => staff.key === hostStaff.key ? 'Not answering since 10:39.' : undefined })
     expect(find(view, (props) => typeof props.class === 'string' && props.class.includes('sr2 warn'))).toHaveLength(1)
-    expect(renderedText(view)).toContain('Not answering since 10:39.')
   })
 
-  test('workStaff renders the unreadable usage placeholder and lets the usage slot replace or omit it', () => {
-    expect(renderedText(render())).toContain("Usage can't be read for this staff member.")
-    const replaced = renderedText(render({ usageFor: (staff) => staff.key === hostStaff.key ? '41% of 5-hour limit' : null }))
+  test('workStaff shows the down warning prefix with the given words', () => {
+    const view = render({ downFor: (staff) => staff.key === hostStaff.key ? 'Not answering since 10:39.' : undefined })
+    expect(renderedText(view)).toContain('⚠ Not answering since 10:39.')
+  })
+
+  test('workStaff renders the unreadable usage placeholder when usageFor returns undefined', () => {
+    expect(renderedText(render({ usageFor: () => undefined }))).toContain("Usage can't be read for this staff member.")
+  })
+
+  test('workStaff renders the unreadable usage placeholder when usageFor returns null', () => {
+    expect(renderedText(render({ usageFor: () => null }))).toContain("Usage can't be read for this staff member.")
+  })
+
+  test('workStaff renders the usage node in place of the unreadable placeholder', () => {
+    const replaced = renderedText(render({ usageFor: () => '41% of 5-hour limit' }))
     expect(replaced).toContain('41% of 5-hour limit')
     expect(replaced).not.toContain("Usage can't be read for this staff member.")
   })

@@ -96,7 +96,7 @@ const threadShown = (messages: readonly { readonly role: 'user' | 'assistant' | 
     activeRunId: Name.make('run:1'),
     pendingRequestCount: ReadPosition.make(0),
     settledAt: null,
-    title: null,
+    name: null,
     link: null,
   },
   error: null,
@@ -166,7 +166,7 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
     threadId: Address.Thread.make('thread-1'), projectId: Name.make('project'), runId: Name.make('run:1'),
   })
   const shown = t3ThreadShow(binary, project, 'thread-1')
-  expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date), title: 'Thread title' })
+  expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date), name: 'Thread title' })
   expect(String(shown?.thread.threadId)).toBe('thread-1')
   expect(shown?.messages.map(({ role, text }) => ({ role, text: String(text) }))).toEqual([
     { role: 'user', text: 'a prompt' }, { role: 'assistant', text: 'an answer' },

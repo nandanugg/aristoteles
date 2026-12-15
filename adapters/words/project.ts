@@ -961,3 +961,16 @@ export const staffCheckStatusWords = (
     state: 'partial',
   }
 }
+
+// The work page staff sidebar's owner-facing words (P8/W5). The page lays them out and owns
+// no shown wording itself.
+export const staffPanelLabel = 'Staff'
+export const staffTitleEllipsis = '…'
+export const staffWatchLabel = 'Watch'
+export const staffThreadWords = 'In T3 Code, thread'
+export const staffOpenThreadLabel = 'Open in T3 Code'
+export const staffThreadSeparator = ' · '
+export const staffSubagentWords = (model: string): string => `subagent · ${model}`
+export const staffIdleWords = 'Waiting for work'
+export const staffUsageUnreadableWords = "Usage can't be read for this staff member."
+export const staffDownWords = (down: string): string => `⚠ ${down}`
