@@ -12,7 +12,7 @@ import { Version, guidanceKey } from '../domain/project/version.ts'
 // The shared guidance store. It is one SQLite file per repository folder, separate from the
 // work journal: guidance accepted by any project in the folder is one item with numbered
 // versions, and every project follows the latest shared guidance.
-export const GUIDANCE_FORMAT = 6
+export const GUIDANCE_FORMAT = 7
 export const GUIDANCE_APPLICATION = 0x47554944 // "GUID"
 
 // A row is written Pending before its journal transaction, so it reserves the item's next
