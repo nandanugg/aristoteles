@@ -1,165 +1,178 @@
 /// <reference types="bun-types" />
 import { expect, test } from 'bun:test'
-import { DateTime, Effect } from 'effect'
-import { Authority, submit } from '../../../core/actions/project.ts'
-import { startChild } from '../../../core/actions/staff-session.ts'
-import { recordTaskCommands } from '../../../core/actions/task.ts'
+import { Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, TaskKey, isParentTask, taskMembership,
-  type Of, type Project, type StoredEvent, type Task,
+  Direction, EventNumber, Project, Role, StoredEvent, Task, TaskKey, taskMembership,
+  type Of,
 } from '../../../core/schema/project.ts'
-import type { Journal } from '../../../core/services/project.ts'
-import { create, open, ownerInput, session, staffInput, withJournal } from '../../../src/store/project.probe.ts'
-import {
-  activateTasks, draftFor, promptDirection, reportReview, resultInput, reviewAs, taskKey, toWorking,
-} from '../../../src/store/task.probe.ts'
 import { TICKET_PALETTE, ticketColour } from './ticket-colour.ts'
 import { finishedTasks } from './work-sidebar.ts'
 
-const doneRoot = (path: string) => Effect.gen(function* () {
-  const journal = yield* open(path)
-  const working = yield* toWorking(journal, promptDirection)
-  const reported = yield* staffInput(journal, resultInput(working.state.read))
-  const queued = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
-  const assigned = yield* startChild(journal, queued.state, taskKey, session, 'Review')
-  const finished = yield* reportReview(journal, assigned.state, 'Holds')
-  const events = yield* journal.eventsAfter(ReadPosition.make(0))
-  return { journal, state: finished.state, events }
+const role = (key: string, name: string) => Schema.decodeUnknownSync(Role)({
+  key: 'role:' + key, name, icon: `https://example.test/roles/${key}.svg`,
+})
+const hostRole = role('host', 'Host')
+const pipelineRole = role('pipeline', 'Pipeline')
+const workerRole = role('worker', 'Worker')
+
+const direction = Schema.decodeUnknownSync(Direction)({
+  _tag: 'Direction', source: { _tag: 'Local' }, name: 'Delivery',
+  summary: { lead: 'Ship the change.', points: ['Keep it small.'] },
+  brief: 'Ship the change well.',
+  stages: [{ name: 'Make', role: workerRole.key, brief: 'Do the work.', where: { _tag: 'Project' } }],
+  relations: [], standards: [], artifacts: [],
+})
+const responsibility = {
+  number: 1,
+  value: {
+    summary: { lead: 'Do the work.', points: ['Leave a clear result.'] },
+    introduction: 'Work carefully.',
+    duties: ['Do the work.'],
+  },
+}
+const attempt = {
+  number: 1,
+  actor: { _tag: 'Session', key: 'session:' + '1'.repeat(32) },
+  where: 'Session',
+  feedback: { _tag: 'None' },
+  contract: { _tag: 'None' },
+  retryLimit: 1,
+  operations: [],
+}
+const attemptResult = {
+  _tag: 'Attempt', answer: 'Result', files: [], reportedIn: 2,
+  attempt, found: { _tag: 'None' }, state: { _tag: 'None' },
+}
+const done = { _tag: 'Done', result: attemptResult, outcomes: [], accepted: { _tag: 'Reviewed' } }
+
+const fields = (key: string, name: string, changedIn: number) => ({
+  key, name,
+  summary: { lead: `${name} is done.`, points: ['It leaves a clear result.'] },
+  brief: 'A brief only staff read.',
+  stage: 'Make',
+  reviewer: pipelineRole.key,
+  responsibility,
+  direction: { number: 1, value: direction },
+  reviewerResponsibility: responsibility,
+  labels: [],
+  artifact: { _tag: 'None' },
+  run: { _tag: 'None' },
+  questions: [],
+  retryCount: 0,
+  automaticRetry: { _tag: 'Available' },
+  changedIn,
 })
 
-const doneTask = (project: Project): Task => {
-  const task = project.tasks.get(taskKey)
-  if (!task || task.phase._tag !== 'Done') throw new Error('Expected a Done task fixture')
-  return task
-}
+const doneLeaf = (key: string, name: string, changedIn: number): Task =>
+  Schema.decodeUnknownSync(Task)({
+    ...fields(key, name, changedIn),
+    work: { _tag: 'Leaf' },
+    phase: done,
+  })
 
-const doneEvent = (project: Project, events: readonly StoredEvent[]): StoredEvent => {
-  const task = doneTask(project)
-  const event = events.find((candidate) => candidate.number === task.changedIn)
-  if (!event) throw new Error('Expected the Done event in the journal')
-  return event
-}
-
-const clonedTask = (
-  task: Task, key: Of<typeof TaskKey>, name: Of<typeof Name>, changedIn: Of<typeof EventNumber>,
+const splitParent = (
+  key: string, name: string, partKeys: readonly string[], changedIn: number,
+  previous: readonly string[] = [],
 ): Task =>
-  task.work._tag === 'Leaf'
-    ? { ...task, key, name, changedIn }
-    : { ...task, key, name, changedIn }
+  Schema.decodeUnknownSync(Task)({
+    ...fields(key, name, changedIn),
+    work: {
+      _tag: 'Parent',
+      partition: {
+        why: 'The parts are separate.',
+        reviewFit: 'One review checks both.',
+        parts: partKeys.map((task) => ({
+          task, order: { _tag: 'Independent' }, why: 'It can run alone.',
+        })),
+      },
+      previous,
+      acceptedIn: 1,
+    },
+    phase: { _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } },
+  })
 
-const timedEvent = (event: StoredEvent, number: Of<typeof EventNumber>, at: number): StoredEvent => ({
-  ...event, number, at: DateTime.makeUnsafe(at),
-})
+const encodeTask = Schema.encodeSync(Task)
+const projectOf = (tasks: readonly Task[]): Project =>
+  Schema.decodeUnknownSync(Project)({
+    owner: { _tag: 'Human' },
+    roles: { host: hostRole, pipeline: pipelineRole, work: [workerRole] },
+    openedIn: 1,
+    proposals: [], sessions: [],
+    tasks: tasks.map((task) => encodeTask(task)),
+    questions: [], acts: [],
+    phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },
+    changedIn: 200, read: 200,
+  })
 
-const finishedFixture = (base: Project, events: readonly StoredEvent[], times: readonly number[]) => {
-  const template = doneTask(base)
-  const event = doneEvent(base, events)
-  const tasks = new Map<Of<typeof TaskKey>, Task>()
+const doneEvent = (key: string, number: number, at: number): StoredEvent =>
+  Schema.decodeUnknownSync(StoredEvent)({
+    number,
+    actor: { _tag: 'Human' },
+    read: Math.max(0, number - 1),
+    at: new Date(at).toISOString(),
+    line: 'Task', key,
+    from: 'Reviewing', move: 'next',
+    input: { facts: { outcomes: [], findings: [] }, queuedIn: Math.max(1, number - 1) },
+  })
+
+const finishedFixture = (times: readonly number[]) => {
+  const tasks: Task[] = []
+  const events: StoredEvent[] = []
   const keys: Of<typeof TaskKey>[] = []
-  const generated: StoredEvent[] = []
   times.forEach((time, index) => {
     const key = TaskKey.make(`task:finished-${index}`)
     const number = EventNumber.make(100 + index)
     keys.push(key)
-    tasks.set(key, clonedTask(template, key, Name.make(`Finished ${index}`), number))
-    generated.push(timedEvent(event, number, time))
+    tasks.push(doneLeaf(String(key), `Finished ${index}`, Number(number)))
+    events.push(doneEvent(String(key), Number(number), time))
   })
-  return { project: { ...base, tasks }, events: generated, keys }
+  return { project: projectOf(tasks), events, keys }
 }
 
-test('finished tasks are newest first by their Done event time', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { state, events } = yield* doneRoot(path)
-    const fixture = finishedFixture(state, events, [4_000, 1_000, 3_000, 2_000])
-    const rows = finishedTasks(fixture.project, fixture.events)
-    expect(rows.map(({ key }) => String(key))).toEqual([
-      'task:finished-0', 'task:finished-2', 'task:finished-3', 'task:finished-1',
-    ])
-  })))))
+test('finished tasks are newest first by their Done event time', () => {
+  const fixture = finishedFixture([4_000, 1_000, 3_000, 2_000])
+  const rows = finishedTasks(fixture.project, fixture.events)
+  expect(rows.map(({ key }) => String(key))).toEqual([
+    'task:finished-0', 'task:finished-2', 'task:finished-3', 'task:finished-1',
+  ])
+})
 
-test('finished tasks keep only the newest ten', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { state, events } = yield* doneRoot(path)
-    const times = Array.from({ length: 12 }, (_, index) => 1_700_000_000_000 + index * 60_000)
-    const fixture = finishedFixture(state, events, times)
-    const rows = finishedTasks(fixture.project, fixture.events)
-    expect(rows).toHaveLength(10)
-    expect(rows.map(({ key }) => key)).toEqual(fixture.keys.slice(2).reverse())
-  })))))
+test('finished tasks keep only the newest ten', () => {
+  const times = Array.from({ length: 12 }, (_, index) => 1_700_000_000_000 + index * 60_000)
+  const fixture = finishedFixture(times)
+  const rows = finishedTasks(fixture.project, fixture.events)
+  expect(rows).toHaveLength(10)
+  expect(rows.map(({ key }) => key)).toEqual(fixture.keys.slice(2).reverse())
+})
 
-test('a finished task takes its finished time from the event named by changedIn', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { state, events } = yield* doneRoot(path)
-    const task = doneTask(state)
-    const at = 1_700_123_456_789
-    const changed = events.map((event) =>
-      event.number === task.changedIn ? timedEvent(event, event.number, at) : event)
-    const [row] = finishedTasks(state, changed)
-    expect(row?.finishedAt).toBe(at)
-  })))))
+test('a finished task takes its finished time from the event named by changedIn', () => {
+  const key = TaskKey.make('task:finished')
+  const number = EventNumber.make(100)
+  const task = doneLeaf(String(key), 'Finished', Number(number))
+  const at = 1_700_123_456_789
+  const events = [
+    doneEvent('task:other', 101, at + 1),
+    doneEvent(String(key), Number(number), at),
+  ]
+  const [row] = finishedTasks(projectOf([task]), events)
+  expect(row?.finishedAt).toBe(at)
+})
 
-const partLine = (key: Of<typeof TaskKey>) => ({ line: 'Task' as const, key })
-
-const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
-  Effect.gen(function* () {
-    const working = project.tasks.get(key)?.phase._tag === 'Sent'
-      ? (yield* staffInput(journal, { read: project.read, ...partLine(key), move: 'next', input: {} })).state
-      : project
-    const reported = yield* staffInput(journal, { ...resultInput(working.read), key })
-    const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
-    const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
-    return (yield* submit(journal, {
-      ...partLine(key), read: reviewer.state.read, move: 'review',
-      input: { facts: { outcomes: [], findings: [] } },
-    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, partLine(key))) }))).state
-  })
-
-const withReplacedPart = (
-  project: Project, parentKey: Of<typeof TaskKey>, replaced: Of<typeof TaskKey>,
-): Project => {
-  const parent = project.tasks.get(parentKey)
-  if (!parent || !isParentTask(parent)) throw new Error('Expected a parent task fixture')
-  const partition = {
-    ...parent.work.partition,
-    parts: parent.work.partition.parts.filter(({ task }) => task !== replaced),
-  }
-  const work = { ...parent.work, partition, previous: [...parent.work.previous, replaced] }
-  const tasks = new Map(project.tasks)
-  tasks.set(parentKey, { ...parent, work })
-  return { ...project, tasks }
-}
-
-test('a replaced Done part is left out of finished tasks', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const opened = yield* create(journal)
-    const active = yield* activateTasks(journal, opened.state)
-    const parent = TaskKey.make('task:parent')
-    const first = TaskKey.make('task:first')
-    const second = TaskKey.make('task:second')
-    const { key: _ignored, ...draft } = draftFor(active, parent)
-    const part = (task: Of<typeof TaskKey>, name: string) => ({
-      task, name,
-      summary: { lead: `Complete ${name}.`, points: [`Complete ${name}.`] }, brief: `Complete ${name}.`,
-      stage: draft.stage, reviewer: draft.reviewer, labels: [], artifact: { _tag: 'None' as const },
-      order: { _tag: 'Independent' as const }, why: 'It fits one attempt.',
-    })
-    let state = (yield* ownerInput(journal, {
-      line: 'Task', key: parent, read: active.read, move: 'open',
-      input: { _tag: 'Partition', ...draft, partition: {
-        why: 'Keep the parts in order.', reviewFit: 'Each handoff is reviewable.',
-        parts: [part(first, 'First part'), part(second, 'Second part')],
-      } },
-    })).state
-    state = yield* finishPart(journal, state, first)
-    state = yield* finishPart(journal, state, second)
-    expect(state.tasks.get(first)?.phase._tag).toBe('Done')
-    expect(state.tasks.get(second)?.phase._tag).toBe('Done')
-    const replaced = withReplacedPart(state, parent, first)
-    expect(taskMembership(replaced, replaced.tasks.get(first)!)).toBe('Replaced')
-    const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(finishedTasks(replaced, events).map(({ key }) => key)).toEqual([second])
-  })))))
+test('a replaced Done part is left out of finished tasks', () => {
+  const parent = TaskKey.make('task:parent')
+  const first = TaskKey.make('task:first')
+  const second = TaskKey.make('task:second')
+  const firstTask = doneLeaf(String(first), 'First part', 101)
+  const secondTask = doneLeaf(String(second), 'Second part', 102)
+  const replacedParent = splitParent(String(parent), 'Parent', [String(second)], 100, [String(first)])
+  const project = projectOf([replacedParent, firstTask, secondTask])
+  expect(taskMembership(project, firstTask)).toBe('Replaced')
+  const events = [
+    doneEvent(String(first), 101, 1_000),
+    doneEvent(String(second), 102, 2_000),
+  ]
+  expect(finishedTasks(project, events).map(({ key }) => key)).toEqual([second])
+})
 
 test('ticketColour is deterministic for a root task key', () => {
   const key = TaskKey.make('task:alpha')
