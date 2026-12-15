@@ -276,9 +276,6 @@ button { font: inherit; color: inherit; }
 .decision.escalate { color: var(--amber); }
 .decision.waits { color: var(--waits); }
 .decision.reviews { color: var(--run); }
-.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.dot.run { background: var(--run); }
-.dot.closed { border: 1.5px solid var(--faint); }
 .badge {
   width: 18px; height: 18px; border-radius: 50%; background: var(--badge); color: #fff; font-size: 12px; font-weight: 700;
   display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -1129,7 +1126,6 @@ button.card { text-align: left; width: 100%; padding: 0; cursor: pointer; }
 .owed .error { flex-basis: 100%; }
 .owed form { flex: 1 1 320px; }
 .owed fieldset { display: grid; gap: 8px; border: 0; padding: 0; margin: 4px 0 8px; }
-.question-choice { display: flex; gap: 8px; align-items: center; }
 .modal.wide { width: min(900px, calc(100vw - 32px)); }
 .modal.term {
   width: min(1100px, calc(100vw - 32px));

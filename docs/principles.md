@@ -62,8 +62,8 @@ covers it, say so and use it.
 
 7. **Names are sacred.**
    - Use common words with their everyday meaning.
-   - Reuse an existing word for an existing idea: `submit`, `remove`, `release`, not `submitFix`,
-     `withdrawFix`, `releaseFixReview`.
+   - Reuse an existing word for an existing idea: `submit`, `remove`, `release`, not `submitFix`
+     or `releaseFixReview`.
    - Never bring back a removed name.
 8. **A name must not read as something else.** Counter-examples:
    - `Maker`: is it the task's creator?

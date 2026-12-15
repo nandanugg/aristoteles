@@ -56,7 +56,7 @@ test('a relayed send back revises an onboarding direction on its own proposal', 
     expect(waiting.proposals.get(directionKey)?.phase).toMatchObject({ _tag: 'WaitingForOwner' })
 
     const move = { _tag: 'SendBack' as const, proposal: directionKey, why }
-    const relayed = yield* projectActCommand(journal, 'relay', undefined, waiting.read, Bun.YAML.stringify({
+    const relayed = yield* projectActCommand(journal, waiting.read, Bun.YAML.stringify({
       key: actKey, words: 'The owner asked for less about the tests.', move,
     })).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed({ _tag: 'Host', session: host } as const),

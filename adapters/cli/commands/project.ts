@@ -126,8 +126,7 @@ export const projectUsageWords = (
 
 // The host relays the owner's words and exact move; the act applies at once on relay.
 export const projectActCommand = (
-  journal: Journal, _command: 'relay', _move: string | undefined,
-  read: Of<typeof ReadPosition>, yaml?: string, _why?: string,
+  journal: Journal, read: Of<typeof ReadPosition>, yaml?: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
   if (!yaml) return yield* Effect.fail(projectRefuse('InvalidInput', Rationale.make('Use the checked act.')))
   const input = yield* Effect.try({

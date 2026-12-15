@@ -173,10 +173,8 @@ test('components are only drawn through their checked factory, never interpolate
 // sampled in props.type-test.ts; a new component or a new optional field is caught until the
 // optional is either made required or named here with its reason.
 const allowedOptional = {
-  reviewInput: ['compact'],
   reviewEvidence: ['current'],
   exampleText: ['breakingLine'],
-  dropInput: ['requireWhy'],
   // The onboarding modal passes the old card words; other surfaces keep the default.
   proposalCard: ['stateWords'],
 }

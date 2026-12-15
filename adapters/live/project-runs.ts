@@ -102,7 +102,7 @@ const current = (project: Project, run: Of<typeof Run>, markedHost = false): Aut
 const newKey = () => randomBytes(16).toString('hex')
 
 // An assigned review child the exact plan releases (a superseded task review) or removes (a
-// proposal withdrawn with its task). Every stop carries the durable intent the restart reads
+// proposal removed with its task). Every stop carries the durable intent the restart reads
 // and the run line whose child it may stop.
 type ReviewStop = Readonly<{
   readonly intent: StoppedReview

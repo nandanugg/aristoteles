@@ -671,7 +671,7 @@ test('the CLI relays a direct move on a started project', () => withJournal((pat
     const state = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const asHost = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(state) } as const) }))
-    const relayed = yield* projectActCommand(journal, 'relay', undefined, state.read,
+    const relayed = yield* projectActCommand(journal, state.read,
       Bun.YAML.stringify({ key: actKey('cli-take'), words: 'Take it as is.',
         move: { _tag: 'TakeAsIs', task: taskKey, why: why('The report is enough.') } })).pipe(asHost)
     expect(relayed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
@@ -686,7 +686,7 @@ test('the CLI refuses a Start relay after onboarding', () => withJournal((path) 
     const active = yield* activateTasks(journal, created.state)
     const asHost = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(active) } as const) }))
-    const refused = yield* Effect.result(projectActCommand(journal, 'relay', undefined, active.read,
+    const refused = yield* Effect.result(projectActCommand(journal, active.read,
       Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', move: { _tag: 'Start' } })).pipe(asHost))
     expect(code(refused)).toBe('InvalidInput')
     expect(yield* journal.eventsAfter(active.read)).toEqual([])

@@ -130,7 +130,7 @@ const hostAuthority = (path: string, journal: Journal, project: Project) => Effe
 const relayDrop = (
   journal: Journal, project: Project, host: Extract<AuthenticatedActor, { _tag: 'Host' }>,
   key: Of<typeof RelayedActKey>, task: Of<typeof TaskKey>, words: string,
-) => projectActCommand(journal, 'relay', undefined, project.read, Bun.YAML.stringify({
+) => projectActCommand(journal, project.read, Bun.YAML.stringify({
   key, words,
   move: { _tag: 'Drop', task, why: why('The owner stopped it.'), found: { _tag: 'None' } },
 })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(host) }))

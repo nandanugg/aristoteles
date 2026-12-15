@@ -50,7 +50,7 @@ const replacementHost = (journal: Journal, project: Project) => Effect.gen(funct
 const relayDrop = (
   journal: Journal, project: Project, live: Of<typeof LiveSession>, key: Of<typeof RelayedActKey>,
   task: Of<typeof TaskKey>, why: Of<typeof Rationale>,
-) => projectActCommand(journal, 'relay', undefined, project.read, Bun.YAML.stringify({
+) => projectActCommand(journal, project.read, Bun.YAML.stringify({
   key, words: 'The owner stops this task.',
   move: { _tag: 'Drop', task, why, found: finding },
 })).pipe(Effect.provideService(Authority, {

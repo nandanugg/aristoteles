@@ -778,7 +778,7 @@ const projectCommand = (
   const write = (input: Submission) => submit(journal, input).pipe(asActor)
   if (command === 'act') {
     if (act === 'relay' && !subject && known(['on', 'file']))
-      return commitWords(yield* projectActCommand(journal, 'relay', undefined, basis, yield* file()).pipe(asActor))
+      return commitWords(yield* projectActCommand(journal, basis, yield* file()).pipe(asActor))
     return yield* Effect.fail(invalid())
   }
   if (command === 'stopped' && act && !subject && known(['on', 'file'])) {

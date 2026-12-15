@@ -34,7 +34,7 @@ const partition = PartitionDraft.make({
   ],
 })
 
-describe('a split ask', () => {
+describe('a split move', () => {
   test('names every part with its own summary, stage, order and why', () => {
     const lines = splitEffectLines(
       partition,
@@ -58,7 +58,7 @@ const quote = Schema.decodeUnknownSync(Evidence)({
   },
 })
 
-describe('a drop ask', () => {
+describe('a drop move', () => {
   test('names the finding and the evidence the drop rests on', () => {
     const move = {
       _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved to another task.'),
@@ -123,7 +123,7 @@ describe('an accepted new role', () => {
   })
 })
 
-describe('a back ask', () => {
+describe('a back move', () => {
   test('shows the new summary lead and points and not the staff brief', () => {
     const move = {
       _tag: 'Back', task: TaskKey.make('task:draft'),

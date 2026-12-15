@@ -42,7 +42,7 @@ const submitOnboardingDirection = (
 const hostIn = (journal: Journal, project: Project, yaml: unknown) => {
   const host = project.sessions.get(session.key)
   if (host?._tag !== 'Live') throw new Error('Expected the live onboarding host session')
-  return projectActCommand(journal, 'relay', undefined, project.read, Bun.YAML.stringify(yaml)).pipe(
+  return projectActCommand(journal, project.read, Bun.YAML.stringify(yaml)).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: host } as const) }),
   )
 }
