@@ -218,6 +218,104 @@ test('completing a contract recheck preserves the attempt’s original contract 
     expect(phase).not.toHaveProperty('reviewed')
   })))))
 
+const assignedConcurrentContractRecheck = (journal: Journal, keyName: string) => Effect.gen(function* () {
+  const partKey = TaskKey.make('task:' + keyName)
+  const file = `${keyName}.txt`
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction, standards: [],
+    ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
+  })
+  let project = yield* activateTasks(journal, (yield* create(journal)).state, selected)
+  const { key: draftKey, ...draft } = draftFor(project, parentKey)
+  project = (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: project.read, move: 'open',
+    input: { _tag: 'Partition', ...draft, partition: plan(part(keyName), part(`${keyName}-sibling`)) },
+  })).state
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1', session)
+  project = yield* finishPart(journal, project, partKey, file)
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v2'), 'v2', session)
+  const ready = yield* recordTaskCommands(journal, partKey, project.read, [])
+  const assigned = yield* startChild(journal, ready.state, partKey, session, 'Review')
+  return { state: assigned.state, partKey, file }
+})
+
+test('accepting a newer contract while a contract recheck is assigned releases the review onto a Recheck with the newest promises', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: assigned, partKey } = yield* assignedConcurrentContractRecheck(journal, 'recheck-supersede-release')
+    const before = assigned.read
+    const state = yield* acceptContract(journal, assigned, parentKey, ProposalKey.make('proposal:contract-v3'), 'v3', session)
+    const phase = state.tasks.get(partKey)?.phase
+    if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+      throw new Error('Expected the released Recheck in ReadyToReview')
+    expect(phase.basis.changed.map((criterion) =>
+      criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
+    expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
+      ['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck'],
+    ])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
+  })))))
+
+test('a contract recheck child released by a newer contract acceptance is refused if it submits a late review', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: assigned, partKey, file } = yield* assignedConcurrentContractRecheck(journal, 'recheck-supersede-late')
+    const line = taskLine(partKey)
+    const child = reviewAs(assigned, line)
+    const superseded = yield* acceptContract(journal, assigned, parentKey, ProposalKey.make('proposal:contract-v3'), 'v3', session)
+    const late = yield* Effect.result(submit(journal, {
+      ...line, read: superseded.read, move: 'review',
+      input: { facts: { outcomes: contractFacts(taskReviewCriteria(superseded, superseded.tasks.get(partKey)!), file), findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(child) })))
+    expect(late).toMatchObject({ _tag: 'Failure' })
+    expect(yield* journal.eventsAfter(superseded.read)).toEqual([])
+  })))))
+
+const reportedAfterContractChange = (journal: Journal, keyName: string) => Effect.gen(function* () {
+  const partKey = TaskKey.make('task:' + keyName)
+  const file = `${keyName}.txt`
+  let project = yield* projectFor(journal)
+  project = yield* openParent(journal, project, parentKey, plan(part(keyName), part(`${keyName}-sibling`)))
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1', makerSession)
+  project = (yield* staffInput(journal, { ...taskLine(partKey), read: project.read, move: 'next', input: {} })).state
+  const working = project.tasks.get(partKey)?.phase
+  if (working?._tag !== 'Working' || working.attempt.contract._tag !== 'Present')
+    throw new Error('Expected the working attempt to pin the earlier contract')
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v2'), 'v2', makerSession)
+  const reported = (yield* staffInput(journal, {
+    ...taskLine(partKey), read: project.read, move: 'next',
+    input: {
+      attempt: 1, answer: 'Checked result',
+      files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+    },
+  })).state
+  return { state: reported, partKey, file }
+})
+
+test('reporting a part started under an earlier contract includes the newer contract promises accepted before it reports in taskReviewCriteria', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, partKey } = yield* reportedAfterContractChange(journal, 'report-v2-criteria')
+    const phase = state.tasks.get(partKey)?.phase
+    if (phase?._tag !== 'ReadyToReview') throw new Error('Expected the reported part in ReadyToReview')
+    expect(taskReviewCriteria(state, state.tasks.get(partKey)!)
+      .filter(({ _tag }) => _tag === 'Contract')
+      .map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
+  })))))
+
+test('submitting the first review of a part started under an earlier contract without the newer accepted promises is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: reported, partKey } = yield* reportedAfterContractChange(journal, 'report-v2-review')
+    const ready = (yield* recordTaskCommands(journal, partKey, reported.read, [])).state
+    const reviewing = ready.tasks.get(partKey)?.phase
+    if (reviewing?._tag !== 'Reviewing') throw new Error('Expected the reported part in Reviewing')
+    const assigned = (yield* startChild(journal, ready, partKey, session, 'Review')).state
+    const refused = yield* Effect.result(submitReview(journal, assigned, partKey, { outcomes: [], findings: [] }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(assigned.read)).toEqual([])
+  })))))
+
 const serialFirst = TaskKey.make('task:serial-overlap-first')
 const serialSecond = TaskKey.make('task:serial-overlap-second')
 const sharedFile = 'shared.txt'

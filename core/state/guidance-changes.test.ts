@@ -211,6 +211,54 @@ test('accepting a subsequent contract leaves an unreviewed Sent sibling in Sent'
     expect(state.tasks.get(second)?.phase._tag).toBe('Sent')
   })))))
 
+const openV2Recheck = (journal: Journal, prefix: string) => Effect.gen(function* () {
+  let state = yield* projectFor(journal)
+  const first = TaskKey.make(`task:${prefix}-first`)
+  state = yield* openParent(journal, state, parentKey, plan(part(`${prefix}-first`), part(`${prefix}-second`)))
+  state = yield* acceptContract(journal, state, parentKey, ProposalKey.make(`proposal:${prefix}-v1`), 'v1')
+  state = yield* finishPart(journal, state, first, `${prefix}-first.txt`)
+  state = yield* acceptContract(journal, state, parentKey, ProposalKey.make(`proposal:${prefix}-v2`), 'v2')
+  const phase = state.tasks.get(first)?.phase
+  if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+    throw new Error('Expected the V2 contract recheck in ReadyToReview')
+  return { state, first }
+})
+
+test('accepting a newer contract while a contract recheck is ReadyToReview supersedes it once on the same attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: v2Recheck, first } = yield* openV2Recheck(journal, 'supersede-ready')
+    const state = yield* acceptContract(journal, v2Recheck, parentKey, ProposalKey.make('proposal:supersede-ready-v3'), 'v3')
+    const phase = state.tasks.get(first)?.phase
+    if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+      throw new Error('Expected one superseded Recheck in ReadyToReview')
+    expect(phase.basis.changed.map((criterion) =>
+      criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
+    expect(phase.basis.removed).toEqual([])
+    expect(phase.result._tag).toBe('Attempt')
+    if (phase.result._tag !== 'Attempt') throw new Error('Expected the same attempt result')
+    expect(Number(phase.result.attempt.number)).toBe(1)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
+  })))))
+
+test('accepting a newer contract while a contract recheck is Reviewing Waiting supersedes it with the newest promises', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: v2Recheck, first } = yield* openV2Recheck(journal, 'supersede-waiting')
+    const waiting = (yield* recordTaskCommands(journal, first, v2Recheck.read, [])).state
+    const before = waiting.tasks.get(first)?.phase
+    if (before?._tag !== 'Reviewing' || before.assignment._tag !== 'Waiting')
+      throw new Error('Expected the V2 contract recheck in Reviewing Waiting')
+    const state = yield* acceptContract(journal, waiting, parentKey, ProposalKey.make('proposal:supersede-waiting-v3'), 'v3')
+    const phase = state.tasks.get(first)?.phase
+    if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+      throw new Error('Expected the superseded Recheck in ReadyToReview')
+    expect(phase.basis.changed.map((criterion) =>
+      criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
+    expect(phase.basis.removed).toEqual([])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
+  })))))
+
 const revisedPrompt = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
