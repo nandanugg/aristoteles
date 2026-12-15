@@ -4,15 +4,14 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, hostSession,
-  projectLine, projectStaffing, rolesOf,
+  ApprovedFiles, Markdown, Name, Refusal, Submission, approvedProposals, hostSession,
+  projectStaffing, rolesOf,
   type Of, type Project, type ProjectPhase, type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { summaryView } from './summary.ts'
 import { tellHostWords } from '../../words/project.ts'
-
-const NEXT = projectLine.Onboarding.moves.next.submission
+import { acceptAndActivate, readyForAcceptance } from './activation-accept.ts'
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
@@ -70,16 +69,6 @@ const hostWords = (
   }
 }
 
-const readyForAcceptance = (project: Project): boolean => {
-  if (project.phase._tag !== 'Onboarding') return false
-  const onboarding = [...project.proposals.values()].filter((proposal) => proposal.subject._tag === 'Onboarding')
-  if (onboarding.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')) return false
-  if (onboarding.some(({ questions }) => [...questions.values()].some((question) => question.state._tag === 'Open')))
-    return false
-  const live = onboarding.filter(({ phase }) => phase._tag !== 'Removed')
-  return live.some(({ subject }) => subject.value._tag === 'Direction')
-}
-
 const counts = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): readonly { readonly label: string; readonly value: number }[] => {
@@ -103,18 +92,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
 }): ReturnType<typeof html> {
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
-  const { phase: activation, read } = project
-  const acceptAndActivate = async () => {
-    setBusy(true)
-    setFailure(null)
-    try {
-      const files = await markerFiles()
-      const response = await submit({ read, line: 'Project', _tag: 'next', move: NEXT.move, input: { files } })
-      setFailure(Result.isFailure(response) ? response.failure.why : null)
-    } catch {
-      setFailure(Rationale.make('Could not read valid activation files. Refresh and try again.'))
-    } finally { setBusy(false) }
-  }
+  const { phase: activation } = project
   const ready = readyForAcceptance(project)
   const pending = activation._tag === 'Onboarding' && !ready
   return html`<section aria-label="Activation" class="activation">
@@ -133,7 +111,8 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
       </div>
       ${pending ? html`<p class="muted">The host is still drafting or a question waits. ${tellHostWords('decide')}</p>` : null}
       ${ready ? html`<div class="activation-actions">
-        <button class="btn primary" disabled=${busy} onClick=${() => void acceptAndActivate()}>Accept and activate</button>
+        <button class="btn primary" disabled=${busy}
+          onClick=${() => void acceptAndActivate({ project, submit, markerFiles, busy, setBusy, setFailure })}>Accept and activate</button>
       </div>` : null}
     ` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
