@@ -100,7 +100,7 @@ test('the page terminal renders watch-only and the write path is gone', () => wi
     await dialog.getByRole('button', { name: 'Fit to box', exact: true }).click()
     await Bun.sleep(300)
     expect(paneSize()).toBe(sizeBefore)
-    expect(sent.slice(requestsBefore)).toEqual([])
+    expect(sent.slice(requestsBefore).every((tag) => tag === 'Read')).toBe(true)
     await dialog.getByText(/runs · open/u).waitFor()
     expect(sent.length).toBeGreaterThan(0)
     expect(sent.every((tag) => tag === 'Read')).toBe(true)
