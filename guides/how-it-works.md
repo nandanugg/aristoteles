@@ -143,8 +143,8 @@ are approved implicitly with it. An in-conversation request is their send back: 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
 draft. The review records Holds/Breaks for the built-in rules, any finding, and the Minor/Major
 change-size judgement; it never edits the draft. A Minor proposal is accepted by its review. A
-Major proposal waits for the owner: the page shows its change (the diff) only, with no accept,
-send-back, or remove control. The owner decides in conversation with the host, which relays
+Major proposal waits for the owner: the pipeline shows its change (the diff) only, with no
+accept, send-back, or remove control. The owner decides in conversation with the host, which relays
 `Accept`, `SendBack` with their words, or `Remove` with their words. The owner never reviews Task
 results. The Major rule is that a change is Major when it:
 
@@ -160,10 +160,11 @@ role's shared guidance item. Host and Pipeline cannot be removed. Existing work 
 role may finish or move, its staff keep serving it until that work ends, no new task or review
 may be sent to it, and a later Role proposal may add it back.
 
-The Project page is read-only after onboarding. It shows what waits on the owner — Major
-proposals, open questions, raised tasks, budget-waiting runs — and says to tell the host; it
-offers no answer form, proposal accept/send-back/remove button, task drop/add-budget/take-as-is
-control, act yes/no, or settings or staffing editor. Every owner step goes through the
+The Project page is read-only after onboarding. It shows the live workflow canvas, the
+guidance pipeline (including a Major proposal's change diff), the staff sidebar with usage and
+liveness warnings, the finished-tasks drawer and the folder projects page; it offers no answer
+form, proposal accept/send-back/remove button, task drop/add-budget/take-as-is control, act
+yes/no, or settings or staffing editor. Every owner step goes through the
 host as a relayed act and applies at once: `Answer`, `Drop`, `AddBudget`, `TakeAsIs`, `Remove`,
 `Start` during onboarding, `Accept`, `SendBack`, `Back`, `TryAgain`, `Settings`, and `Split`
 (work guide relay). During onboarding the page keeps **Accept and activate** as its one owner
@@ -298,8 +299,7 @@ the acceptance reads the accepted settings and pins the new limit. The host wait
 on a session: `work session launch` reads the accepted value once when its wait begins, so a
 later acceptance does not move a wait already under way.
 
-A settings change is the owner's own act. The page shows the settings read-only; there is no
-settings form after onboarding. The owner tells the host in conversation, and the host relays a
+A settings change is the owner's own act. The page has no settings form after onboarding. The owner tells the host in conversation, and the host relays a
 `Settings` act with the new retry limit and host wait and the owner's reason. It applies at once
 as the next settings version, opening and accepting the Settings draft in the same transaction.
 There is no fresh review and no separate acceptance. A value equal to the current settings is

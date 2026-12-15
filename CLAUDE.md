@@ -107,8 +107,8 @@ declined act.
   `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`, `SendBack`, `Back`, `TryAgain`,
   `Settings`, `Split`) and apply at once.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
-  waits are listed in `core/derived/project/owner-waits.ts`; the page shows them read-only with
-  "tell the host" wording.
+  waits are listed in `core/derived/project/owner-waits.ts`; the page shows the work read-only
+  and tells the host.
 - **A failure.** The staff member `raise`s with a reason. The pipeline assesses the raise. The
   sender or owner then fixes it: `back`, `split`, `applyFix`, `tryAgain`, `addBudget`, `takeAsIs`
   or `drop`.
@@ -183,10 +183,10 @@ and records no staff pid.
   snapshot lives beside the projection, never in the journal as copies, and roles/staffing are
   read through it.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
-  (`adapters/web/app/`). `adapters/web/app/work-shell.ts` is the new work page shell (onboarding,
-  live work view, projects page, liveness, usage, alerts and the lost-connection banner) and
-  `adapters/web/app/project-main.ts` routes the legacy hash screens (`board`, `staff`,
-  `directions`, `waits`, `terminal`) to `adapters/web/app/project-shell.ts`.
+  (`adapters/web/app/`). `adapters/web/app/work-shell.ts` is the work page shell (onboarding,
+  live work view, projects page, sidebar drawer, task/stack/terminal modals, liveness, usage,
+  alerts and the lost-connection banner). `adapters/web/app/project-main.ts` renders that shell
+  for every route.
   `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
   sessions and T3 Code threads, launches, markers, usage reading and provider quota readers.
   `adapters/words/`: the shown wording.

@@ -4,6 +4,6 @@ export {
   attemptToDrop, attemptToObserve, observationWaits, taskAdmission, taskMembership, taskStart, unsettledAttempt,
 } from '../../../schema/project.ts'
 export { taskDutyOf } from '../waits.ts'
-export { dropRequiresFinding } from '../waits.ts'
+export { dropRequiresFinding } from './derivation.probe.ts'
 export { ownerWaits } from '../owner-waits.ts'
 export { waitReasonWords } from '../../../../adapters/words/project.ts'

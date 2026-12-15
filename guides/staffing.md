@@ -7,7 +7,7 @@ artifacts it reads and writes. Use one real unit of work and its review as the e
 Compare the judgment the work needs with the staff's model, sessions, and subagents.
 Their count, model, and the roles they work shape the allowance.
 Back a usage estimate with named evidence, or write No estimate.
-The page shows staffing read-only after onboarding; changes go through a staffing proposal, which a fresh review judges Minor or Major.
+The page shows the live staffing in the staff sidebar and a staffing proposal's change diff; changes go through a staffing proposal, which a fresh review judges Minor or Major.
 
 ## Recorded usage
 
@@ -31,8 +31,8 @@ AI staff: a key, name, its list of assigned roles as role keys such as `role:hos
 `brief`, `subagents`, `model`, `launch`, `why`, and a `subscription` key string such as
 `subscription:local`. `brief` is either `{ _tag: None }` or `{ _tag: Present, text }`: the
 custom instruction printed into every session brief of that staff member, at session start and
-in child launches; it is `None` when absent. The page shows it under **Custom instruction** or
-**None**. `subagents` is either `{ _tag: None }` or
+in child launches; it is `None` when absent. The onboarding Staff step shows it under
+**Custom instruction** or **None**. `subagents` is either `{ _tag: None }` or
 `{ _tag: Present, count, model, roles }`: `count` is at least 1, and `subagents.roles` is a
 subset of the staff's own `roles`. A role in `subagents.roles` is worked by child sessions
 running `subagents.model`; every other role is worked by the staff itself. Capacity reads
@@ -83,8 +83,8 @@ from a tmux pane or a T3 Code thread; the opening observes that address and stor
 from the host session's `check` events. There is no unchecked host record.
 
 A staff member's status is its stored `checks` unioned with the `check` events of its sessions.
-The page shows green **Ready** only when all five checks pass, and yellow **n of 5 checks**
-otherwise. Every accepted or drafted staff member has at least one check, so there is no red or
+The onboarding Staff step shows green **Ready** only when all five checks pass, and yellow
+**n of 5 checks** otherwise. Every accepted or drafted staff member has at least one check, so there is no red or
 `0 of 5` state.
 
 ## When the fit is wrong

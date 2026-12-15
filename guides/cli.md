@@ -53,8 +53,9 @@ work skill install
 The owner decides in conversation with the host, which relays their words and the exact move as
 an Act; it applies at once (work guide relay). Onboarding keeps the page's **Accept and
 activate** button, and the host may relay `Start` instead. After onboarding the page is
-read-only: it shows what waits on the owner as its change and says to tell the host. A proposal
-waiting for the owner is accepted, sent back, or removed through the host's relayed `Accept`,
+read-only and shows the live work — the workflow canvas, guidance pipeline, staff sidebar and
+folder projects page; a proposal waiting for the owner shows its change diff. The host's relayed
+`Accept`,
 `SendBack`, or `Remove` with their words. A send back is their request to revise that same
 proposal; never open a second proposal to replace it. Their `Answer`, `Drop`, `AddBudget`,
 `TakeAsIs`, `Back`, `TryAgain`, `Settings`, and `Split` choices are relayed the same way.

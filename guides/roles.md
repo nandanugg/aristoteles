@@ -47,8 +47,8 @@ key, so `proposal:builder` adds `role:builder`. R1–R3 review the value like a 
 
 Accepting the Role adds one role to the project. A role addition is always Major: the fresh
 review records its facts and the owner decides through the host, which relays `Accept`,
-`SendBack`, or `Remove` with their words. The page shows the waiting proposal as its change
-only. Accepting the Role never changes another role; an accepted Responsibility proposal edits
+`SendBack`, or `Remove` with their words. The pipeline shows the waiting proposal as its
+change diff only. Accepting the Role never changes another role; an accepted Responsibility proposal edits
 a role. A work role is removed by a Role removal proposal: a `Removed` value with the role key
 and why. Removal is always Major, applies folder-wide through that role's shared guidance item,
 and keeps the role record for any work still finishing. Host and Pipeline cannot be removed.

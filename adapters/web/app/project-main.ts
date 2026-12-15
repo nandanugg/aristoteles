@@ -10,7 +10,6 @@ import {
   connectionAfterFailure, connectionAfterSuccess, connectionStale, type PageConnection,
 } from './connection.ts'
 import { openProjectSnapshot, postProjectSubmission } from './project-api.ts'
-import { appShell } from './project-shell.ts'
 import { workShell } from './work-shell.ts'
 import { receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
 
@@ -20,20 +19,10 @@ const status = document.querySelector('[role="status"]')
 const refusal = document.querySelector<HTMLElement>('#page-refusal')
 const refusalText = document.querySelector<HTMLElement>('[data-page-refusal-text]')
 const refusalDismiss = document.querySelector<HTMLButtonElement>('[data-page-refusal-dismiss]')
-let connectionProblem = ''
 let renderProblem = ''
 let guidanceProblem = ''
-// The legacy screens keep a hash address; everything else draws the new work page shell.
-const legacyHash = (): boolean => {
-  const hash = location.hash.replace(/^#/u, '')
-  return hash === 'board' || hash === 'staff' || hash === 'directions' ||
-    hash === 'waits' || hash === 'terminal'
-}
 const showStatus = () => {
-  if (status) {
-    status.textContent = renderProblem || guidanceProblem ||
-      (legacyHash() ? connectionProblem : '')
-  }
+  if (status) status.textContent = renderProblem || guidanceProblem
 }
 const dismissRefusal = () => {
   if (refusal) refusal.hidden = true
@@ -88,8 +77,6 @@ const viewOf = (
   project: Projection, history: History, events: readonly StoredEvent[],
 ) => {
   if (!project) return null
-  if (legacyHash())
-    return appShell({ project, name: projectName, history, events, submit, markerFiles })
   return workShell({
     folder: folderName || projectName,
     projectName,
@@ -153,7 +140,6 @@ if (Result.isFailure(opened)) {
       }
       const wasStale = connectionStale(connection)
       connection = connectionAfterSuccess(Date.now())
-      connectionProblem = ''
       if (wasStale) draw(page.current(), page.history(), page.events())
       else showStatus()
     } catch {
@@ -161,7 +147,6 @@ if (Result.isFailure(opened)) {
       // and retries; no other fault is possible here because the reads return refusals above.
       const wasStale = connectionStale(connection)
       connection = connectionAfterFailure(connection, Date.now())
-      connectionProblem = 'Project connection unavailable. Reconnecting…'
       if (wasStale) showStatus()
       else draw(page.current(), page.history(), page.events())
     }

@@ -9,8 +9,8 @@ implicitly; onboarding runs once per folder, and a later project opens Started o
 latest guidance. After activation a fresh review judges every submitted proposal Minor or Major:
 a Minor change is accepted by its review, and a Major change waits for the owner. The owner
 decides in conversation with the host, which relays their words and checked move as an Act that
-applies at once. The page is read-only after onboarding, showing what waits on the owner and
-saying to tell the host. Activation starts work. A bound host sends a leaf task; the role of
+applies at once. The page is read-only after onboarding, showing the live workflow, pipeline
+and staff sidebar and telling the host what to decide. Activation starts work. A bound host sends a leaf task; the role of
 the task's stage works it, and the sender chooses the reviewer role stored on the task (any
 role, including its own for self-review), both from the same accepted versions.
 
@@ -24,8 +24,8 @@ paste this prompt into it. That session is the host: it installs Aristoteles, op
 project with its own staff card and the default Host and Pipeline roles, starts the page,
 and keeps the project moving. The host may run in a tmux pane or, on the VPS, in a T3 Code
 thread: `work session start` binds whichever runner it runs in. The owner's first page is
-Set up -> Directions. Onboarding has one **Accept and activate** button; elsewhere the page is
-read-only and says to tell the host. The owner tells the host what to change or decide, the
+Onboarding on the Directions step. Onboarding has one **Accept and activate** button; elsewhere
+the page is read-only and tells the host. The owner tells the host what to change or decide, the
 host relays the checked Act with their words, and the host needs no owner terminal and no
 copy-paste blocks.
 
@@ -77,7 +77,7 @@ work
 
 Plain `work` prints the next step for this folder. Before a project exists it
 opens the project with the host's own staff card and the default Host and
-Pipeline roles, starts the page, and points the owner to Set up -> Directions;
+Pipeline roles, starts the page, and points the owner to the Onboarding Directions step;
 during onboarding it prints the current step; on an active project it points to
 `work wait`. `work start` starts the page directly, and `work stop` stops it. The
 host runs every setup command itself; the owner decides in conversation with the host,
@@ -233,8 +233,8 @@ each have their own journal, page unit, port and folders.
    the read basis. After activation a fresh review records facts and a Minor or Major
    change-size judgement for each submitted proposal: a Minor change is accepted by its review,
    and a Major change waits for the owner, who decides through the host's relayed `Accept`,
-   `SendBack`, or `Remove` with their words. The page shows a waiting proposal as its change
-   only, with no decision controls.
+   `SendBack`, or `Remove` with their words. The pipeline shows a waiting proposal's change
+   diff only, with no decision controls.
 2. Choose **Accept and activate** on the page, or tell the host to relay `Start`: one acceptance
    accepts every waiting onboarding draft and activates, approving the instruction files and
    artifacts implicitly. Onboarding runs once per folder; a later project opens straight to
@@ -300,8 +300,8 @@ draft and activates in the same transaction with the owner's words recorded.
 each with its evidence; on a working task it asks the staff to stop first.
 `Reviewing.sendBack`, `Session.next`, contract acceptance, and task review are
 not relay moves. There is no asked or declined act. The page is read-only after
-onboarding and shows what waits on the owner with "tell the host" wording; the
-owner decides in conversation and the host relays the move.
+onboarding and shows the live work with "tell the host" wording; the owner decides
+in conversation and the host relays the move.
 
 ## Verify
 

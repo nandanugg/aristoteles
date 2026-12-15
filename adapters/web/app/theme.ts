@@ -1,9 +1,7 @@
 // The page's own display preferences: theme, animation and alert sound. They live in this
 // browser, not in the project: nothing here is journaled.
-import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { OwnerWait } from '../../../core/derived/project/owner-waits.ts'
-import { icon } from './icons.ts'
 import { waitKind } from '../../../core/derived/project/wait-kind.ts'
 
 export type Theme = 'light' | 'dark'
@@ -176,39 +174,6 @@ export const useDisplayPreferences = (): DisplayPreferencesControls => {
   }
 }
 
-export const useTheme = (): readonly [Theme, () => void] => {
-  const [theme, setTheme] = useState<Theme>(() => themeOf(stored(THEME_KEY), systemDarkNow()))
-  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
-  // Until the owner picks light or dark, follow the browser's preference while the page is open.
-  useEffect(() => {
-    const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
-    if (!media) return
-    const follow = (event: MediaQueryListEvent) => {
-      const saved = stored(THEME_KEY)
-      if (saved === null || saved === 'system') setTheme(event.matches ? 'dark' : 'light')
-    }
-    media.addEventListener('change', follow)
-    return () => media.removeEventListener('change', follow)
-  }, [])
-  const flip = () => {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    keep(THEME_KEY, next)
-    setTheme(next)
-  }
-  return [theme, flip] as const
-}
-
-export const useSound = (): readonly [Sound, () => void] => {
-  const [on, setOn] = useState(() => soundOf(stored(SOUND_KEY)))
-  const flip = () => {
-    const next: Sound = on === 'on' ? 'off' : 'on'
-    keep(SOUND_KEY, next)
-    if (next === 'on') playChime()
-    setOn(next)
-  }
-  return [on, flip] as const
-}
-
 // The vendored chime, played by the browser. A browser without audio or with playback refused
 // stays silent; the waiting list still shows.
 export const playChime = (): void => {
@@ -234,27 +199,3 @@ export const useChime = (waits: readonly OwnerWait[], alerts: Sound | DisplayPre
     if (ring) playChime()
   }, [signature])
 }
-
-// The two settings' marks: the current theme's sun or moon, and the speaker on or crossed out.
-const SUN = html`
-  <circle cx="12" cy="12" r="4"></circle>
-  <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"></path>
-`
-const MOON = html`
-  <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
-`
-const SPEAKER = html`
-  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-`
-const SOUND_ON = html`
-  ${SPEAKER}
-  <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
-  <path d="M19 5a10 10 0 0 1 0 14"></path>
-`
-const SOUND_OFF = html`
-  ${SPEAKER}
-  <line x1="22" y1="9" x2="16" y2="15"></line>
-  <line x1="16" y1="9" x2="22" y2="15"></line>
-`
-export const themeMark = (theme: Theme, size = 18) => icon(theme === 'dark' ? MOON : SUN, size)
-export const soundMark = (on: Sound, size = 18) => icon(on === 'on' ? SOUND_ON : SOUND_OFF, size)

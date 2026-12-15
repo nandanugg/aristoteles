@@ -44,8 +44,7 @@ project's files to guess an input shape.
   state what happened to it: `Finished`, `NotStarted`, or `Partly` with the observation.
 - **The run raises with cause `Budget`** — the run spent its `run` budget (`tokens`, `minutes`).
   The owner tells the host, which relays `AddBudget` with the added `value: { tokens, minutes }`
-  (work guide relay); the page shows the wait read-only and says to tell the host. A staff
-  session or non-owner gets `WrongActor`.
+  (work guide relay). A staff session or non-owner gets `WrongActor`.
 - **A task keeps coming back** — check `retryLimit` in the accepted Settings: it is the number
   of send-backs before the next break raises `Tries`. A running attempt keeps the limit it began
   under, so an accepted change applies to the next attempt.

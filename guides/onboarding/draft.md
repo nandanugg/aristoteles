@@ -10,8 +10,8 @@ omits `checks`. `Answered`, `Stopped`, and `Metered` arrive later from the host 
 `check` events. There is no unchecked host record.
 Plain `work session start --project=<name>` opens a
 fresh project with the host's own staff card and the default Host and Pipeline roles, then
-starts the page. The first page the owner sees is Set up -> Directions; they never fill an
-opening form. The host's own staff card is `staff:host`, named `Host staff`, serving both
+starts the page. The first page the owner sees is Onboarding on the Directions step; they
+never fill an opening form. The host's own staff card is `staff:host`, named `Host staff`, serving both
 default roles with a `subagents` entry that counts two child sessions on their own model and
 one local subscription. A direction, a role change, and a staffing change are then proposals
 the host drafts; the page shows them read-only, and the owner tells the host what to change.
@@ -150,8 +150,8 @@ listed at opening when it is already known. The initial staff has `_tag: Staff`,
 its list of assigned `roles` as role keys such as `role:host`, `brief`, `subagents`, `model`,
 `launch`, `why`, and `subscription`. `brief` is either `{ _tag: None }` or
 `{ _tag: Present, text }`: the custom instruction printed into every session brief of that staff
-member, at session start and in child launches; it is `None` when absent. The page shows it
-under **Custom instruction** or **None**. `subagents` is either
+member, at session start and in child launches; it is `None` when absent. The onboarding Staff
+step shows it under **Custom instruction** or **None**. `subagents` is either
 `{ _tag: None }` or `{ _tag: Present, count, model, roles }`: `count` is at least 1, and
 `subagents.roles` is a subset of the staff's own `roles`. A role listed in `subagents.roles` is
 worked by child sessions running `subagents.model`; every other role is worked by the staff
@@ -415,7 +415,8 @@ without a new trial. A direction value is described in work guide task.
 
 When you need the owner's input, ask a Question about the proposal and its current draft. Use
 `work question owner` with `owner: { _tag: Proposal, key: ... }` in the input. The draft owns
-the Question. The page shows the open question read-only; the owner tells the host their answer,
+the Question. During onboarding the page shows the open question read-only; the owner tells the
+host their answer,
 which the host relays as an `Answer` act (work guide relay). Wait for its answer before
 submitting.
 
@@ -433,10 +434,10 @@ one they asked to change. A changed version returns to the owner the same way.
 After activation, every submitted proposal (except Settings) goes to a fresh review. The
 reviewer judges the change **Minor** or **Major** using the rule in work guide review: a
 Minor change is accepted by that review with no owner step; a Major change waits for the owner
-on the page as its change only, and the owner decides through the host's relayed `Accept`,
-`SendBack`, or `Remove` with their words. Settings remains the owner's own act through a relayed
-`Settings`, applied at once. A proposal waiting for the owner on the read-only page says to
-tell the host; the page has no accept, send-back, or remove control.
+in the pipeline as its change diff only, and the owner decides through the host's relayed
+`Accept`, `SendBack`, or `Remove` with their words. Settings remains the owner's own act through
+a relayed `Settings`, applied at once. A proposal waiting for the owner on the read-only page
+tells the host to decide; the page has no accept, send-back, or remove control.
 
 
 ## Start from the shared guidance store
