@@ -4,33 +4,15 @@
 import { DateTime, Schema } from 'effect'
 import { Quota, type Provider } from '../../core/derived/project/quota.ts'
 import {
-  latestSession, projectStaff, subscriptionOf,
-  type Of, type Project, type Timestamp,
+  Words, WindowMinutes, WindowShare, latestSession, projectStaff, subscriptionOf,
+  type Of, type Project, type StaffKey, type Timestamp,
 } from '../../core/schema/project.ts'
-import { providerOfStaff, readProviderQuota, type QuotaContext } from '../live/provider-quota.ts'
+import { providerOfStaff, readProviderQuota } from '../live/provider-quota.ts'
 
 const unavailable: Quota = { _tag: 'Unavailable' }
 
 export const USAGE_CACHE_TTL_MS = 60_000
 export const UNAVAILABLE_CACHE_TTL_MS = 15_000
-
-export type UsageReader = (provider: Provider, context: QuotaContext) => Promise<Quota>
-
-export type UsageCacheOptions = Readonly<{
-  readonly now?: () => Of<typeof Timestamp>
-  readonly ttlMs?: number
-  readonly unavailableTtlMs?: number
-}>
-
-export type UsageCache = Readonly<{
-  readonly read: (key: string, load: (now: Of<typeof Timestamp>) => Promise<Quota>) => Promise<Quota>
-  readonly clear: () => void
-}>
-
-type CacheEntry = Readonly<{
-  readonly quota: Quota
-  readonly expiresAt: number
-}>
 
 const earliestReset = (quota: Quota): number | undefined => {
   if (quota._tag !== 'Reported') return undefined
@@ -43,21 +25,34 @@ const earliestReset = (quota: Quota): number | undefined => {
   return earliest
 }
 
-export const createUsageCache = (options: UsageCacheOptions = {}): UsageCache => {
+export const createUsageCache = (options: Readonly<{
+  readonly now?: () => Of<typeof Timestamp>
+  readonly ttlMs?: number
+  readonly unavailableTtlMs?: number
+}> = {}): Readonly<{
+  readonly read: (
+    key: Of<typeof Words>,
+    load: (now: Of<typeof Timestamp>) => Promise<Quota>,
+  ) => Promise<Quota>
+  readonly clear: () => void
+}> => {
   const now = options.now ?? (() => DateTime.makeUnsafe(Date.now()))
   const ttlMs = options.ttlMs ?? USAGE_CACHE_TTL_MS
   const unavailableTtlMs = options.unavailableTtlMs ?? UNAVAILABLE_CACHE_TTL_MS
-  const entries = new Map<string, CacheEntry>()
-  const pending = new Map<string, Promise<Quota>>()
+  const entries = new Map<Of<typeof Words>, Readonly<{ readonly quota: Quota; readonly expiresAt: number }>>()
+  const pending = new Map<Of<typeof Words>, Promise<Quota>>()
   let generation = 0
 
-  const fresh = (entry: CacheEntry, nowMs: number): boolean => {
+  const fresh = (entry: Readonly<{ readonly quota: Quota; readonly expiresAt: number }>, nowMs: number): boolean => {
     if (nowMs >= entry.expiresAt) return false
     const reset = entry.quota._tag === 'Reported' ? earliestReset(entry.quota) : undefined
     return reset === undefined || nowMs < reset
   }
 
-  const read = (key: string, load: (now: Of<typeof Timestamp>) => Promise<Quota>): Promise<Quota> => {
+  const read = (
+    key: Of<typeof Words>,
+    load: (now: Of<typeof Timestamp>) => Promise<Quota>,
+  ): Promise<Quota> => {
     const at = now()
     const atMs = DateTime.toEpochMillis(at)
     const existing = entries.get(key)
@@ -98,17 +93,16 @@ export const createUsageCache = (options: UsageCacheOptions = {}): UsageCache =>
   return { read, clear }
 }
 
-type UsageContext = Readonly<{
-  readonly directory?: string
-  readonly env?: Readonly<Record<string, string | undefined>>
-  readonly name?: string
-}>
-
 const cacheKey = (
-  context: UsageContext,
+  context: Readonly<{
+    readonly directory?: string
+    readonly env?: Readonly<Record<string, string | undefined>>
+    readonly name?: string
+  }>,
   subject: string,
   provider: Provider,
-): string => JSON.stringify([context.directory ?? '', context.name ?? '', subject, provider])
+): Of<typeof Words> =>
+  Words.make(JSON.stringify([context.directory ?? '', context.name ?? '', subject, provider]))
 
 // Claude reads one account-wide quota behind its login; staff on the same subscription account
 // share that reading. Codex rollouts and T3 threads are per session, so their keys stay per session.
@@ -125,33 +119,66 @@ const quotaSubject = (
 
 export const usageReport = async (
   project: Project,
-  context: UsageContext,
-  cache: UsageCache,
-  reader: UsageReader = readProviderQuota,
-): Promise<{ readonly usage: Readonly<Record<string, Quota>> }> => {
-  const entries = await Promise.all(projectStaff(project).map(async (member): Promise<readonly [string, Quota]> => {
+  context: Readonly<{
+    readonly directory?: string
+    readonly env?: Readonly<Record<string, string | undefined>>
+    readonly name?: string
+  }>,
+  cache: ReturnType<typeof createUsageCache>,
+  reader: (
+    provider: Provider,
+    context: NonNullable<Parameters<typeof readProviderQuota>[1]>,
+  ) => Promise<Quota> = readProviderQuota,
+): Promise<{ readonly usage: Readonly<Record<Of<typeof StaffKey>, Quota>> }> => {
+  const entries = await Promise.all(projectStaff(project).map(async (member): Promise<readonly [Of<typeof StaffKey>, Quota]> => {
     try {
       const session = latestSession(project, member)
       const provider = providerOfStaff(member, session)
-      if (provider === undefined) return [String(member.key), unavailable] as const
+      if (provider === undefined) return [member.key, unavailable] as const
       const quota = await cache.read(cacheKey(context, quotaSubject(project, member, session, provider), provider), (now) => reader(provider, {
         directory: context.directory,
         env: context.env,
         now,
         session,
       }))
-      return [String(member.key), quota] as const
+      return [member.key, quota] as const
     } catch {
-      return [String(member.key), unavailable] as const
+      return [member.key, unavailable] as const
     }
   }))
   return { usage: Object.fromEntries(entries) }
 }
 
 export const encodeUsage = (
-  report: { readonly usage: Readonly<Record<string, Quota>> },
-): { readonly usage: Readonly<Record<string, unknown>> } => ({
-  usage: Object.fromEntries(Object.entries(report.usage).map(([key, quota]) => [
-    key, Schema.encodeSync(Quota)(quota),
-  ])),
-})
+  report: { readonly usage: Readonly<Record<Of<typeof StaffKey>, Quota>> },
+): {
+  readonly usage: Readonly<Record<Of<typeof StaffKey>, Readonly<
+    | { readonly _tag: 'Unavailable' }
+    | {
+      readonly _tag: 'Reported'
+      readonly readAt: Of<typeof Words>
+      readonly windows: readonly Readonly<{
+        readonly usageWindow: Of<typeof WindowMinutes>
+        readonly used: Of<typeof WindowShare>
+        readonly resetsAt: Of<typeof Words>
+      }>[]
+    }
+  >>>
+} => {
+  const encode = Schema.encodeSync(Quota)
+  return {
+    usage: Object.fromEntries(Object.entries(report.usage).map(([key, quota]) => {
+      const encoded = encode(quota)
+      if (encoded._tag === 'Unavailable') return [key, encoded] as const
+      return [key, {
+        _tag: 'Reported' as const,
+        readAt: Words.make(encoded.readAt),
+        windows: encoded.windows.map((window) => ({
+          usageWindow: WindowMinutes.make(window.usageWindow),
+          used: WindowShare.make(window.used),
+          resetsAt: Words.make(window.resetsAt),
+        })),
+      }] as const
+    })),
+  }
+}

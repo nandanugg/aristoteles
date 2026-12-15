@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Schema } from 'effect'
-import { Address, Name, Project, StaffSessionKey, runnerId, type Of } from '../../core/schema/project.ts'
+import { Address, Name, Project, StaffSessionKey, Words, runnerId, type Of } from '../../core/schema/project.ts'
 import { threadHref } from '../words/project.ts'
 import { readThreadNames } from './thread-read.ts'
 
@@ -98,9 +98,9 @@ test('readThreadNames reads the live name and link of live and paused thread ses
   const reads = readThreadNames(home, project, env(home))
   expect([...reads.keys()].sort()).toEqual([a, b])
   expect(reads.get(a)).toEqual({
-    name: Name.make('Host thread'), href: 'https://app.t3.codes/threads/example/thread-a',
+    name: Name.make('Host thread'), href: Words.make('https://app.t3.codes/threads/example/thread-a'),
   })
-  expect(reads.get(b)).toEqual({ name: null, href: 'https://t3.test/threads/b' })
+  expect(reads.get(b)).toEqual({ name: null, href: Words.make('https://t3.test/threads/b') })
   expect(reads.has(c)).toBe(false)
   expect(reads.has(d)).toBe(false)
 })
@@ -116,7 +116,7 @@ test('readThreadNames falls back to the thread link when t3 reports no link', ()
   const reads = readThreadNames(home, project, env(home))
   expect(reads.get(key)).toEqual({
     name: Name.make('No link'),
-    href: threadHref(runnerId(thread('thread-e'))),
+    href: Words.make(threadHref(runnerId(thread('thread-e')))),
   })
 })
 
@@ -127,7 +127,7 @@ test('readThreadNames falls back to the thread address when the t3 read fails or
   const project = projectWith([liveThread(key, 'thread-f')])
   const failed = readThreadNames(home, project, env(home))
   expect(failed.get(key)).toEqual({
-    name: null, href: threadHref(runnerId(thread('thread-f'))),
+    name: null, href: Words.make(threadHref(runnerId(thread('thread-f')))),
   })
   const missingHome = join(home, 'empty')
   mkdirSync(missingHome)
@@ -135,6 +135,6 @@ test('readThreadNames falls back to the thread address when the t3 read fails or
     T3CODE_HOME: missingHome, HOME: missingHome, PATH: '', T3_STUB_DIR: join(home, 'show'),
   })
   expect(missing.get(key)).toEqual({
-    name: null, href: threadHref(runnerId(thread('thread-f'))),
+    name: null, href: Words.make(threadHref(runnerId(thread('thread-f')))),
   })
 })

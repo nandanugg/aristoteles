@@ -355,14 +355,12 @@ export const finishingTasks = (project: Project, role: Of<typeof RoleKey>): read
 // proposal use, so the page never re-implements them. The lookup is the set a draft may name:
 // accepted roles at opening and outside onboarding, plus live Role proposals during onboarding.
 // A removed role stays assignable to the staff that serves it while its current work finishes.
-type PlanRoleScope = Readonly<{
-  removed?: Readonly<{
+const validatePlanRoles = (
+  roles: Roles | AdmittedRoles, plan: StaffingPlan,
+  removed: Readonly<{
     rejected: (key: Of<typeof RoleKey>, member: Staff) => Of<typeof Rationale> | undefined
     required: readonly Of<typeof RoleKey>[]
-  }>
-}>
-const validatePlanRoles = (
-  roles: Roles | AdmittedRoles, plan: StaffingPlan, scope: PlanRoleScope = {},
+  }> | undefined,
 ): Result.Result<StaffingPlan, Refusal> => {
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
@@ -379,8 +377,8 @@ const validatePlanRoles = (
       return invalid(Rationale.make('Name only the staff’s own roles for its subagents.'))
     for (const key of member.roles) {
       if (roleOf(roles, key) === undefined) {
-        if (!scope.removed) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
-        const why = scope.removed.rejected(key, member)
+        if (removed === undefined) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
+        const why = removed.rejected(key, member)
         if (why !== undefined) return invalid(why)
       }
       if (assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
@@ -392,7 +390,7 @@ const validatePlanRoles = (
   }
   for (const key of [roles.host.key, roles.pipeline.key, ...roles.work.keys()])
     if (!assigned.has(key)) return invalid(Rationale.make('Cover every project role.'))
-  for (const key of scope.removed?.required ?? [])
+  for (const key of removed?.required ?? [])
     if (!assigned.has(key))
       return invalid(Rationale.make('The staff serving a removed role keeps it until its work ends.'))
   return Result.succeed(plan)
@@ -401,7 +399,7 @@ const validatePlanRoles = (
 // The opening has no Project yet; its roles and one-staff plan carry the same check.
 export const validateOpening = (
   roles: Roles, plan: StaffingPlan,
-): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan)
+): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan, undefined)
 
 export const validateStaffing = (
   project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
@@ -412,20 +410,18 @@ export const validateStaffing = (
   const removed = new Map(
     [...project.roles.removed.keys()].map((key) => [key, staffOf(project, key, snapshot)] as const))
   const checked = validatePlanRoles(admittedRoles(project), plan, {
-    removed: {
-      rejected: (key, member) => {
-        if (!project.roles.removed.has(key))
-          return Rationale.make(`Name a role the project admits: ${key}.`)
-        if (!finishing(key))
-          return Rationale.make('A removed role with no remaining work cannot stay in the staffing plan.')
-        const serving = removed.get(key)
-        if (serving && serving.key !== member.key)
-          return Rationale.make('The staff serving the removed role keeps it until its work ends.')
-        return undefined
-      },
-      required: [...removed.entries()].flatMap(([key, serving]) =>
-        serving !== undefined && finishing(key) ? [key] : []),
+    rejected: (key, member) => {
+      if (!project.roles.removed.has(key))
+        return Rationale.make(`Name a role the project admits: ${key}.`)
+      if (!finishing(key))
+        return Rationale.make('A removed role with no remaining work cannot stay in the staffing plan.')
+      const serving = removed.get(key)
+      if (serving && serving.key !== member.key)
+        return Rationale.make('The staff serving the removed role keeps it until its work ends.')
+      return undefined
     },
+    required: [...removed.entries()].flatMap(([key, serving]) =>
+      serving !== undefined && finishing(key) ? [key] : []),
   })
   if (Result.isFailure(checked)) return checked
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))

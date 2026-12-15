@@ -133,9 +133,7 @@ const isPlaced = (project: Project, task: Task): boolean =>
   task.phase._tag !== 'Dropped' &&
   task.phase._tag !== 'Split'
 
-export const taskPlacementRole = (
-  task: Task,
-): Readonly<{ role: Of<typeof RoleKey>; waiting: boolean }> | undefined => {
+const placementOf = (task: Task): Readonly<{ role: Of<typeof RoleKey>; waiting: boolean }> | undefined => {
   switch (task.phase._tag) {
     case 'Working':
     case 'Raised':
@@ -156,6 +154,11 @@ export const taskPlacementRole = (
     case 'Dropped':
       return undefined
   }
+}
+
+export const taskPlacementRole = (task: Task): Readonly<{ role: Of<typeof RoleKey> }> | undefined => {
+  const placement = placementOf(task)
+  return placement === undefined ? undefined : { role: placement.role }
 }
 
 const stageRole = (task: Task, stage: Of<typeof Name>): Of<typeof RoleKey> | undefined =>
@@ -206,7 +209,7 @@ export const workPlacement = (project: Project): WorkPlacement => {
   const lineBuckets = new Map<string, LineBucket>()
   for (const task of project.tasks.values()) {
     if (!isPlaced(project, task)) continue
-    const placement = taskPlacementRole(task)
+    const placement = placementOf(task)
     if (placement === undefined) continue
     const bucket = roleBuckets.get(String(placement.role))
     if (bucket === undefined)

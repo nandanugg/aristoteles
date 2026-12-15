@@ -6,7 +6,7 @@
 // provider store or adds a journal record.
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DateTime } from 'effect'
 import type { Provider, Quota, QuotaWindow } from '../../core/derived/project/quota.ts'
 import {
@@ -15,46 +15,10 @@ import {
 } from '../../core/schema/project.ts'
 import { providerSessionLaunchUuid } from '../../core/services/project.ts'
 import {
-  claudeConfigDirOf, codexHomeOf, codexRollouts, storeOf, t3HomeOf, t3StateFileOf, threadInfoOf,
-  type CodexRollout, type T3ThreadInfo,
+  claudeConfigDirOf, codexHomeOf, codexRateLimits, storeOf, t3HomeOf, t3StateFileOf, threadInfoOf,
 } from './usage-store.ts'
 
 const unavailable: Quota = { _tag: 'Unavailable' }
-
-export type QuotaFetch = (input: string | URL, init?: RequestInit) => Promise<Response>
-
-export type QuotaContext = Readonly<{
-  readonly directory?: string
-  readonly session?: StaffSession
-  readonly thread?: Of<typeof Address.Thread>
-  readonly home?: string
-  readonly env?: Readonly<Record<string, string | undefined>>
-  readonly now?: Of<typeof Timestamp>
-  readonly fetch?: QuotaFetch
-  readonly since?: number
-  readonly until?: number
-}>
-
-type ResolvedContext = Readonly<{
-  readonly home: string
-  readonly env: Readonly<Record<string, string | undefined>>
-  readonly now: Of<typeof Timestamp>
-  readonly directory: string | undefined
-  readonly session: StaffSession | undefined
-  readonly thread: Of<typeof Address.Thread> | undefined
-  readonly fetch: QuotaFetch
-  readonly configDir: string
-  readonly codexHome: string
-  readonly t3Home: string
-  readonly since: number | undefined
-  readonly until: number | undefined
-}>
-
-type RawWindow = Readonly<{
-  readonly usageWindow: number
-  readonly used: number
-  readonly resetsAtMs: number
-}>
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -86,7 +50,9 @@ const usedFraction = (percent: unknown): number | undefined =>
 const windowMinutes = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined
 
-const reported = (now: Of<typeof Timestamp>, raw: readonly RawWindow[]): Quota => {
+const rawWindow = (usageWindow: number, used: number, resetsAtMs: number) => ({ usageWindow, used, resetsAtMs })
+
+const reported = (now: Of<typeof Timestamp>, raw: readonly ReturnType<typeof rawWindow>[]): Quota => {
   if (raw.length === 0) return unavailable
   const sorted = [...raw].sort((left, right) =>
     left.usageWindow - right.usageWindow || left.resetsAtMs - right.resetsAtMs)
@@ -107,7 +73,30 @@ const safe = async (read: () => Promise<Quota> | Quota): Promise<Quota> => {
   }
 }
 
-const resolveContext = (context: QuotaContext): ResolvedContext => {
+const resolveContext = (context: Readonly<{
+  readonly directory?: string
+  readonly session?: StaffSession
+  readonly thread?: Of<typeof Address.Thread>
+  readonly home?: string
+  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly now?: Of<typeof Timestamp>
+  readonly fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>
+  readonly since?: number
+  readonly until?: number
+}>): Readonly<{
+  readonly home: string
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly now: Of<typeof Timestamp>
+  readonly directory: string | undefined
+  readonly session: StaffSession | undefined
+  readonly thread: Of<typeof Address.Thread> | undefined
+  readonly fetch: (input: string | URL, init?: RequestInit) => Promise<Response>
+  readonly configDir: string
+  readonly codexHome: string
+  readonly t3Home: string
+  readonly since: number | undefined
+  readonly until: number | undefined
+}> => {
   const env = context.env ?? process.env
   const home = context.home ?? env.HOME ?? homedir()
   const now = context.now ?? DateTime.makeUnsafe(Date.now())
@@ -145,11 +134,9 @@ export const providerOfStaff = (
   return undefined
 }
 
-type ClaudeCredential = Readonly<{ readonly token: string }>
-
 const claudeCredential = (
   configDir: string, env: Readonly<Record<string, string | undefined>>, nowMs: number,
-): ClaudeCredential | undefined => {
+): Readonly<{ readonly token: string }> | undefined => {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(configDir, '.credentials.json'), 'utf8'))
     if (isRecord(parsed) && isRecord(parsed.claudeAiOauth)) {
@@ -181,19 +168,19 @@ const CLAUDE_USAGE_WINDOWS: readonly (readonly [string, number])[] = [
 
 const claudeQuotaFrom = (body: unknown, now: Of<typeof Timestamp>): Quota => {
   if (!isRecord(body)) return unavailable
-  const raw: RawWindow[] = []
+  const raw: Array<ReturnType<typeof rawWindow>> = []
   for (const [key, minutes] of CLAUDE_USAGE_WINDOWS) {
     const entry = body[key]
     if (!isRecord(entry)) continue
     const used = usedFraction(entry.utilization)
     const resetsAtMs = timestampMillis(entry.resets_at)
     if (used === undefined || resetsAtMs === undefined) continue
-    raw.push({ usageWindow: minutes, used, resetsAtMs })
+    raw.push(rawWindow(minutes, used, resetsAtMs))
   }
   return reported(now, raw)
 }
 
-export const readClaudeQuota = (context: QuotaContext = {}): Promise<Quota> => safe(async () => {
+export const readClaudeQuota = (context: Parameters<typeof resolveContext>[0] = {}): Promise<Quota> => safe(async () => {
   const resolved = resolveContext(context)
   const credential = claudeCredential(resolved.configDir, resolved.env, DateTime.toEpochMillis(resolved.now))
   if (credential === undefined) return unavailable
@@ -215,35 +202,30 @@ export const readClaudeQuota = (context: QuotaContext = {}): Promise<Quota> => s
   return claudeQuotaFrom(body, resolved.now)
 })
 
-type CodexQuery = Readonly<{
-  readonly session?: StaffSession
-  readonly nativeId?: string
-  readonly directory?: string
-  readonly since?: number
-  readonly until?: number
-}>
-
 const codexQuotaFromRateLimits = (rateLimits: unknown, now: Of<typeof Timestamp>): Quota => {
   if (!isRecord(rateLimits)) return unavailable
-  const raw: RawWindow[] = []
+  const raw: Array<ReturnType<typeof rawWindow>> = []
   for (const entry of [rateLimits.primary, rateLimits.secondary]) {
     if (!isRecord(entry)) continue
     const used = usedFraction(entry.used_percent)
     const minutes = windowMinutes(entry.window_minutes)
     const resetsAtMs = epochSecondsMillis(entry.resets_at)
     if (used === undefined || minutes === undefined || resetsAtMs === undefined) continue
-    raw.push({ usageWindow: minutes, used, resetsAtMs })
+    raw.push(rawWindow(minutes, used, resetsAtMs))
   }
   return reported(now, raw)
 }
 
-const newestRollout = (rollouts: readonly CodexRollout[]): CodexRollout | undefined =>
-  [...rollouts].sort((left, right) => right.start - left.start || left.file.localeCompare(right.file))[0]
-
 const codexQuota = (
-  codexHome: string, now: Of<typeof Timestamp>, query: CodexQuery,
+  codexHome: string, now: Of<typeof Timestamp>,
+  query: Readonly<{
+    readonly session?: StaffSession
+    readonly nativeId?: string
+    readonly directory?: string
+    readonly since?: number
+    readonly until?: number
+  }>,
 ): Quota => {
-  const rollouts = codexRollouts(codexHome)
   const wanted = new Set<string>()
   if (query.session !== undefined) {
     const uuid = String(providerSessionLaunchUuid(query.session.key))
@@ -254,28 +236,11 @@ const codexQuota = (
     wanted.add(query.nativeId)
     wanted.add('session:' + query.nativeId)
   }
-  let chosen = wanted.size === 0 ? undefined : newestRollout(rollouts.filter((rollout) =>
-    rollout.id !== undefined && wanted.has(rollout.id)))
-  if (chosen === undefined && query.directory !== undefined) {
-    const directory = resolve(query.directory)
-    const matching = rollouts.filter((rollout) =>
-      rollout.cwd !== undefined && resolve(rollout.cwd) === directory)
-    if (query.since !== undefined && query.until !== undefined) {
-      const from = query.since - 5_000
-      const bounded = matching.filter((rollout) =>
-        Number.isFinite(rollout.start) && rollout.start >= from && rollout.start <= query.until!)
-      if (bounded.length === 1) chosen = bounded[0]
-    } else {
-      chosen = newestRollout(matching)
-    }
-  }
-  if (chosen === undefined && wanted.size === 0 && query.directory === undefined)
-    chosen = newestRollout(rollouts)
-  if (chosen === undefined) return unavailable
-  return codexQuotaFromRateLimits(chosen.rateLimits, now)
+  const rateLimits = codexRateLimits(codexHome, [...wanted], query.directory, query.since, query.until)
+  return rateLimits === undefined ? unavailable : codexQuotaFromRateLimits(rateLimits, now)
 }
 
-export const readCodexQuota = (context: QuotaContext = {}): Promise<Quota> => safe(async () => {
+export const readCodexQuota = (context: Parameters<typeof resolveContext>[0] = {}): Promise<Quota> => safe(async () => {
   const resolved = resolveContext(context)
   return codexQuota(resolved.codexHome, resolved.now, {
     session: resolved.session,
@@ -289,23 +254,23 @@ const t3QuotaFromCache = (body: unknown, now: Of<typeof Timestamp>): Quota | und
   if (!isRecord(body) || !isRecord(body.usageLimits)) return undefined
   const entries = body.usageLimits.windows
   if (!Array.isArray(entries)) return undefined
-  const raw: RawWindow[] = []
+  const raw: Array<ReturnType<typeof rawWindow>> = []
   for (const entry of entries) {
     if (!isRecord(entry)) continue
     const used = usedFraction(entry.usedPercent)
     const minutes = windowMinutes(entry.windowDurationMins)
     const resetsAtMs = timestampMillis(entry.resetsAt)
     if (used === undefined || minutes === undefined || resetsAtMs === undefined) continue
-    raw.push({ usageWindow: minutes, used, resetsAtMs })
+    raw.push(rawWindow(minutes, used, resetsAtMs))
   }
   return raw.length === 0 ? undefined : reported(now, raw)
 }
 
 const t3CachedQuota = (
-  t3Home: string, info: T3ThreadInfo, now: Of<typeof Timestamp>,
+  t3Home: string, info: NonNullable<ReturnType<typeof threadInfoOf>>, now: Of<typeof Timestamp>,
 ): Quota | undefined => {
-  const names = new Set([info.provider, info.driver].filter((name): name is string =>
-    typeof name === 'string' && /^[A-Za-z0-9._-]+$/u.test(name) && !name.startsWith('.')))
+  const names = new Set([info.provider, info.driver].flatMap((name) =>
+    typeof name === 'string' && /^[A-Za-z0-9._-]+$/u.test(name) && !name.startsWith('.') ? [String(name)] : []))
   for (const name of names) {
     let body: unknown
     try {
@@ -319,7 +284,7 @@ const t3CachedQuota = (
   return undefined
 }
 
-export const readT3Quota = (context: QuotaContext = {}): Promise<Quota> => safe(async () => {
+export const readT3Quota = (context: Parameters<typeof resolveContext>[0] = {}): Promise<Quota> => safe(async () => {
   const resolved = resolveContext(context)
   if (resolved.thread === undefined) return unavailable
   const info = threadInfoOf(t3StateFileOf(resolved.home, resolved.env), String(resolved.thread))
@@ -338,7 +303,7 @@ export const readT3Quota = (context: QuotaContext = {}): Promise<Quota> => safe(
 })
 
 export const readProviderQuota = async (
-  provider: Provider, context: QuotaContext = {},
+  provider: Provider, context: Parameters<typeof resolveContext>[0] = {},
 ): Promise<Quota> => {
   try {
     switch (provider) {
@@ -353,7 +318,7 @@ export const readProviderQuota = async (
 }
 
 export const readStaffQuota = (
-  project: Project, staff: Staff, context: QuotaContext = {},
+  project: Project, staff: Staff, context: Parameters<typeof resolveContext>[0] = {},
 ): Promise<Quota> => safe(async () => {
   const session = context.session ?? latestSession(project, staff)
   const provider = providerOfStaff(staff, session)

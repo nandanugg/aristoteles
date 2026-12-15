@@ -3,9 +3,8 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { Quota, type Provider } from '../../core/derived/project/quota.ts'
-import type { QuotaContext } from '../live/provider-quota.ts'
 import {
-  LaunchText, ReadPosition, Staff, StaffKey, Timestamp, WindowMinutes, WindowShare,
+  LaunchText, ReadPosition, Staff, StaffKey, Timestamp, WindowMinutes, WindowShare, Words,
   latestSession, projectStaff, type Project,
 } from '../../core/schema/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
@@ -15,8 +14,10 @@ import {
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
 import {
   createUsageCache, encodeUsage, UNAVAILABLE_CACHE_TTL_MS, USAGE_CACHE_TTL_MS, usageReport,
-  type UsageReader,
 } from './project-usage.ts'
+
+type UsageReader = NonNullable<Parameters<typeof usageReport>[3]>
+type QuotaContext = Parameters<UsageReader>[1]
 
 const stamp = (text: string) => Schema.decodeUnknownSync(Timestamp)(text)
 
@@ -190,7 +191,7 @@ test('usageReport caches Unavailable briefly', () =>
       return { _tag: 'Unavailable' }
     }
     expect(await usageReport(project, query, cache, reader)).toEqual({
-      usage: { [String(claudeStaff.key)]: { _tag: 'Unavailable' } },
+      usage: { [String(claudeStaff.key)]: { _tag: 'Unavailable' as const } },
     })
     clock.advance(UNAVAILABLE_CACHE_TTL_MS - 1)
     await usageReport(project, query, cache, reader)
@@ -242,8 +243,8 @@ test('usageReport includes every current staff key', () =>
     expect(Object.keys(report.usage).sort()).toEqual(
       [String(hostStaff.key), String(pipelineStaff.key)].sort(),
     )
-    expect(report.usage[String(hostStaff.key)]).toEqual(quotas['Claude'])
-    expect(report.usage[String(pipelineStaff.key)]).toEqual(quotas['Codex'])
+    expect(report.usage[hostStaff.key]).toEqual(quotas['Claude'])
+    expect(report.usage[pipelineStaff.key]).toEqual(quotas['Codex'])
     expect(providers.sort()).toEqual(['Claude', 'Codex'])
   }))
 
@@ -286,7 +287,7 @@ test('usageReport returns Unavailable for a staff member with no known provider'
       return { _tag: 'Unavailable' }
     }
     expect(await usageReport(project, query, cache, reader)).toEqual({
-      usage: { [String(staff.key)]: { _tag: 'Unavailable' } },
+      usage: { [String(staff.key)]: { _tag: 'Unavailable' as const } },
     })
     expect(reads).toBe(0)
   }))
@@ -295,14 +296,17 @@ test('encodeUsage encodes quota timestamps as ISO strings', () => {
   const quota = reported('2026-12-16T10:00:00.000Z', [
     { minutes: 300, used: 0.25, resetsAt: '2026-12-16T15:00:00.000Z' },
   ])
-  expect(encodeUsage({ usage: { 'staff:worker': quota } })).toEqual({
-    usage: {
-      'staff:worker': {
-        _tag: 'Reported',
-        readAt: '2026-12-16T10:00:00.000Z',
-        windows: [{ usageWindow: 300, used: 0.25, resetsAt: '2026-12-16T15:00:00.000Z' }],
-      },
-    },
+  const key = StaffKey.make('staff:worker')
+  expect(encodeUsage({ usage: Object.fromEntries([[key, quota]]) })).toEqual({
+    usage: Object.fromEntries([[key, {
+      _tag: 'Reported' as const,
+      readAt: Words.make('2026-12-16T10:00:00.000Z'),
+      windows: [{
+        usageWindow: WindowMinutes.make(300),
+        used: WindowShare.make(0.25),
+        resetsAt: Words.make('2026-12-16T15:00:00.000Z'),
+      }],
+    }]]),
   })
 })
 

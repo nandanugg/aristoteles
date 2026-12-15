@@ -10,8 +10,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import {
-  TokenCount,
-  type Staff, type StaffSession, type Usage,
+  Name, TokenCount,
+  type Of, type Staff, type StaffSession, type Usage,
 } from '../../core/schema/project.ts'
 import { providerSessionLaunchUuid } from '../../core/services/project.ts'
 
@@ -158,16 +158,7 @@ const rolloutFiles = (directory: string): readonly string[] => {
 // The fields a rollout reader needs: identity and window bounds for usage, and the last
 // token_count's rate limits for quota. The raw rate limits stay unknown here; the quota
 // reader validates the provider shape.
-export type CodexRollout = Readonly<{
-  readonly file: string
-  readonly start: number
-  readonly id: string | undefined
-  readonly cwd: string | undefined
-  readonly tokens: number | undefined
-  readonly rateLimits: unknown
-}>
-
-const rolloutOf = (file: string): CodexRollout => {
+const rolloutOf = (file: string) => {
   let start: number | undefined
   let id: string | undefined
   let cwd: string | undefined
@@ -206,8 +197,43 @@ const rolloutOf = (file: string): CodexRollout => {
   return { file, start, id, cwd, tokens, rateLimits }
 }
 
-export const codexRollouts = (codexHome: string): readonly CodexRollout[] =>
+const codexRollouts = (codexHome: string) =>
   rolloutFiles(join(codexHome, 'sessions')).map(rolloutOf)
+
+const newestRollout = (rollouts: ReturnType<typeof codexRollouts>): ReturnType<typeof rolloutOf> | undefined =>
+  [...rollouts].sort((left, right) => right.start - left.start || left.file.localeCompare(right.file))[0]
+
+// Pick the rollout whose rate limits the quota reader reports: an exact launched id wins over
+// the directory fallback; the directory window is bounded by both session ends, and two
+// matches there are ambiguous rather than a guess. The raw rate limits stay unknown here.
+export const codexRateLimits = (
+  codexHome: string,
+  wantedIds: readonly string[],
+  directory: string | undefined,
+  since: number | undefined,
+  until: number | undefined,
+): unknown => {
+  const rollouts = codexRollouts(codexHome)
+  const wanted = new Set(wantedIds)
+  let chosen = wanted.size === 0 ? undefined : newestRollout(rollouts.filter((rollout) =>
+    rollout.id !== undefined && wanted.has(rollout.id)))
+  if (chosen === undefined && directory !== undefined) {
+    const resolved = resolve(directory)
+    const matching = rollouts.filter((rollout) =>
+      rollout.cwd !== undefined && resolve(rollout.cwd) === resolved)
+    if (since !== undefined && until !== undefined) {
+      const from = since - 5_000
+      const bounded = matching.filter((rollout) =>
+        Number.isFinite(rollout.start) && rollout.start >= from && rollout.start <= until)
+      if (bounded.length === 1) chosen = bounded[0]
+    } else {
+      chosen = newestRollout(matching)
+    }
+  }
+  if (chosen === undefined && wanted.size === 0 && directory === undefined)
+    chosen = newestRollout(rollouts)
+  return chosen?.rateLimits
+}
 
 // Codex stores rollouts under `$CODEX_HOME/sessions/**/rollout-*.jsonl` (default ~/.codex).
 // `session_meta.payload.id` is the launched id: any exact id wins over the cwd fallback and
@@ -342,21 +368,21 @@ export const t3StateFileOf = (home: string, env: Readonly<Record<string, string 
 // What the T3 Code state knows about one thread: its provider instance (for T3's own
 // provider cache), and its native id and local store when every row agrees. A missing
 // thread or an ambiguous set of rows returns undefined.
-export type T3ThreadInfo = Readonly<{
-  readonly provider: string | undefined
-  readonly driver: string | undefined
-  readonly nativeId: string | undefined
+export const threadInfoOf = (stateFile: string, threadId: string): Readonly<{
+  readonly provider: Of<typeof Name> | undefined
+  readonly driver: Of<typeof Name> | undefined
+  readonly nativeId: Of<typeof Name> | undefined
   readonly store: 'claude' | 'codex' | undefined
-}>
-export const threadInfoOf = (stateFile: string, threadId: string): T3ThreadInfo | undefined => {
+}> | undefined => {
   const rows = threadRows(stateFile, threadId)
   if (rows === undefined || rows.length === 0) return undefined
-  const uniqueWords = (values: readonly unknown[]) => [...new Set(values.filter((value): value is string =>
-    typeof value === 'string' && value.trim() !== ''))]
+  const uniqueWords = (values: readonly unknown[]): readonly Of<typeof Name>[] => [...new Set(values.flatMap((value) =>
+    typeof value === 'string' && value.trim() !== '' && !value.includes('\0') ? [Name.make(value)] : []))]
   const providers = uniqueWords(rows.map((row) => row.provider))
   const drivers = uniqueWords(rows.map((row) => row.driver))
-  const named = rows.flatMap((row) => typeof row.nativeId === 'string' && row.nativeId.trim() !== ''
-    ? [{ nativeId: row.nativeId, store: nativeStore(row.provider, row.driver) }] : [])
+  const named = rows.flatMap((row) => typeof row.nativeId === 'string' &&
+    row.nativeId.trim() !== '' && !row.nativeId.includes('\0')
+    ? [{ nativeId: Name.make(row.nativeId), store: nativeStore(row.provider, row.driver) }] : [])
   const ids = new Set(named.map((row) => row.nativeId))
   const stores = [...new Set(named.map((row) => row.store))]
   const store = ids.size === 1 && stores.length === 1 && (stores[0] === 'claude' || stores[0] === 'codex')

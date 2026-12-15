@@ -17,7 +17,7 @@ import {
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffOf, staffedIn } from '../../core/schema/project.ts'
 import {
-  providerOfStaff, readProviderQuota, readStaffQuota, type QuotaFetch,
+  providerOfStaff, readProviderQuota, readStaffQuota,
 } from './provider-quota.ts'
 
 const nowText = '2026-12-16T10:00:00.000Z'
@@ -60,7 +60,7 @@ const claudeBody = {
 
 const header = (status = 200, body: unknown = claudeBody) => {
   const calls: Array<{ readonly url: string; readonly init: RequestInit | undefined }> = []
-  const fetch: QuotaFetch = async (input, init) => {
+  const fetch = async (input: string | URL, init?: RequestInit) => {
     calls.push({ url: String(input), init })
     return new Response(JSON.stringify(body), { status })
   }
@@ -172,7 +172,7 @@ test('Claude reader returns Unavailable on a malformed response', () =>
 test('Claude reader returns Unavailable when the endpoint throws', () =>
   withRoot(async (root) => {
     writeCreds(claudeConfig(root), { claudeAiOauth: { accessToken: 'claude-secret', expiresAt: futureExpiry } })
-    const fetch: QuotaFetch = async () => { throw new Error('offline') }
+    const fetch = async (): Promise<never> => { throw new Error('offline') }
     expect(await readProviderQuota('Claude', {
       home: root, env: claudeEnv(root), now, fetch,
     })).toEqual({ _tag: 'Unavailable' })
