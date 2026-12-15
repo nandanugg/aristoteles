@@ -23,10 +23,11 @@ Paused session and never on Ended. Its guard is `lineGate`; the mutant records a
 
 `fixJudgement` covers the judged size of a proposed change: a Minor change is accepted by
 its fresh review when the review holds, while a Major change waits for the owner and never
-auto-accepts. Only a Major review reaches WaitingForOwner. Its guard is `majorGuard`; the
-mutant routes a Major change as Minor and lets it auto-accept. The AI task review's duplicate
-and stale guards (`oneReview`, `current`) are carried by `reviewSlot`, which assigns a slot
-once and refuses a finished child that is not the live run.
+auto-accepts. Only a Major review reaches WaitingForOwner. Once the owner sends back a Major
+change, its next review must be Major: the `noDowngrade` guard refuses a Minor judgement, and
+the mutant lets that downgrade auto-accept. The model allows at most two versions so it stays
+finite. The AI task review's duplicate and stale guards (`oneReview`, `current`) are carried
+by `reviewSlot`, which assigns a slot once and refuses a finished child that is not the live run.
 
 `relayedAct` covers the direct relay: a relayed owner act records and applies exactly the
 recorded move once, with no ask, decline or risk phase. A duplicate key, stale basis, another

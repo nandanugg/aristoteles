@@ -11,7 +11,7 @@ import { cliProposal, evidence, majorRisk, minorRisk, settingsValue } from '../.
 import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, resultInput, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
-import { observeSession, startChild } from '../../../actions/staff-session.ts'
+import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Direction, Brief, ModelName, ProposalEvent, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, copyProjectGuidance, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
@@ -308,7 +308,7 @@ for (const retained of [false, true]) test('page take as is requires an actual f
   })))))
 
 
-test('a fix returned by the owner can be resubmitted and judged newly at review', () =>
+test('a Major fix returned by the owner cannot be judged Minor on resubmit', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
@@ -327,7 +327,34 @@ test('a fix returned by the owner can be resubmitted and judged newly at review'
       ...proposalLine, move: 'submit', input: { value: fixDirection(2) },
     }, byPipeline)
     expect(again.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
-    const accepted = yield* reviewFixCommitted(journal, again.state, 'Minor')
+    const draft = again.state.proposals.get(proposalLine.key)
+    const live = again.state.sessions.get(session.key)
+    if (!draft || draft.phase._tag !== 'Reviewing' || draft.phase.assignment._tag !== 'Waiting' ||
+        live?._tag !== 'Live') throw new Error('Expected the waiting fix review')
+    const assigned = yield* assignProposalReview(journal, draft, live, again.state.read)
+    const reviewedPhase = assigned.state.proposals.get(proposalLine.key)?.phase
+    if (reviewedPhase?._tag !== 'Reviewing' || reviewedPhase.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned fix review')
+    const authority = { _tag: 'Review' as const, session: live, ...proposalLine, queuedIn: draft.changedIn }
+    const beforeMinor = assigned.state.read
+    const minor = yield* Effect.result(cliProposal(journal, assigned.state, {
+      ...proposalLine, move: 'review', input: { facts: evidence('Holds', 'Direction'), risk: minorRisk },
+    }, authority))
+    expect(Result.getOrThrow(Result.flip(minor))).toMatchObject({
+      code: 'InvalidInput', why: expect.stringContaining('Judge this change Major'),
+    })
+    expect(yield* journal.eventsAfter(beforeMinor)).toEqual([])
+    const afterMinor = yield* readOpenProject(journal)
+    expect(afterMinor.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
+    expect(afterMinor.read).toBe(beforeMinor)
+    const majored = yield* cliProposal(journal, assigned.state, {
+      ...proposalLine, move: 'review', input: { facts: evidence('Holds', 'Direction'), risk: majorRisk('The change is Major.') },
+    }, authority)
+    expect(majored.state.proposals.get(proposalLine.key)?.phase._tag).toBe('WaitingForOwner')
+    expect(majored.state.proposals.get(proposalLine.key)?.phase).toMatchObject({
+      review: { _tag: 'Reviewed', risk: { _tag: 'Major' } },
+    })
+    const accepted = yield* cliProposal(journal, majored.state, { ...proposalLine, move: 'accept', input: {} })
     expect(accepted.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Accepted')
     expect(accepted.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
   })))))

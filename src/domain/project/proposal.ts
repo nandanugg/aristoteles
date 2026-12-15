@@ -132,6 +132,12 @@ export const proposalSubjectWithValue = (
 export const Proposal = Schema.Struct({
   key: ProposalKey, subject: ProposalSubject, questions: recordsByKey(Question, QuestionKey), basis: ProposalBasis,
   proposer: StoredActor, retryCount: RetryCount,
+  // The owner sent the proposal back after a Major review judgement, in event `in`. A later
+  // review must judge it Major again, never Minor.
+  returnedAfterMajor: Schema.Union([
+    Schema.TaggedStruct('None', {}),
+    Schema.TaggedStruct('Present', { in: EventNumber }),
+  ]),
   phase: Schema.Union([
     Schema.TaggedStruct('Drafting', { feedback: Schema.Union([
       Schema.TaggedStruct('None', {}),

@@ -15,6 +15,7 @@ import { direction } from '../../src/store/proposal.probe.ts'
 const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
   key: 'proposal:review', subject: { _tag: 'Onboarding', value: direction },
   questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount,
+  returnedAfterMajor: { _tag: 'None' },
   phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: 1 } }, changedIn: 2,
 })
 

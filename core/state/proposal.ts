@@ -316,7 +316,7 @@ const applyProposalMoveRaw = (
             const stored = proposalSubjectWithValue(subject, pinned)
             return stored ? store({
               key, subject: stored, basis: { _tag: 'Present', version }, questions: new Map(),
-              proposer: actor, retryCount: RetryCount.make(0),
+              proposer: actor, retryCount: RetryCount.make(0), returnedAfterMajor: { _tag: 'None' },
               phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
             }) : wrongMove()
           }))
@@ -334,7 +334,7 @@ const applyProposalMoveRaw = (
       return Result.flatMap(validFix(project, history.guidance, task, value, version, 'submit'), (checked) =>
         store({
           key, subject: { ...subject, value: checked as Of<typeof ProjectProposal> }, basis: { _tag: 'Version', version }, questions: new Map(),
-          proposer: actor, retryCount: RetryCount.make(0),
+          proposer: actor, retryCount: RetryCount.make(0), returnedAfterMajor: { _tag: 'None' },
           phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
         }))
     }
@@ -359,6 +359,7 @@ const applyProposalMoveRaw = (
           return stored ? store({
             key, subject: stored, basis: version ? { _tag: 'Present', version } : { _tag: 'None' },
             questions: new Map(), proposer: actor, retryCount: RetryCount.make(0),
+            returnedAfterMajor: { _tag: 'None' },
             phase: { _tag: 'Drafting', feedback: { _tag: 'None' } }, changedIn: number,
           }) : wrongMove()
         }))
@@ -375,6 +376,7 @@ const applyProposalMoveRaw = (
       return stored ? store({
         key, subject: stored, basis: version ? { _tag: 'Version', version } : { _tag: 'None' },
         questions: new Map(), proposer: actor, retryCount: RetryCount.make(0),
+        returnedAfterMajor: { _tag: 'None' },
         phase: { _tag: 'Drafting', feedback: { _tag: 'None' } }, changedIn: number,
       }) : wrongMove()
     })
@@ -383,7 +385,9 @@ const applyProposalMoveRaw = (
   if (stage.changedIn > read) return stale()
   const { phase } = stage
   if (phase._tag !== event.from) return wrongMove()
-  const move = (phase: Proposal['phase'], fields: Partial<Pick<Proposal, 'subject' | 'basis' | 'retryCount'>> = {}) => {
+  const move = (phase: Proposal['phase'],
+    fields: Partial<Pick<Proposal, 'subject' | 'basis' | 'retryCount' | 'returnedAfterMajor'>> = {},
+  ) => {
     if (edge(proposalLine, event.from, event.move, phase._tag) !== 'Allowed') return wrongMove()
     const next = { ...stage, ...fields, phase, changedIn: number }
     return Schema.is(Proposal)(next) ? store(next) : wrongMove()
@@ -578,6 +582,9 @@ const applyProposalMoveRaw = (
     if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
         evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and finding.')))
+    if (stage.returnedAfterMajor._tag === 'Present' && risk._tag === 'Minor')
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        'Judge this change Major: the owner sent back a Major change, so its next review must be Major.')))
     const forced = proposalChangeMajor(project, history.guidance, stage)
     if (forced !== undefined && risk._tag === 'Minor')
       return Result.fail(refuse('InvalidInput', Rationale.make(`Judge this change Major: ${forced}`)))
@@ -612,7 +619,12 @@ const applyProposalMoveRaw = (
   }
   if (actor._tag !== 'Human') return wrongActor()
   if (event.from !== 'WaitingForOwner') return wrongMove()
-  if (event.move === 'sendBack') return move({ _tag: 'Drafting', feedback: { _tag: 'Owner', why: event.input.why } })
+  if (event.move === 'sendBack') {
+    const afterMajor = phase._tag === 'WaitingForOwner' &&
+      phase.review._tag === 'Reviewed' && phase.review.risk._tag === 'Major'
+    return move({ _tag: 'Drafting', feedback: { _tag: 'Owner', why: event.input.why } },
+      afterMajor ? { returnedAfterMajor: { _tag: 'Present', in: number } } : {})
+  }
   if (event.move !== 'accept') return wrongMove()
   return acceptStage()
 }

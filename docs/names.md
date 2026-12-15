@@ -67,7 +67,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
-| Field | `removed` |
+| Field | `removed`, `returnedAfterMajor` |
 
 `Host`, `Pipeline`, and `Work` remain tags for line parties and raised causes; a `Role` carries no
 `_tag`, since its place under `Roles.host`, `Roles.pipeline`, or `Roles.work` names it.

@@ -1,68 +1,80 @@
-// A change's judged size routes its fresh review: a Minor change is accepted on the
-// review when it holds, while a Major change waits for the owner and never auto-accepts.
-// Only a Major review reaches WaitingForOwner.
+// A change's judged size routes its fresh review: Minor accepts on review when it holds,
+// while Major waits for the owner and never auto-accepts. Once the owner sends back a
+// Major change, its next review must be Major: the size may only go up.
 //
-// `majorGuard` is the one guard: without it the review routes every held change as Minor,
-// so a Major change auto-accepts and Safety fails.
+// The owner may send back version 1, and version 2 is the last: the bound keeps the model
+// finite. The one guard is `noDowngrade`; without it a returned Major change is resubmitted
+// Minor, its review accepts, and Safety fails.
 module fixJudgementCase {
   import lines.* from "../lines"
-  const majorGuard: bool
+  const noDowngrade: bool
   var state: {
-    proposal: Proposal, risk: Risk, minorAccepted: bool, majorWaited: bool,
-    ownerAccepted: bool
+    proposal: Proposal, major: bool, sentBack: bool, ownerAccepted: bool
   }
-  action init = state' = { proposal: Drafting(1), risk: Minor, minorAccepted: false,
-    majorWaited: false, ownerAccepted: false }
+  action init = state' = { proposal: Drafting(1), major: false, sentBack: false,
+    ownerAccepted: false }
+  // A submit carries the judged size; a Major or returned proposal refuses Minor.
   action submitDraft = {
-    nondet chosen = Set(Minor, Major).oneOf()
+    nondet minor = Set(false, true).oneOf()
     match state.proposal {
-      | Drafting(_) => all {
-          state' = { ...state, proposal: submit(state.proposal), risk: chosen,
-            ownerAccepted: false }
+      | Drafting(_) => {
+          val staysMajor = state.major or state.sentBack
+          all {
+            if (noDowngrade and staysMajor and minor) state' = state
+            else state' = { proposal: submit(state.proposal),
+              major: if (noDowngrade) state.major or not(minor) else not(minor),
+              sentBack: state.sentBack, ownerAccepted: state.ownerAccepted }
+          }
         }
       | _ => all { false, state' = state }
     }
   }
+  // The fresh review holds: Minor accepts on review, Major waits for the owner.
   action hold = {
-    val judged = if (majorGuard) state.risk else Minor
-    val held = proposalFacts(reviewProposal(state.proposal, 1), 1, true, judged)
+    val held = proposalFacts(reviewProposal(state.proposal, 1), 1, true,
+      if (state.major) Major else Minor)
     all {
       held != state.proposal,
-      state' = { ...state, proposal: held,
-        minorAccepted: state.minorAccepted or
-          (proposalPhase(held) == Accepted(NoPayload) and state.risk == Minor),
-        majorWaited: state.majorWaited or proposalPhase(held) == WaitingForOwner(NoPayload) }
+      state' = { proposal: held, major: state.major, sentBack: state.sentBack,
+        ownerAccepted: state.ownerAccepted }
     }
   }
-  action ownerAccept = match state.proposal {
+  // The owner sends back version 1; version 2 is the last.
+  action ownerSendBack = match state.proposal {
     | WaitingForOwner(n) => all {
-        state' = { ...state, proposal: ownerChoice(state.proposal, 1, 1, n, Accept),
-          ownerAccepted: true }
+        n == 1,
+        state' = { proposal: ownerChoice(state.proposal, 1, 1, n, SendBack),
+          major: state.major, sentBack: true, ownerAccepted: state.ownerAccepted }
       }
     | _ => all { false, state' = state }
   }
-  action reset = all {
-    proposalPhase(state.proposal) == Accepted(NoPayload),
-    state' = { ...state, proposal: Drafting(1), risk: Minor, ownerAccepted: false }
+  action ownerAccept = match state.proposal {
+    | WaitingForOwner(n) => all {
+        state' = { proposal: ownerChoice(state.proposal, 1, 1, n, Accept),
+          major: state.major, sentBack: state.sentBack, ownerAccepted: true }
+      }
+    | _ => all { false, state' = state }
   }
-  action step = any { submitDraft, hold, ownerAccept, reset, state' = state }
-  // Only a Major review reaches the owner, and a Major change never auto-accepts: any
-  // acceptance of a Major change is the owner's own.
+  action step = any { submitDraft, hold, ownerSendBack, ownerAccept, state' = state }
+  // Only Major reaches the owner; Major and returned Major proposals never auto-accept.
   val Safety = all {
     proposalPhase(state.proposal) == WaitingForOwner(NoPayload)
-      implies (state.risk == Major and not(state.ownerAccepted)),
-    (state.risk == Major and proposalPhase(state.proposal) == Accepted(NoPayload))
-      implies state.ownerAccepted
+      implies (state.major and not(state.ownerAccepted)),
+    (state.major and proposalPhase(state.proposal) == Accepted(NoPayload))
+      implies state.ownerAccepted,
+    (proposalPhase(state.proposal) == Accepted(NoPayload) and not(state.ownerAccepted))
+      implies (not(state.major) and not(state.sentBack))
   }
-  // A Minor change auto-accepted on review and a Major change reached the owner.
-  val Success = state.minorAccepted and state.majorWaited
-  // A Major change waited for the owner and the owner accepted it.
-  val Fault = state.majorWaited and state.ownerAccepted and
-    proposalPhase(state.proposal) == Accepted(NoPayload)
+  // A Minor change auto-accepted on review, with no owner wait.
+  val Success = proposalPhase(state.proposal) == Accepted(NoPayload) and
+    not(state.major) and not(state.sentBack) and not(state.ownerAccepted)
+  // A Major change the owner sent back, resubmitted Major and owner-accepted.
+  val Fault = state.sentBack and state.major and
+    proposalPhase(state.proposal) == Accepted(NoPayload) and state.ownerAccepted
 }
 module fixJudgement {
-  import fixJudgementCase(majorGuard = true).* from "./fixJudgement"
+  import fixJudgementCase(noDowngrade = true).* from "./fixJudgement"
 }
 module fixJudgementMutant {
-  import fixJudgementCase(majorGuard = false).* from "./fixJudgement"
+  import fixJudgementCase(noDowngrade = false).* from "./fixJudgement"
 }

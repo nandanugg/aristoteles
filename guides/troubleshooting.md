@@ -32,7 +32,7 @@ project's files to guess an input shape.
   `work guide staffing` and the current accepted planning.
 - **`Unavailable`** — the command is valid but the subject cannot do it now, for example a
   task that is not raised or a question that is already answered.
-- **`InvalidInput · The file is not a format 81 project journal`** — the database file belongs
+- **`InvalidInput · The file is not a format 82 project journal`** — the database file belongs
   to another format or another application. Use a fresh file or the current project's journal.
   Do not edit the database by hand.
 

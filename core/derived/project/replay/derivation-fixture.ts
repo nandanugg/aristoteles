@@ -282,6 +282,7 @@ export const fixtureFor = (project: ProjectType) => {
         value: { _tag: 'Contract', promises: ['The parts keep their promise.'],
           basis: { _tag: 'Present', partition: 1 } } },
       questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount: 0,
+      returnedAfterMajor: { _tag: 'None' },
       phase: { _tag: 'Accepted', number: 1, acceptedIn: 1 }, changedIn: 1,
     })
   }
@@ -292,6 +293,7 @@ export const fixtureFor = (project: ProjectType) => {
     value.proposals.push({
       key: 'proposal:fix', subject: { _tag: 'Fix', task: SUBJECT, value: direction.subject.value },
       questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount: 0,
+      returnedAfterMajor: { _tag: 'None' },
       phase: { _tag: 'Drafting', feedback: { _tag: 'Owner', why: 'Address the owner’s note.' } }, changedIn: 20,
     })
   }
