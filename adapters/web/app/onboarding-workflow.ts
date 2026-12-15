@@ -2,7 +2,7 @@
 // and a tooltip that shows only the owner-facing summary. The layout is computed from the
 // directions' stages and relations; every label pill is placed clear of cards and other pills.
 import { html } from 'htm/preact'
-import { useEffect, useId, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   staffModelForRole,
   type Direction, type Project, type Role, type Staff, type Summary,
@@ -16,6 +16,10 @@ const ROW_GAP = 200
 const START_X = 100
 const START_Y = 100
 const PILL_PAD = 8
+const TIP_EDGE = 8
+const TIP_GAP_X = 14
+const TIP_GAP_Y = 18
+const TIP_GAP_ABOVE = 14
 
 const fmt = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0'
@@ -367,6 +371,10 @@ function WorkflowView({ project, directions, roles, staff }: {
   const [openTip, setOpenTip] = useState<Tip | null>(null)
   const [pinnedTip, setPinnedTip] = useState<Tip | null>(null)
   const [point, setPoint] = useState<{ readonly x: number; readonly y: number }>({ x: 0, y: 0 })
+  const [tipSize, setTipSize] = useState<{ readonly width: number; readonly height: number }>({
+    width: 0, height: 0,
+  })
+  const tipRef = useRef<HTMLDivElement>(null)
 
   const roleNames = new Map<string, string>()
   for (const role of [project.roles.host, project.roles.pipeline, ...project.roles.work.values()])
@@ -384,6 +392,20 @@ function WorkflowView({ project, directions, roles, staff }: {
   const tipTitle = activeRole !== undefined
     ? `Role · ${String(activeRole.role.name)}`
     : activeRelation !== undefined ? `Relation · ${activeRelation.name}` : ''
+  const shownKey = shownTip === null
+    ? null
+    : shownTip.kind === 'role' ? `role:${shownTip.id}` : `relation:${shownTip.key}`
+
+  useLayoutEffect(() => {
+    if (shownKey === null || tipSummary === undefined) return
+    const node = tipRef.current
+    if (node === null) return
+    const bounds = node.getBoundingClientRect()
+    setTipSize((size) =>
+      size.width === bounds.width && size.height === bounds.height
+        ? size
+        : { width: bounds.width, height: bounds.height })
+  }, [shownKey, tipSummary])
 
   useEffect(() => {
     if (openTip === null && pinnedTip === null) return
@@ -456,6 +478,14 @@ function WorkflowView({ project, directions, roles, staff }: {
     }
   }
 
+  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
+  const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
+  const maxLeft = Math.max(TIP_EDGE, viewportWidth - tipSize.width - TIP_EDGE)
+  const tipLeft = Math.max(TIP_EDGE, Math.min(point.x + TIP_GAP_X, maxLeft))
+  const aboveTop = point.y - tipSize.height - TIP_GAP_ABOVE
+  const rawTop = aboveTop >= TIP_EDGE ? aboveTop : point.y + TIP_GAP_Y
+  const maxTop = Math.max(TIP_EDGE, viewportHeight - tipSize.height - TIP_EDGE)
+  const tipTop = Math.max(TIP_EDGE, Math.min(rawTop, maxTop))
   const tipStyle = {
     position: 'fixed',
     zIndex: 9,
@@ -469,11 +499,11 @@ function WorkflowView({ project, directions, roles, staff }: {
     fontSize: '14px',
     pointerEvents: 'none',
     display: tipSummary !== undefined ? 'block' : 'none',
-    left: `${point.x + 14}px`,
-    top: `${point.y + 18}px`,
+    left: `${tipLeft}px`,
+    top: `${tipTop}px`,
   }
 
-  const tooltip = html`<div class="onboarding-tip" role="tooltip" hidden=${tipSummary === undefined} style=${tipStyle}>
+  const tooltip = html`<div class="onboarding-tip" role="tooltip" hidden=${tipSummary === undefined} ref=${tipRef} style=${tipStyle}>
     ${tipSummary !== undefined ? html`
       <h4>${tipTitle}</h4>
       <p class="lead">${tipSummary.lead}</p>
@@ -508,6 +538,7 @@ function WorkflowView({ project, directions, roles, staff }: {
           data-ends=${`${relation.fromId} ${relation.toId}`} tabIndex=${0}
           aria-label=${`Relation ${relation.name} (${relation.kind}): ${relation.fromName} to ${relation.toName}`}
           onPointerEnter=${(event: PointerEvent) => showTip(tip, event.clientX, event.clientY)}
+          onPointerMove=${(event: PointerEvent) => showTip(tip, event.clientX, event.clientY)}
           onMouseEnter=${(event: MouseEvent) => showTip(tip, event.clientX, event.clientY)}
           onPointerLeave=${hideTip} onMouseLeave=${hideTip}
           onFocus=${(event: FocusEvent) => focusTip(tip, event)}
@@ -535,6 +566,7 @@ function WorkflowView({ project, directions, roles, staff }: {
           aria-label=${`Role ${String(card.role.name)}, ${card.staffLabel}`}
           transform=${`translate(${fmt(card.x)} ${fmt(card.y)})`}
           onPointerEnter=${(event: PointerEvent) => showTip(tip, event.clientX, event.clientY)}
+          onPointerMove=${(event: PointerEvent) => showTip(tip, event.clientX, event.clientY)}
           onMouseEnter=${(event: MouseEvent) => showTip(tip, event.clientX, event.clientY)}
           onPointerLeave=${hideTip} onMouseLeave=${hideTip}
           onFocus=${(event: FocusEvent) => focusTip(tip, event)}

@@ -415,8 +415,23 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
 
       // Hovering a role or relation shows only its human summary.
       const tip = page.locator('.onboarding-tip')
-      yield* Effect.promise(() => hostNode.hover())
+      const tipBox = () => tip.evaluate((node) => {
+        const rect = node.getBoundingClientRect()
+        return {
+          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+          width: rect.width, height: rect.height,
+        }
+      })
+      const settle = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))
+      const viewport = yield* Effect.promise(() => page.evaluate(() => ({
+        width: window.innerWidth, height: window.innerHeight,
+      })))
+      const hostBounds = yield* Effect.promise(() => hostNode.boundingBox())
+      const cursorX = hostBounds.x + hostBounds.width / 2
+      const cursorY = hostBounds.y + hostBounds.height * 0.6
+      yield* Effect.promise(() => page.mouse.move(cursorX, cursorY))
       yield* Effect.promise(() => tip.waitFor({ state: 'visible' }))
+      yield* Effect.promise(() => settle())
       let tipText = yield* Effect.promise(() => tip.innerText())
       expect(tipText).toContain('Role · Host')
       expect(tipText).toContain(hostRole.responsibility.value.summary.lead)
@@ -426,6 +441,24 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
         privateText.roleDuty, privateText.hostIntroduction, privateText.hostDuty,
         privateText.pipelineIntroduction, privateText.pipelineDuty,
       ]) expect(tipText).not.toContain(secret)
+      const tipBounds = yield* Effect.promise(() => tipBox())
+      // There is room above the cursor: the tooltip sits 14px above it, clamped in the viewport.
+      expect(cursorY - tipBounds.height - 14).toBeGreaterThanOrEqual(8)
+      expect(tipBounds.bottom).toBeLessThanOrEqual(cursorY - 14 + 0.5)
+      expect(Math.abs(tipBounds.top - (cursorY - tipBounds.height - 14))).toBeLessThanOrEqual(1)
+      expect(tipBounds.left).toBeGreaterThanOrEqual(8 - 0.5)
+      expect(tipBounds.left + tipBounds.width).toBeLessThanOrEqual(viewport.width - 8 + 0.5)
+      // Moving the pointer within the node moves the tooltip with it.
+      const moveX = hostBounds.x + hostBounds.width * 0.7
+      const moveY = hostBounds.y + hostBounds.height * 0.8
+      yield* Effect.promise(() => page.mouse.move(moveX, moveY))
+      yield* Effect.promise(() => settle())
+      const movedBounds = yield* Effect.promise(() => tipBox())
+      expect(Math.abs(movedBounds.top - tipBounds.top)).toBeGreaterThan(4)
+      expect(Math.abs(movedBounds.left - tipBounds.left)).toBeGreaterThan(4)
+      expect(Math.abs(movedBounds.top - (moveY - movedBounds.height - 14))).toBeLessThanOrEqual(1)
+      const expectedLeft = Math.min(Math.max(moveX + 14, 8), viewport.width - movedBounds.width - 8)
+      expect(Math.abs(movedBounds.left - expectedLeft)).toBeLessThanOrEqual(1)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => tip.waitFor({ state: 'hidden' }))
 
@@ -439,6 +472,23 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       expect(tipText).toContain('The reviewer reads the document.')
       expect(tipText).not.toContain(privateText.handsOver)
       expect(tipText).not.toContain(privateText.expectsBack)
+      // Near the top edge there is no room above, so the tooltip moves below the cursor.
+      yield* Effect.promise(() => writeCompletion.dispatchEvent('pointermove', {
+        clientX: 200, clientY: 4, pointerType: 'mouse', bubbles: true,
+      }))
+      yield* Effect.promise(() => settle())
+      let edgeBounds = yield* Effect.promise(() => tipBox())
+      expect(Math.abs(edgeBounds.top - (4 + 18))).toBeLessThanOrEqual(1)
+      expect(edgeBounds.bottom).toBeLessThanOrEqual(viewport.height - 8 + 0.5)
+      // Near the right edge the tooltip clamps so its right edge stays 8px inside the viewport.
+      yield* Effect.promise(() => writeCompletion.dispatchEvent('pointermove', {
+        clientX: viewport.width - 4, clientY: 300, pointerType: 'mouse', bubbles: true,
+      }))
+      yield* Effect.promise(() => settle())
+      edgeBounds = yield* Effect.promise(() => tipBox())
+      expect(edgeBounds.left).toBeGreaterThanOrEqual(8 - 0.5)
+      expect(edgeBounds.left + edgeBounds.width).toBeLessThanOrEqual(viewport.width - 8 + 0.5)
+      expect(Math.abs(edgeBounds.right - (viewport.width - 8))).toBeLessThanOrEqual(1)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
       yield* Effect.promise(() => tip.waitFor({ state: 'hidden' }))
 
