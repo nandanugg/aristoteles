@@ -14,13 +14,14 @@ import { agree, readyActivation } from '../../src/store/project-activation.probe
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, majorRisk, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, reviewAs, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Label, Named, Brief, Name, ProposalKey, ReadPosition, boundHostSession, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Project } from '../schema/project.ts'
-import { journalGuidance } from '../services/project.ts'
-import { Authority, type AuthenticatedActor } from './project.ts'
+import { Direction, Label, Named, Brief, Name, PartOrder, ProposalKey, ReadPosition, boundHostSession, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Of, type Project } from '../schema/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
+import { Authority, submit, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
-import { readOpenProject } from './staff-session.ts'
+import { readOpenProject, startChild } from './staff-session.ts'
+import { recordTaskCommands } from './task.ts'
 
 const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { actor: Effect.succeed(actor) })
 const refused = (code: string) => ({ _tag: 'Failure', failure: { code } })
@@ -592,3 +593,108 @@ test('a work result answers in one line and carries no owner summary', () =>
     const withSummary = { ...request, input: { ...(request.input as object), summary: 'Result' } }
     expect(yield* Effect.result(staffInput(journal, withSummary))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))), 30_000)
+
+const partOrderProject = (journal: Journal) => Effect.gen(function* () {
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction, standards: [], ...stagesAndRelations(direction, [
+      { name: 'Plan the change', role: direction.stages[0]!.role },
+      { name: 'Make the change', role: direction.stages[0]!.role },
+      { name: 'Check the result', role: direction.stages[0]!.role },
+    ]),
+  })
+  const opened = yield* create(journal)
+  return yield* activateTasks(journal, opened.state, selected)
+})
+
+const partitionPart = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
+  task: TaskKey.make('task:' + key), name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
+  reviewer: 'role:pipeline', labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
+  order, why: 'This part fits one attempt.',
+})
+
+const openPartition = (journal: Journal, project: Project, ...parts: readonly ReturnType<typeof partitionPart>[]) => Effect.gen(function* () {
+  const { key, ...draft } = draftFor(project)
+  return (yield* ownerInput(journal, {
+    line: 'Task', key, read: project.read, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft,
+      partition: { why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts },
+    },
+  })).state
+})
+
+const beginPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
+  staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })
+
+const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
+  const working = (yield* beginPart(journal, project, key)).state
+  const reported = yield* staffInput(journal, { ...resultInput(working.read), key })
+  const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
+  const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
+  const line = { line: 'Task', key } as const
+  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
+    .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
+})
+
+test('Submitting Task.next starts an Independent part to Working without a contract', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const base = yield* partOrderProject(journal)
+    const partitioned = yield* openPartition(journal, base, partitionPart('independent-left'), partitionPart('independent-right'))
+    const left = TaskKey.make('task:independent-left')
+    const started = yield* beginPart(journal, partitioned, left)
+    expect(started.state.tasks.get(left)?.phase._tag).toBe('Working')
+  })))))
+
+test('Submitting Task.next refuses a Serial Finished part with WrongMove while its predecessor is open', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const base = yield* partOrderProject(journal)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const partitioned = yield* openPartition(journal, base,
+      partitionPart('first'), partitionPart('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    )
+    expect(yield* Effect.result(beginPart(journal, partitioned, second))).toMatchObject(refused('WrongMove'))
+  })))))
+
+test('Submitting Task.next starts a Serial Finished part to Working after its predecessor is Done', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const base = yield* partOrderProject(journal)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const partitioned = yield* openPartition(journal, base,
+      partitionPart('first'), partitionPart('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    )
+    const done = yield* finishPart(journal, partitioned, first)
+    const started = yield* beginPart(journal, done, second)
+    expect(started.state.tasks.get(second)?.phase._tag).toBe('Working')
+  })))))
+
+test('Submitting Task.next refuses a Serial Result part with WrongMove while its predecessor is open', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const base = yield* partOrderProject(journal)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const partitioned = yield* openPartition(journal, base,
+      partitionPart('first'), partitionPart('second', { _tag: 'Serial', after: [first], needs: 'Result' }),
+    )
+    expect(yield* Effect.result(beginPart(journal, partitioned, second))).toMatchObject(refused('WrongMove'))
+  })))))
+
+test('Submitting Task.next starts a Serial Result part to Working after its predecessor is Done', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const base = yield* partOrderProject(journal)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const partitioned = yield* openPartition(journal, base,
+      partitionPart('first'), partitionPart('second', { _tag: 'Serial', after: [first], needs: 'Result' }),
+    )
+    const done = yield* finishPart(journal, partitioned, first)
+    const started = yield* beginPart(journal, done, second)
+    expect(started.state.tasks.get(second)?.phase._tag).toBe('Working')
+  })))))
