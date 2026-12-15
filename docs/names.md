@@ -31,13 +31,13 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
 | Move | `close`, `stop`, `stopped`, `relay` |
-| Tag | `Accepted`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
-| Tag | `Act`, `Answer`, `Applied`, `AddBudget`, `Back`, `Drop`, `Major`, `Minor`, `Remove`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
+| Tag | `Accepted`, `Active`, `Activating`, `Answered`, `Anyone`, `Artifact`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Act`, `Answer`, `Applied`, `AddBudget`, `Back`, `Drop`, `Gone`, `Major`, `Minor`, `Remove`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Completion`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Delegation`, `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Metered`, `Misses`, `MovingArtifact`, `NoCapacity` |
-| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
+| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner`, `Quiet` |
 | Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
@@ -59,13 +59,13 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `host`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
 | Field | `handle`, `instance`, `introduction`, `key`, `kind`, `knownBreaks`, `labels`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `pipeline`, `plan`, `points`, `previous`, `next`, `promises` |
+| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `pid`, `pipeline`, `plan`, `points`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
-| Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `source` |
+| Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `since`, `source` |
 | Field | `staff`, `staffedIn`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |
-| Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
+| Field | `wait`, `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
 | Field | `removed`, `returnedAfterMajor` |
 
@@ -105,6 +105,7 @@ table above only.
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
+| Staff liveness | `StaffLiveness` = `Waiting { pid } | Active { at } | Quiet { since } | Gone { since }`: one live or paused staff session's derived liveness from its local record and latest runner observation; `pid` is a positive `ProcessId`, `wait` holds its idle wait process, `Active.at` is the last activity, and `Quiet.since` / `Gone.since` is that last activity when silence began |
 | Owner-wait badge | `WaitKind` = `System | Guidance | Question | Proposal | Activation` |
 | Project name | `ProjectName` = lowercase letters, digits and dashes, beginning with a letter, at most 64 characters (`billing-v2` yes; `Billing V2` and `2nd-try` no) |
 | Brief | `Brief` = the staff instruction text; carried as `brief` on Task, TaskDraft, PartDraft, Stage, Direction, Standard, Rule and Artifact, as `handsOver` and `expectsBack` on Relation, and on the Raised task correction (`work send-back`) and relayed `Back` move together with `summary` |

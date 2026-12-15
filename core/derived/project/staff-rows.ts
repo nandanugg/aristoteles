@@ -5,6 +5,10 @@ import {
 } from '../../schema/project.ts'
 import { usageOf } from './usage.ts'
 
+// The staff sidebar's liveness answer is the same ruled type derived in liveness.ts; the
+// type-only re-export keeps the browser graph's vocabulary in step before page wiring lands.
+export type { StaffLiveness } from './liveness.ts'
+
 // Every role the project has, once, with the staff that serves it, its current session, its
 // capacity and its subscription's estimate. A role no staff serves stays in the list. The row is
 // a tagged sum, so a staffed row cannot carry a missing staff or estimate: the presence of a
