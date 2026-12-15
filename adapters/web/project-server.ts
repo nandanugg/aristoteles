@@ -21,14 +21,16 @@ import { folderProjectsResponse, listFolderProjects, openFolderProject } from '.
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 import { watchStopped } from './project-stop.ts'
 import { terminalRequest } from './project-terminal.ts'
+import { readThreadNames } from './thread-read.ts'
 
 const html = readFileSync(join(import.meta.dir, 'app', 'index.html'), 'utf8')
-// The page's static assets: the two stylesheets, the alert chime, the role icons and the
+// The page's static assets: the three stylesheets, the alert chime, the role icons and the
 // terminal's vendor scripts (loaded when the first terminal opens). xterm.js ships in
 // node_modules.
 const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/onboarding.css': [join(import.meta.dir, 'app', 'onboarding.css'), 'text/css; charset=utf-8'],
   '/style.css': [join(import.meta.dir, 'app', 'style.css'), 'text/css; charset=utf-8'],
+  '/work-page.css': [join(import.meta.dir, 'app', 'work-page.css'), 'text/css; charset=utf-8'],
   '/chime.wav': [join(import.meta.dir, 'app', 'chime.wav'), 'audio/wav'],
   '/vendor/role-icons.js': [join(import.meta.dir, 'vendor', 'role-icons.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'), 'text/javascript; charset=utf-8'],
@@ -238,7 +240,8 @@ export const startProjectServer = async (
           return request.method === 'GET'
             ? openFolderProject(dir, name, url.searchParams.get('project'), vars)
             : new Response(null, { status: 405 })
-        case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
+        case '/':
+        case '/projects': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
           const file = pageFile(url.pathname)
@@ -269,6 +272,13 @@ export const startProjectServer = async (
         switch (url.pathname) {
           case '/api/project/snapshot': return withGuidanceStatus(yield* projectSnapshot(journal))
           case '/api/project/owner': return Response.json({ owner: 'the owner' })
+          case '/api/project/threads': return yield* Effect.flatMap(readProject(journal), (project) => {
+            const reads = readThreadNames(dir, project, vars)
+            const threads = Object.fromEntries([...reads].map(([key, read]) => [
+              key, { name: read.name, href: read.href },
+            ]))
+            return Effect.succeed(Response.json({ threads }, { headers: { 'cache-control': 'no-store' } }))
+          })
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
           case '/api/project/events': {
             const text = url.searchParams.get('after')
