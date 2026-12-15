@@ -352,3 +352,21 @@ test('alert toggles are disabled while the master sound is off', () => {
   const fieldset = findNodes(view, (props) => props.class === 'evs')[0]!
   expect(fieldset.disabled).toBe(true)
 })
+
+test('a rechecked task leaves the finished list', () => {
+  const key = TaskKey.make('task:rechecked')
+  const task = Schema.decodeUnknownSync(Task)({
+    ...fields(String(key), 'Rechecked work', 100),
+    work: { _tag: 'Leaf' },
+    phase: {
+      _tag: 'Reviewing', result: attemptResult, outcomes: [],
+      basis: {
+        _tag: 'Recheck', outcomes: [], doneIn: 1,
+        direction: { number: 2, value: direction },
+        changed: [], removed: [],
+      },
+      assignment: { _tag: 'Waiting', queuedIn: 101 },
+    },
+  })
+  expect(finishedTasks(projectOf([task]), [doneEvent(String(key), 100, 2_000)])).toEqual([])
+})

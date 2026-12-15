@@ -7,7 +7,8 @@ import {
   StaffSessionKey, StoredEvent, Subscription, Task, TaskKey, rememberProjectGuidance,
   type Of, type Task as TaskRecord,
 } from '../../../core/schema/project.ts'
-import { noHistory } from '../../../core/state/history.ts'
+import { historyWithSnapshot, noHistory, withLatestVersions } from '../../../core/state/history.ts'
+import { connectionAfterSuccess } from './connection.ts'
 import { openTicketChips, shellRoute, workShell } from './work-shell.ts'
 
 const role = (key: string, name: string) => Schema.decodeUnknownSync(Role)({
@@ -664,4 +665,276 @@ test('a new raise event stays silent when sound on alerts is off', async () => {
   } finally {
     harness.close()
   }
+})
+
+const splitParentForChips = (): TaskRecord =>
+  Schema.decodeUnknownSync(Task)({
+    ...fields('task:split-parent', 'Split parent'),
+    work: {
+      _tag: 'Parent',
+      partition: {
+        why: 'One part.', reviewFit: 'Review the part.',
+        parts: [{ task: 'task:split-part', order: { _tag: 'Independent' }, why: 'One part.' }],
+      },
+      previous: [], acceptedIn: 1,
+    },
+    phase: { _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } },
+  })
+
+test('openTicketChips keeps a split parent ticket', () => {
+  const project = projectOf(started, [
+    splitParentForChips(),
+    sentLeaf('task:split-part', 'Split part'),
+  ])
+  expect(openTicketChips(project).map((chip) => String(chip.key))).toEqual(['task:split-parent'])
+})
+
+// A hook-aware renderer for the work shell in unit tests: effects are skipped, while top-level
+// shell state updates rerender the tree so opening a modal or stack can be asserted.
+const mountShell = (project: Project, history: ReturnType<typeof shellModalHistory>) => {
+  const factory = workShell({
+    folder: 'folder',
+    projectName: 'test',
+    currentProject: ProjectName.make('test'),
+    project,
+    history,
+    events: [],
+    submit: async () => { throw new Error('Unused in this test') },
+    markerFiles: async () => [],
+    connection: connectionAfterSuccess(1_000),
+  }) as VNode<Record<string, unknown>>
+  const view = factory.type as (props: Record<string, unknown>) => unknown
+  const component = {
+    props: factory.props,
+    __H: { __: [] as unknown[], __h: [] as unknown[] },
+    __h: [] as unknown[],
+    __v: { __m: [0, 0], __: null },
+    setState: () => { render() },
+  }
+  const internal = options as unknown as { __r?: (node: unknown) => void; __s?: boolean }
+  let tree: unknown
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(walk)
+    if (value === null || typeof value !== 'object') return value
+    const vnode = value as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      const nested = {
+        props: vnode.props,
+        __H: { __: [] as unknown[], __h: [] as unknown[] },
+        __h: [] as unknown[],
+        __v: { __m: [0, 0], __: null },
+        setState: () => {},
+      }
+      const fake = { ...vnode, __c: nested }
+      const prior = internal.__s
+      internal.__s = true
+      try {
+        internal.__r?.(fake)
+        return walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      } finally {
+        internal.__s = prior
+      }
+    }
+    return {
+      ...vnode,
+      props: { ...vnode.props, children: walk(toChildArray(vnode.props?.children ?? [])) },
+    }
+  }
+  const render = () => {
+    for (const hook of component.__H.__ as { __?: unknown; __N?: unknown }[])
+      if (hook.__N !== undefined) { hook.__ = hook.__N; hook.__N = undefined }
+    const node = { ...factory, __c: component }
+    const prior = internal.__s
+    internal.__s = true
+    try {
+      internal.__r?.(node)
+      tree = view(factory.props)
+    } finally {
+      internal.__s = prior
+    }
+    return tree
+  }
+  render()
+  const find = (match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
+    const found: Record<string, unknown>[] = []
+    const visit = (value: unknown): void => {
+      if (Array.isArray(value)) { for (const item of value) visit(item); return }
+      if (value === null || typeof value !== 'object') return
+      const vnode = value as VNode<Record<string, unknown>>
+      if (match(vnode.props ?? {})) found.push(vnode.props ?? {})
+      visit(toChildArray(vnode.props?.children ?? []))
+    }
+    visit(walk(tree))
+    return found
+  }
+  const text = (value: unknown = walk(tree)): string => {
+    if (typeof value === 'string' || typeof value === 'number') return String(value)
+    if (Array.isArray(value)) return value.map((item) => text(item)).join('')
+    if (value === null || typeof value !== 'object') return ''
+    const vnode = value as VNode<Record<string, unknown>>
+    return text(vnode.props?.children ?? '')
+  }
+  return { find, text }
+}
+
+const shellRole = {
+  host: role('host', 'Host'),
+  pipeline: role('pipeline', 'Pipeline'),
+  worker: role('worker', 'Worker'),
+}
+const shellDirection = Schema.decodeUnknownSync(Direction)({
+  _tag: 'Direction', source: { _tag: 'Local' }, name: 'Delivery',
+  summary: { lead: 'Ship the change.', points: ['Keep it small.'] },
+  brief: 'Ship the change well.',
+  stages: [
+    { name: 'Write', role: shellRole.host.key, brief: 'Write the work.', where: { _tag: 'Project' } },
+    { name: 'Make', role: shellRole.worker.key, brief: 'Do the work.', where: { _tag: 'Project' } },
+  ],
+  relations: [], standards: [], artifacts: [],
+})
+const shellStaff = Schema.decodeUnknownSync(Staff)({
+  _tag: 'Staff', key: 'staff:worker', name: 'Worker staff', model: 'test-model', launch: 'agent',
+  brief: { _tag: 'None' }, subagents: { _tag: 'None' },
+  roles: [shellRole.host.key, shellRole.pipeline.key, shellRole.worker.key],
+  why: 'Works.', subscription: 'subscription:local', checks: [{ _tag: 'Started' }],
+})
+const shellResponsibility = {
+  summary: { lead: 'Do the work.', points: ['Leave a clear result.'] },
+  introduction: 'Work carefully.', duties: ['Do the work.'],
+}
+function shellModalHistory() {
+  const snapshot = new Map<Of<typeof Name>, ProposalValue>([
+    [Name.make('Direction/Delivery@1'), shellDirection],
+    [Name.make('Role/role:host@1'), Schema.decodeUnknownSync(ProposalValue)({
+      _tag: 'Role', name: 'Host', icon: shellRole.host.icon, ...shellResponsibility,
+    })],
+    [Name.make('Role/role:pipeline@1'), Schema.decodeUnknownSync(ProposalValue)({
+      _tag: 'Role', name: 'Pipeline', icon: shellRole.pipeline.icon, ...shellResponsibility,
+    })],
+    [Name.make('Role/role:worker@1'), Schema.decodeUnknownSync(ProposalValue)({
+      _tag: 'Role', name: 'Worker', icon: shellRole.worker.icon, ...shellResponsibility,
+    })],
+    [Name.make('Staffing/staffing@1'), {
+      _tag: 'Staffing', staff: new Map([[shellStaff.key, shellStaff]]), subscriptions: new Map(),
+    }],
+  ])
+  return withLatestVersions(historyWithSnapshot(noHistory, snapshot))
+}
+const shellWorkingTask = (
+  key: string, name: string, changedIn: number, stage = 'Make',
+): TaskRecord =>
+  Schema.decodeUnknownSync(Task)({
+    key, name,
+    summary: { lead: `${name} lead.`, points: ['A clear result.'] },
+    brief: 'Do the work.',
+    stage, reviewer: shellRole.pipeline.key,
+    responsibility: { number: 1, value: shellResponsibility },
+    direction: { number: 1, value: shellDirection },
+    reviewerResponsibility: { number: 1, value: shellResponsibility },
+    labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' }, questions: [],
+    retryCount: 0, automaticRetry: { _tag: 'Available' }, changedIn,
+    work: { _tag: 'Leaf' },
+    phase: { _tag: 'Working', attempt, previous: { _tag: 'None' }, lastAttempt: { _tag: 'None' } },
+  })
+
+const withLocation = (run: () => void) => {
+  const prior = globalThis.location
+  Object.defineProperty(globalThis, 'location', {
+    value: { pathname: '/', hash: '', origin: 'http://localhost' }, configurable: true,
+  })
+  try { run() } finally {
+    Object.defineProperty(globalThis, 'location', { value: prior, configurable: true })
+  }
+}
+
+test('the work shell opens the task modal from a task card click', () => {
+  withLocation(() => {
+    const task = shellWorkingTask('task:modal', 'Shell task', 1)
+    const project = Schema.decodeUnknownSync(Project)({
+      owner: { _tag: 'Human' },
+      roles: { host: shellRole.host, pipeline: shellRole.pipeline, work: [shellRole.worker], removed: [] },
+      openedIn: 1, proposals: [], sessions: [],
+      tasks: [Schema.encodeSync(Task)(task)],
+      questions: [], acts: [],
+      phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },
+      changedIn: 20, read: 20,
+    })
+    const shell = mountShell(project, shellModalHistory())
+    const card = shell.find((props) => props['data-task-key'] === 'task:modal')[0]!
+    ;(card.onClick as (event: Record<string, unknown>) => void)({ clientX: 10, clientY: 10 })
+    const dialog = shell.find((props) => props.role === 'dialog')[0]!
+    expect(dialog['aria-label']).toBe('Shell task')
+    expect(shell.find((props) => String(props.class ?? '').startsWith('task-view-state'))).toHaveLength(1)
+    expect(shell.text()).toContain('Working')
+  })
+})
+
+test('the work shell opens a wide stack modal with every stacked task view', () => {
+  withLocation(() => {
+    const first = shellWorkingTask('task:first', 'First stacked', 1)
+    const second = shellWorkingTask('task:second', 'Second stacked', 2)
+    const project = Schema.decodeUnknownSync(Project)({
+      owner: { _tag: 'Human' },
+      roles: { host: shellRole.host, pipeline: shellRole.pipeline, work: [shellRole.worker], removed: [] },
+      openedIn: 1, proposals: [], sessions: [],
+      tasks: [Schema.encodeSync(Task)(first), Schema.encodeSync(Task)(second)],
+      questions: [], acts: [],
+      phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },
+      changedIn: 20, read: 20,
+    })
+    const shell = mountShell(project, shellModalHistory())
+    const stack = shell.find((props) => props['data-stack-kind'] === 'working')[0]!
+    ;(stack.onClick as (event: Record<string, unknown>) => void)({ clientX: 10, clientY: 10 })
+    const dialog = shell.find((props) => props.role === 'dialog')[0]!
+    expect(String(dialog.class)).toContain('modal wide')
+    expect(dialog['aria-label']).toBe('2 tasks waiting')
+    expect(shell.find((props) => props.class === 'qitem')).toHaveLength(2)
+    expect(shell.find((props) => props.class === 'task-view')).toHaveLength(2)
+    const list = shell.find((props) => props.class === 'qstack')[0]!
+    expect(list['aria-label']).toBe('Tasks in this stack')
+    expect(shell.text()).toContain('First stacked')
+    expect(shell.text()).toContain('Second stacked')
+  })
+})
+
+const shellTicketProject = () => {
+  const first = shellWorkingTask('task:first-ticket', 'First ticket', 1, 'Write')
+  const second = shellWorkingTask('task:second-ticket', 'Second ticket', 2, 'Make')
+  const project = Schema.decodeUnknownSync(Project)({
+    owner: { _tag: 'Human' },
+    roles: { host: shellRole.host, pipeline: shellRole.pipeline, work: [shellRole.worker], removed: [] },
+    openedIn: 1, proposals: [], sessions: [],
+    tasks: [Schema.encodeSync(Task)(first), Schema.encodeSync(Task)(second)],
+    questions: [], acts: [],
+    phase: { _tag: 'Started', approvedIn: 1, files: [], artifacts: [], startedIn: 1 },
+    changedIn: 20, read: 20,
+  })
+  return { project, history: shellModalHistory() }
+}
+
+test('the work shell filters the canvas from a ticket chip', () => {
+  withLocation(() => {
+    const { project, history } = shellTicketProject()
+    const shell = mountShell(project, history)
+    const buttons = shell.find((props) => props['aria-pressed'] !== undefined)
+    const second = buttons.find((props) => shell.text(props.children) === 'Second ticket')!
+    ;(second.onClick as () => void)()
+    expect(shell.find((props) => props['data-task-key'] === 'task:second-ticket')).toHaveLength(1)
+    expect(shell.find((props) => props['data-task-key'] === 'task:first-ticket')).toHaveLength(0)
+  })
+})
+
+test('the work shell clears the canvas filter from All tickets', () => {
+  withLocation(() => {
+    const { project, history } = shellTicketProject()
+    const shell = mountShell(project, history)
+    const buttons = shell.find((props) => props['aria-pressed'] !== undefined)
+    const second = buttons.find((props) => shell.text(props.children) === 'Second ticket')!
+    ;(second.onClick as () => void)()
+    const all = shell.find((props) => props['aria-pressed'] !== undefined)
+      .find((props) => shell.text(props.children) === 'All tickets')!
+    ;(all.onClick as () => void)()
+    expect(shell.find((props) => props['data-task-key'] === 'task:second-ticket')).toHaveLength(1)
+    expect(shell.find((props) => props['data-task-key'] === 'task:first-ticket')).toHaveLength(1)
+  })
 })

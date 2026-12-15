@@ -1,11 +1,13 @@
 /// <reference types="bun-types" />
 import { expect, test } from 'bun:test'
 import { Schema } from 'effect'
+import { options, toChildArray, type VNode } from 'preact'
+import { noHistory } from '../../../core/state/history.ts'
 import {
   Direction, Name, Project, Role, Staff, Task, TaskEvent, TaskKey, Timestamp,
   type Of, type ProposalValue,
 } from '../../../core/schema/project.ts'
-import { taskHistory, taskParts, taskWhoWords } from './task-view.ts'
+import { taskHistory, taskParts, taskView, taskViewModal, taskWhoWords } from './task-view.ts'
 
 const workerKey = TaskKey.make('task:worker')
 const partKey = TaskKey.make('task:part')
@@ -310,4 +312,236 @@ test('taskHistory keeps the instant a Done event recorded', () => {
   const rows = taskHistory(project, historyTask, events)
   const doneRow = rows.find((row) => row.phase === 'Done')
   expect(doneRow?.at).toEqual(Schema.decodeUnknownSync(Timestamp)('2026-12-15T10:20:00.000Z'))
+})
+
+// ---- Task view rendering claims
+
+const evidence = {
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: 'output', lines: { first: 1, last: 1 }, text: '7' },
+}
+const raisedWrong = {
+  _tag: 'Raised' as const, attempt: { _tag: 'None' as const },
+  cause: { _tag: 'Work' as const, reason: 'WrongTask' as const, evidence: [evidence] },
+  fix: { _tag: 'Unassessed' as const }, found: { _tag: 'None' as const },
+  retained: { _tag: 'NoResult' as const },
+}
+const withTask = (base: ReturnType<typeof leaf>, over: Partial<Record<string, unknown>> = {}) =>
+  Schema.decodeUnknownSync(Task)({ ...encodeTask(base), ...over })
+const renderTree = (node: unknown): unknown => {
+  const internal = options as unknown as { __r?: (node: unknown) => void; __s?: boolean }
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(walk)
+    if (value === null || typeof value !== 'object') return value
+    const vnode = value as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      const component = {
+        props: vnode.props,
+        __H: { __: [] as unknown[], __h: [] as unknown[] },
+        __h: [] as unknown[],
+        __v: { __m: [0, 0], __: null },
+        setState: () => {},
+      }
+      const fake = { ...vnode, __c: component }
+      const prior = internal.__s
+      internal.__s = true
+      try {
+        internal.__r?.(fake)
+        return walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      } finally {
+        internal.__s = prior
+      }
+    }
+    return {
+      ...vnode,
+      props: { ...vnode.props, children: walk(toChildArray(vnode.props?.children ?? [])) },
+    }
+  }
+  return walk(node)
+}
+const renderText = (node: unknown, skipStyle = true): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map((item) => renderText(item, skipStyle)).join('')
+  if (node === null || typeof node !== 'object') return ''
+  const vnode = node as VNode<Record<string, unknown>>
+  if (skipStyle && vnode.type === 'style') return ''
+  return renderText(vnode.props?.children ?? '', skipStyle)
+}
+const renderFind = (
+  node: unknown, match: (props: Record<string, unknown>) => boolean,
+): Record<string, unknown>[] => {
+  const found: Record<string, unknown>[] = []
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) { for (const item of value) walk(item); return }
+    if (value === null || typeof value !== 'object') return
+    const vnode = value as VNode<Record<string, unknown>>
+    if (match(vnode.props ?? {})) found.push(vnode.props ?? {})
+    walk(toChildArray(vnode.props?.children ?? []))
+  }
+  walk(node)
+  return found
+}
+const viewOf = (
+  task: Of<typeof Task>,
+  project = projectOf([task]),
+  events: readonly TaskEvent[] = [],
+  openTask: (key: Of<typeof TaskKey>) => void = () => {},
+) => renderTree(taskView({
+  project,
+  history: { ...noHistory, guidance: guidanceWith(workerStaff, reviewerStaff) },
+  events,
+  taskKey: task.key,
+  openTask,
+}))
+
+test('taskView shows the current state beside who holds the task', () => {
+  const waiting = leaf('task:waiting', 'Waiting work', readyToReview)
+  const view = viewOf(waiting)
+  expect(renderFind(view, (props) => String(props.class ?? '').startsWith('task-view-state'))
+    .map((props) => renderText(props.children))).toEqual(['Ready to review'])
+  expect(renderFind(view, (props) => props.class === 'task-view-who').map((props) => renderText(props.children)))
+    .toEqual(['Pipeline · Reviewer staff'])
+})
+
+test('taskView warns on a raised task with its reason', () => {
+  const raisedTask = leaf('task:raised', 'Raised work', raisedWrong)
+  const view = viewOf(raisedTask)
+  const warning = renderFind(view, (props) => props.class === 'task-view-warning')[0]
+  expect(warning).toBeDefined()
+  expect(renderText(warning!.children)).toContain('⚠ Raised · the task is the wrong task')
+  expect(renderText(warning!.children)).toContain('Waits for you')
+})
+
+test('taskView marks a self-reviewed task ready for review on its own role', () => {
+  const task = Schema.decodeUnknownSync(Task)({
+    ...fields('task:self', 'Self review'),
+    stage: 'Make',
+    reviewer: workerRole.key,
+    work: { _tag: 'Leaf' },
+    phase: readyToReview,
+  })
+  const project = projectOf([task])
+  const view = viewOf(task, project)
+  expect(renderFind(view, (props) => String(props.class ?? '').startsWith('task-view-state'))
+    .map((props) => renderText(props.children))).toEqual(['Ready to review'])
+  expect(renderFind(view, (props) => props.class === 'task-view-who')
+    .map((props) => renderText(props.children))).toEqual(['Worker · Worker staff'])
+})
+
+test('taskView shows the summary lead before its points', () => {
+  const summaryTask = withTask(leaf('task:summary', 'Summary work', sent), {
+    summary: { lead: 'Lead sentence.', points: ['First point.', 'Second point.'] },
+  })
+  const view = viewOf(summaryTask)
+  expect(renderFind(view, (props) => props.class === 'summary-lead').map((props) => renderText(props.children)))
+    .toEqual(['Lead sentence.'])
+  expect(renderFind(view, (props) => props.class === 'summary-point').map((props) => renderText(props.children)))
+    .toEqual(['First point.', 'Second point.'])
+})
+
+test('taskView opens a part from its parts list', () => {
+  const first = leaf(partKey, 'First part', sent)
+  const secondKey = TaskKey.make('task:second')
+  const second = leaf(secondKey, 'Second part', sent)
+  const root = parent(workerKey, 'Ticket', [partKey, secondKey], {
+    _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' },
+  })
+  const opened: string[] = []
+  const project = projectOf([root, first, second])
+  const view = viewOf(root, project, [], (key) => { opened.push(String(key)) })
+  const links = renderFind(view, (props) => props.class === 'task-view-part-link')
+  expect(links.map((props) => renderText(props.children))).toEqual(['First part', 'Second part'])
+  ;(links[1]!.onClick as () => void)()
+  expect(opened).toEqual([String(secondKey)])
+})
+
+test('taskView lists the task history rows', () => {
+  const fixture = historyFixture()
+  const view = viewOf(fixture.historyTask, fixture.project, fixture.events)
+  const rows = renderFind(view, (props) => props.class === 'task-view-history')[0]!
+  const text = renderText(rows.children)
+  expect(text).toContain('10:02')
+  expect(text).toContain('Sent')
+  expect(text).toContain('Started')
+  expect(text).toContain('Reported for review')
+  expect(text).toContain('Done · passed review')
+})
+
+test('taskView omits role descriptions, task briefs, staff details, usage', () => {
+  const privateDirection = Schema.decodeUnknownSync(Direction)({
+    ...direction, brief: 'PRIVATE DIRECTION BRIEF',
+  })
+  const privateStaff = Schema.decodeUnknownSync(Staff)({
+    ...workerStaff,
+    model: 'PRIVATE MODEL',
+    launch: 'PRIVATE LAUNCH',
+    brief: { _tag: 'Present', text: 'PRIVATE CUSTOM INSTRUCTION' },
+    why: 'PRIVATE WHY',
+  })
+  const privateResponsibility = {
+    number: 1,
+    value: {
+      summary: { lead: 'Owner role lead.', points: ['Owner role point.'] },
+      introduction: 'PRIVATE ROLE INTRODUCTION',
+      duties: ['PRIVATE ROLE DUTY'],
+    },
+  }
+  const privateTask = Schema.decodeUnknownSync(Task)({
+    ...fields('task:private', 'Private work'),
+    brief: 'PRIVATE TASK BRIEF',
+    direction: { number: 1, value: privateDirection },
+    summary: { lead: 'Owner lead.', points: ['Owner point.'] },
+    responsibility: privateResponsibility,
+    reviewerResponsibility: privateResponsibility,
+    work: { _tag: 'Leaf' },
+    phase: sent,
+  })
+  const privateProject = projectOf([privateTask])
+  const history = { ...noHistory, guidance: guidanceWith(privateStaff, reviewerStaff) }
+  const view = renderTree(taskView({
+    project: privateProject, history, events: [], taskKey: privateTask.key, openTask: () => {},
+  }))
+  const text = renderText(view)
+  for (const secret of [
+    'PRIVATE DIRECTION BRIEF', 'PRIVATE TASK BRIEF', 'PRIVATE MODEL', 'PRIVATE LAUNCH',
+    'PRIVATE CUSTOM INSTRUCTION', 'PRIVATE WHY', 'PRIVATE ROLE INTRODUCTION', 'PRIVATE ROLE DUTY',
+  ]) expect(text).not.toContain(secret)
+  expect(renderFind(view, (props) => props.class === 'rolebox' || props.class === 'kv')).toEqual([])
+  expect(text).not.toContain('Usage')
+  expect(text).not.toContain('Operations')
+})
+
+test('taskView labels a rechecked task', () => {
+  const criterion = { _tag: 'Direction' as const, name: 'Delivery', brief: direction.brief }
+  const rechecked = Schema.decodeUnknownSync(Task)({
+    ...fields('task:recheck', 'Rechecked work'),
+    work: { _tag: 'Leaf' },
+    phase: {
+      _tag: 'Reviewing', result: attemptResult, outcomes: [],
+      basis: {
+        _tag: 'Recheck', outcomes: [], doneIn: 1,
+        direction: { number: 2, value: direction },
+        changed: [criterion], removed: [],
+      },
+      assignment: { _tag: 'Waiting', queuedIn: 3 },
+    },
+  })
+  const view = viewOf(rechecked)
+  const recheck = renderFind(view, (props) => props.class === 'task-view-recheck')[0]
+  expect(renderText(recheck!.children)).toBe('Rechecking · Delivery')
+})
+
+test('taskViewModal shows the task name in its dialog heading', () => {
+  const modalTask = leaf('task:modal', 'Modal task', sent)
+  const view = renderTree(taskViewModal({
+    project: projectOf([modalTask]),
+    history: { ...noHistory, guidance: guidanceWith(workerStaff, reviewerStaff) },
+    events: [],
+    taskKey: modalTask.key,
+    openTask: () => {},
+    onClose: () => {},
+  }))
+  const dialog = renderFind(view, (props) => props.role === 'dialog')[0]!
+  expect(dialog['aria-label']).toBe('Modal task')
+  expect(renderText(dialog.children)).toContain('Modal task')
 })
