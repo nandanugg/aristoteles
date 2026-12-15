@@ -46,7 +46,7 @@ const t3Launch = (
   runner: Extract<Runner, { _tag: 'Thread' }>,
   area: URL, dir: URL, key: Of<typeof Name>,
   input: Readonly<{
-    staff: Staff
+    staff: Pick<Staff, 'launch' | 'model'>
     prompt: Of<typeof LaunchText>
     token: Of<typeof ProjectCredential>
     session: Of<typeof StaffSessionKey>
@@ -86,7 +86,7 @@ export const runners: {
     address: (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: K }> | null) => Extract<Runner, { _tag: K }> | null
     spawn: (input: Readonly<{
       key: Of<typeof Name>
-      staff: Staff
+      staff: Pick<Staff, 'launch' | 'model'>
       prompt: Of<typeof LaunchText>
       token: Of<typeof ProjectCredential>
       session: Of<typeof StaffSessionKey>

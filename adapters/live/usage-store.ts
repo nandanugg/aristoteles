@@ -355,7 +355,7 @@ const storeOf = (launch: string): 'claude' | 'codex' | 'opencode' | undefined =>
 // The reader is best effort: every failure is NotReported. The options are test seams for a
 // temporary home, environment, session start and observation/end instant.
 export const readSessionUsage = (
-  session: Exclude<StaffSession, { _tag: 'Ended' }>, staff: Staff, directory: string,
+  session: Exclude<StaffSession, { _tag: 'Ended' }>, staff: Pick<Staff, 'launch'>, directory: string,
   options: {
     readonly home?: string
     readonly env?: Readonly<Record<string, string | undefined>>

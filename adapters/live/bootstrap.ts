@@ -145,7 +145,7 @@ export const answerPane = (dir: string, launch: string, pane: string, marker: st
   return seen ? 'Done' : 'Unavailable'
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
-const commandFor = (staff: ProjectStaff, launch: string, prompt: string) => {
+const commandFor = (staff: Pick<ProjectStaff, 'launch' | 'model'>, launch: string, prompt: string) => {
   const values = { session: providerSessionLaunchUuid(launch), model: shellWord(staff.model), prompt: shellWord(prompt) }
   const command = withStopHook(staff.launch)
     .replace(/\{(session|model|prompt)\}/gu, (_, key: keyof typeof values) => values[key])
@@ -160,7 +160,7 @@ const firstWord = (command: string): string | undefined => {
 }
 const available = (dir: string, word: string) =>
   word.includes('/') ? existsSync(resolve(dir, word)) : Bun.which(word) !== null
-const preflight = (dir: string, staff: ProjectStaff, command: string) => {
+const preflight = (dir: string, staff: Pick<ProjectStaff, 'launch' | 'model'>, command: string) => {
   const word = firstWord(command)
   if (word !== undefined && !available(dir, word))
     throw new Error(`The staff launch template starts with ${word}, which is not on PATH. Check the launch template ${staff.launch}.`)
@@ -171,7 +171,7 @@ const launchFailure = (what: string, command: string, stderr: string) =>
 
 // The host bootstrap uses the journal's launch identity and the approved staff template.
 export const spawnProjectBootstrap = (
-  dir: string, launch: string, nonce: string, staff: ProjectStaff, project: URL,
+  dir: string, launch: string, nonce: string, staff: Pick<ProjectStaff, 'launch' | 'model'>, project: URL,
 ): void => {
   const prompt = [
     launchOpening('host'),
@@ -191,7 +191,7 @@ export const spawnProjectBootstrap = (
 
 // Staff sessions and fresh reviews use the same private tmux socket as the host.
 export const spawnProjectRun = (
-  dir: string, launch: string, staff: ProjectStaff, token: string, prompt: string, nonce?: string,
+  dir: string, launch: string, staff: Pick<ProjectStaff, 'launch' | 'model'>, token: string, prompt: string, nonce?: string,
 ): Of<typeof Address.Pane> => {
   const command = commandFor(staff, launch, prompt)
   preflight(dir, staff, command)

@@ -7,7 +7,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, recordStaffCheck, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, LaunchText, LiveSession, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
+  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffCheck, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentHost, currentRunner, digest, HostCredential, LaunchNonce, LaunchVerifier, nameOfDatabase, projectLock,
@@ -543,6 +543,96 @@ export const projectRuns = (
     watch: (session) => perform(() => watchLive(session)),
     answer: (session) => perform(() => answerLive(session)),
   }
+  // The onboarding command already runs at the observed address (the host's own pane or
+  // thread), and the runner can read that address: opening proves Started and Watched.
+  const openingProbe = (): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> => Effect.gen(function* () {
+    yield* currentRunner(env)
+    const checks: readonly Of<typeof StaffCheck>[] = [{ _tag: 'Started' }, { _tag: 'Watched' }]
+    return checks
+  })
+  const trialProbe = (staff: Omit<Staff, 'checks'>, project: Project): readonly Of<typeof StaffCheck>[] => {
+    const key = newKey()
+    const nameKey = Name.make(key)
+    const trialSessionKey = StaffSessionKey.make('session:' + key)
+    const passed = new Set<Of<typeof StaffCheck>['_tag']>()
+    const operations = (() => {
+      try {
+        return runnerFor(hostRunner(project), context)
+      } catch {
+        return null
+      }
+    })()
+    if (operations === null) return []
+    let address: Of<typeof EngineRunner> | null = null
+    const startedAt = Date.now()
+    const waitFor = (test: () => boolean, attempts = 50) => {
+      for (let index = 0; index < attempts; index += 1) {
+        try {
+          if (test()) return true
+        } catch {}
+        Bun.sleepSync(20)
+      }
+      return false
+    }
+    try {
+      const token = Schema.decodeUnknownSync(ProjectCredential)(
+        'run.' + key + '.' + randomBytes(32).toString('hex'))
+      const prompt = LaunchText.make('Aristoteles staff trial. Reply to a message with the marker it names, then stop.')
+      // A thread launch writes its private launch file under the run area, which may not
+      // exist yet on a fresh project. A trial writes no run record beside it.
+      mkdirSync(area, { mode: 0o700, recursive: true })
+      const spawned = operations.spawn({
+        key: nameKey,
+        staff,
+        prompt,
+        token,
+        session: trialSessionKey,
+        nonce: undefined,
+        project: journal.directory,
+      })
+      address = spawned
+      if (waitFor(() => {
+        const observed = operations.observe(nameKey, spawned, undefined, undefined, undefined, undefined)
+        return observed === 'Running' || observed === 'Paused'
+      })) passed.add('Started')
+      if (waitFor(() => operations.watch(nameKey, spawned) === 'Done')) passed.add('Watched')
+      try {
+        if (operations.answer(nameKey, spawned) === 'Done') passed.add('Answered')
+      } catch {}
+      try {
+        operations.stop(nameKey, spawned)
+        if (waitFor(() =>
+          operations.observe(nameKey, spawned, undefined, undefined, undefined, 'Ended') === 'Ended'))
+          passed.add('Stopped')
+      } catch {}
+      try {
+        const trialSession = {
+          _tag: 'Live',
+          key: trialSessionKey,
+          staff: staff.key,
+          staffedIn: EventNumber.make(0),
+          startedIn: EventNumber.make(0),
+          changedIn: EventNumber.make(0),
+          address: spawned,
+        } as const
+        const usage = readSessionUsage(trialSession, staff, dir, { env, since: startedAt, until: Date.now() })
+        if (usage._tag === 'Reported') passed.add('Metered')
+      } catch {}
+    } catch {} finally {
+      if (address !== null) {
+        try {
+          operations.stop(nameKey, address)
+        } catch {}
+      }
+      try {
+        operations.cleanup(nameKey)
+      } catch {}
+    }
+    const order: readonly Of<typeof StaffCheck>[] = [
+      { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
+    ]
+    return order.filter(({ _tag }) => passed.has(_tag))
+  }
   return {
     // The pasted AI reserves itself as the host in the address it already runs in. There is no
     // second host launch: the session is journaled, acknowledged with this address, and its run
@@ -581,6 +671,11 @@ export const projectRuns = (
         }) : { _tag: 'NotReported' }
       }, refusals),
     review: launchNextReview(dir, journal, reviews),
+    staffProbe: {
+      opening: openingProbe,
+      trial: (staff: Omit<Staff, 'checks'>, project: Project): Effect.Effect<readonly Of<typeof StaffCheck>[], Refusal> =>
+        Effect.sync(() => trialProbe(staff, project)),
+    },
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Every submission validates its exact moves under the lock before any side effect. The
       // preview is the append the commit folds, so a refused move stops nothing and a direct or
