@@ -1,21 +1,24 @@
-// W6b item 8 (R20): the page terminal is watch-only. It renders no input or key controls,
-// sends only Read, and the old Write/Key/Resize terminal paths are gone from the transport
-// and the server.
+// The work page Watch terminal is watch-only: the staff card's Watch button opens the pane
+// dialog with no input or key controls, Fit to box stays client-side, the page sends only
+// Read requests, and Close dismisses the dialog. The server transport refusals for the retired
+// Write/Key/Resize messages are owned by adapters/web/project-terminal.test.ts.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
 import { chromium } from 'playwright'
-import { readOpenProject } from '../core/actions/staff-session.ts'
-import { Address, staffedIn } from '../core/schema/project.ts'
-import { TerminalTransport } from '../core/schema/terminal.ts'
+import { observeSession, readOpenProject } from '../core/actions/staff-session.ts'
+import { Address, StaffSessionKey, staffedIn } from '../core/schema/project.ts'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
 import { create, open, session, startSession, startTestServer, withJournal } from '../src/store/project.probe.ts'
+import { activateTasks } from '../src/store/task.probe.ts'
 
 const mux = (dir, ...args) =>
   Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
 
-const booted = (dir) => {
-  const run = session.key.slice('session:'.length)
+const watchedKey = StaffSessionKey.make('session:' + '2'.repeat(32))
+
+const booted = (dir, key) => {
+  const run = key.slice('session:'.length)
   expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + run, '-c', dir,
     '--', 'bash', '--noprofile', '--norc', '-i').exitCode).toBe(0)
   const pane = mux(dir, 'list-panes', '-t', '=boot-' + run, '-F', '#{pane_id}').stdout.toString().trim()
@@ -32,16 +35,18 @@ const gitOwner = (dir) => {
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
 }
 
-test('the page terminal renders watch-only and the write path is gone', () => withJournal(async (path) => {
+test('the work page Watch terminal renders watch-only and sends only Read requests', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
   gitOwner(dir)
-  const pane = booted(dir)
+  const pane = booted(dir, watchedKey)
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff, address: { _tag: 'Pane', id: Address.Pane.make(pane) },
-      staffedIn: staffedIn(opened.state),
+    const active = yield* activateTasks(journal, opened.state)
+    const ended = yield* observeSession(journal, active, session.key, 'Ended')
+    yield* startSession(journal, ended.state, {
+      key: watchedKey, staff: session.staff, address: { _tag: 'Pane', id: Address.Pane.make(pane) },
+      staffedIn: staffedIn(ended.state),
     })
   })))
   const project = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(
@@ -56,13 +61,13 @@ test('the page terminal renders watch-only and the write path is gone', () => wi
       if (new URL(request.url()).pathname !== '/api/project/terminal') return
       try { sent.push(JSON.parse(request.postData() ?? '{}')._tag) } catch { sent.push('unreadable') }
     })
-    await page.goto(new URL('#terminal', server.url).href)
+    await page.goto(server.url.href)
     await page.waitForFunction((read) =>
       Number(document.querySelector('[data-read]')?.getAttribute('data-read') ?? 0) >= read,
     Number(project.read))
-    const live = page.locator('section[aria-label="Terminals"] button.review-card[data-state="Live"]').first()
-    await live.waitFor()
-    await live.click()
+    const watch = page.getByRole('button', { name: 'Watch', exact: true })
+    await watch.waitFor()
+    await watch.click()
     const dialog = page.getByRole('dialog', { name: /Terminal · Worker/u })
     await dialog.waitFor()
     await dialog.getByText(/pane %/u).waitFor()
@@ -104,27 +109,6 @@ test('the page terminal renders watch-only and the write path is gone', () => wi
     await dialog.getByText(/runs · open/u).waitFor()
     expect(sent.length).toBeGreaterThan(0)
     expect(sent.every((tag) => tag === 'Read')).toBe(true)
-
-    // The old Write/Key/Resize messages are absent from the transport schema and refused as
-    // invalid input by the terminal route; the pane receives no keystrokes or size change.
-    const headers = { origin: server.url.origin, 'content-type': 'application/json' }
-    const terminal = new URL('api/project/terminal', server.url)
-    const attempts = [
-      { _tag: 'Write', session: session.key, text: 'echo page-wrote-this' },
-      { _tag: 'Key', session: session.key, key: 'Enter' },
-      { _tag: 'Resize', session: session.key, cols: 100, rows: 30 },
-    ]
-    for (const message of attempts) {
-      const refused = await fetch(terminal, { method: 'POST', headers, body: JSON.stringify(message) })
-      expect(refused.status).toBe(400)
-      const body = await refused.json()
-      expect(body).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
-      expect(Schema.decodeUnknownExit(TerminalTransport)(message)._tag).toBe('Failure')
-    }
-    expect((await fetch(new URL('api/project/terminal/write', server.url))).status).toBe(404)
-    await Bun.sleep(200)
-    expect(paneSize()).toBe(sizeBefore)
-    expect(mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString()).not.toContain('page-wrote-this')
 
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
