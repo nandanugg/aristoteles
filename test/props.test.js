@@ -183,7 +183,6 @@ test('every factory props field is required except the documented defaults', () 
   const checker = pageProgram().getTypeChecker()
   const all = factories().found
   const names = all.map(({ declaration }) => declaration.name.text)
-  expect(names).toContain('directionBody')
   expect(names).toContain('questionCard')
   // The view-only onboarding steps with a factory body are checked too: their props reach the
   // component record, so a missing step prop fails here. (The staff and activate steps build

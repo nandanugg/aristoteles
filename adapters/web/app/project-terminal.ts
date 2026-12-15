@@ -3,10 +3,9 @@
 import { Result, Schema } from 'effect'
 import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Name, Rationale, runnerId, staffOfSession, type Of, type StaffSession, type StaffSessionKey } from '../../../core/schema/project.ts'
+import { Name, Rationale, runnerId, staffOfSession, type Of, type Project, type StaffSession, type StaffSessionKey } from '../../../core/schema/project.ts'
 import { modal } from './modal.ts'
 import { addressWords, threadHref } from './model.ts'
-import type { ScreenProps } from './project-shell.ts'
 import {
   TerminalCells, TerminalFontSize, TerminalScreen, TerminalTransport, type TerminalMessage,
 } from '../../../core/schema/terminal.ts'
@@ -314,9 +313,9 @@ export const paneTerminal = (props: Parameters<typeof PaneTerminal>[0], key?: st
   html`<${PaneTerminal} ...${props} key=${key} />`
 
 function TerminalCard({ project, session, openTerminal }: {
-  readonly project: ScreenProps['project']
+  readonly project: Project
   readonly session: StaffSession
-  readonly openTerminal: ScreenProps['openTerminal']
+  readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
 }): ReturnType<typeof html> {
   const staff = staffOfSession(project, session)
   switch (session._tag) {
@@ -347,7 +346,7 @@ function TerminalCard({ project, session, openTerminal }: {
   }
 }
 
-function TerminalView({ project, openTerminal }: Pick<ScreenProps, 'project' | 'openTerminal'>) {
+function TerminalView({ project, openTerminal }: { readonly project: Project; readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void }) {
   const sessions = [...project.sessions.values()]
   return html`<section class="review-stage" aria-label="Terminals">
     ${sessions.length ? html`<div class="review-grid">${sessions.map((session) =>
@@ -358,7 +357,7 @@ export const terminalView = (props: Parameters<typeof TerminalView>[0], key?: st
   html`<${TerminalView} ...${props} key=${key} />`
 
 function terminalBody({ project, session, sessionKey }: {
-  readonly project: ScreenProps['project']
+  readonly project: Project
   readonly session: StaffSession | undefined
   readonly sessionKey: Of<typeof StaffSessionKey>
 }): ReturnType<typeof html> {
@@ -381,7 +380,7 @@ function terminalBody({ project, session, sessionKey }: {
 }
 
 function TerminalDialog({ project, sessionKey, onClose }: {
-  readonly project: ScreenProps['project']
+  readonly project: Project
   readonly sessionKey: Of<typeof StaffSessionKey>
   readonly onClose: () => void
 }) {

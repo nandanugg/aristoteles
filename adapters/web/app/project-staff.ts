@@ -4,7 +4,8 @@ import { estimateWords, usageEstimate } from '../../../core/derived/project/usag
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { addressWords, capacityWords, roleKindWords, roleModel, rowRoleWords, sessionStatusClass, subagentsWords, threadHref } from './model.ts'
 import { roleIcon } from './role-icon.ts'
-import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, staffCheckStatusWords, staffInstructionLabel, staffInstructionWords, summaryWords, threadNotStopped } from '../../words/project.ts'
+import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, staffInstructionLabel, staffInstructionWords, summaryWords, threadNotStopped } from '../../words/project.ts'
+import { staffCheckPill } from './onboarding-staff.ts'
 import {
   hostRole, roleOf, runnerId, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
@@ -20,24 +21,6 @@ function SessionStatus({ session }: {
 }
 export const sessionStatus = (props: Parameters<typeof SessionStatus>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${SessionStatus} ...${props} key=${key} />`
-
-// A staff member's check status as a pill: green Ready only when every StaffCheck member
-// is recorded, yellow with the recorded count otherwise. The facts are the stored
-// trial/opening checks unioned with the staff's Session check events. No check fact renders
-// no pill at all; the open checks are named on hover. There is no red state. The onboarding
-// staff step and the project staff view share this one component.
-function StaffCheckPill({ project, events, staff }: {
-  readonly project: Project
-  readonly events: readonly StoredEvent[]
-  readonly staff: Staff
-}) {
-  const words = staffCheckStatusWords(project, events, staff)
-  if (words === null) return null
-  return html`<span class=${`chip staff-check staff-check-state ${words.state}`} title=${String(words.title)}>
-    ${String(words.label)}</span>`
-}
-export const staffCheckPill = (props: Parameters<typeof StaffCheckPill>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${StaffCheckPill} ...${props} key=${key} />`
 
 function SessionControl({ session, openTerminal }: {
   readonly session: StaffSession

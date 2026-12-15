@@ -3,9 +3,10 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import {
-  type Direction, type Project, type Refusal, type Role, type Staff, type Summary,
+  type ApprovedFiles, type Direction, type Of, type Project, type Refusal, type Role, type Staff,
+  type Submission, type Summary,
 } from '../../../core/schema/project.ts'
-import type { ScreenProps } from './project-shell.ts'
+import type { ProposalReply } from './project-api.ts'
 import { tellHostWords } from '../../words/project.ts'
 import { acceptAndActivate, readyForAcceptance } from './activation-accept.ts'
 
@@ -16,8 +17,8 @@ export const onboardingActivate = ({
   readonly directions: readonly Direction[]
   readonly roles: readonly { readonly role: Role; readonly summary: Summary; readonly fixed: boolean }[]
   readonly staff: readonly Staff[]
-  readonly submit: ScreenProps['submit']
-  readonly markerFiles: ScreenProps['markerFiles']
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+  readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> => {
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
