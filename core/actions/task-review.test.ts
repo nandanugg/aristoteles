@@ -6,13 +6,17 @@ import { waitOnProject, waitOnTaskReview } from '../../adapters/cli/commands/pro
 import { staffSessionOperations, type Sessions } from '../../adapters/live/staff-session.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
-import { open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { settingsValue } from '../../src/store/proposal.probe.ts'
+import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, minorRisk, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { artifactQuote, commandOutcomes, directionOutcome, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
-import { CommandOutcome, Direction, Evidence, Rationale, RetryCount, refuse, StaffSessionKey, staffedIn } from '../schema/project.ts'
+import { maker } from '../../src/store/staff-session.probe.ts'
+import { activateTasks, artifactQuote, commandOutcomes, directionOutcome, draftFor, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { CommandOutcome, ContractText, Direction, Evidence, ProposalKey, Rationale, RetryCount, Staff, StaffSessionKey, TaskKey, refuse, staffedIn, taskPromptCriteria, type Of, type Project } from '../schema/project.ts'
+import type { Journal } from '../services/project.ts'
+import { hostTaskGroups } from '../state/host-review.ts'
 import { readPosition } from '../state/project.ts'
-import { Authority, type AuthenticatedActor } from './project.ts'
+import { Authority, submit, type AuthenticatedActor } from './project.ts'
+import { assignProposalReview } from './proposal.ts'
 import { readOpenProject, startChild } from './staff-session.ts'
 import { recordTaskCommands } from './task.ts'
 
@@ -218,4 +222,196 @@ test('two schedulers open only one fresh child and the waiting phase survives a 
     expect((yield* readOpenProject(journal)).tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { key: session.key } },
     })
+  })))))
+
+const recheckParent = TaskKey.make('task:sample')
+const recheckOther = TaskKey.make('task:other')
+const recheckFirst = TaskKey.make('task:first')
+const recheckPeer = TaskKey.make('task:first-peer')
+const contractDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction,
+  ...stagesAndRelations(direction, [{ name: 'Write', role: host.key }]),
+  standards: [],
+})
+const groupDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction,
+  ...stagesAndRelations(direction, [
+    { name: 'Write', role: host.key },
+    { name: 'Queue write', role: host.key, reviewer: maker.key },
+  ]),
+  standards: [],
+})
+const recheckPart = (key: string) => ({
+  task: TaskKey.make('task:' + key),
+  name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.',
+  reviewer: 'role:pipeline',
+  labels: [],
+  artifact: { _tag: 'None' as const },
+  stage: 'Write',
+  order: { _tag: 'Parallel' as const },
+  why: 'This part runs beside its sibling under the parent’s contract.',
+})
+const contractPromises = (version: string) => [
+  ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
+  ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
+]
+const openRecheckParent = (journal: Journal, project: Project, key = recheckParent, suffix = '', reviewer = pipeline) =>
+  Effect.gen(function* () {
+    const { key: draftKey, ...draft } = draftFor(project, key, host, reviewer)
+    return (yield* ownerInput(journal, {
+      line: 'Task', key: draftKey, read: project.read, move: 'open',
+      input: {
+        _tag: 'Partition', ...draft,
+        partition: {
+          why: 'Run the independent parts together.',
+          reviewFit: 'The handoff fits one review.',
+          parts: [recheckPart('first' + suffix), recheckPart('second' + suffix)].map((item) => ({
+            ...item, stage: draft.stage, reviewer: draft.reviewer,
+          })),
+        },
+      },
+    })).state
+  })
+const pendingContractProposal = (
+  journal: Journal, project: Project, proposal: Of<typeof ProposalKey>, parent = recheckParent,
+) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key: proposal } as const
+  const value = { _tag: 'Contract' as const, promises: contractPromises(String(proposal)), basis: { _tag: 'None' as const } }
+  const subject = { _tag: 'Contract' as const, parent }
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
+  }, { _tag: 'Staff' as const, session })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
+    { _tag: 'Staff' as const, session })
+  const record = submitted.state.proposals.get(proposal)
+  if (!record) throw new Error('Missing contract proposal')
+  return (yield* assignProposalReview(journal, record, session, submitted.state.read)).state
+})
+const acceptContractProposal = (journal: Journal, project: Project, proposal: Of<typeof ProposalKey>) => {
+  const phase = project.proposals.get(proposal)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+    throw new Error('Expected the contract review')
+  return cliProposal(journal, project, {
+    read: project.read, line: 'Proposal', key: proposal, move: 'review',
+    input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
+}
+const approveContract = (journal: Journal, project: Project, key: string, parent = recheckParent) => Effect.gen(function* () {
+  const proposal = ProposalKey.make('proposal:' + key)
+  const pending = yield* pendingContractProposal(journal, project, proposal, parent)
+  return (yield* acceptContractProposal(journal, pending, proposal)).state
+})
+const finishContractPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live = session) => Effect.gen(function* () {
+  let state = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
+  state = (yield* staffInput(journal, {
+    line: 'Task', key, read: state.read, move: 'next',
+    input: {
+      attempt: 1, answer: 'Checked result',
+      files: [{
+        path: 'first.txt',
+        image: { _tag: 'Present' as const, contents: '7\n8' },
+        changed: [{ first: 1, last: 1 }],
+      }],
+    },
+  })).state
+  state = (yield* recordTaskCommands(journal, key, state.read, [])).state
+  const child = yield* startChild(journal, state, key, live, 'Review')
+  return (yield* submit(journal, {
+    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+  }).pipe(auth(reviewAs(child.state, { line: 'Task', key })))).state
+})
+const quoteReviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
+  const task = project.tasks.get(key)
+  if (!task) throw new Error('Missing reviewed task')
+  return {
+    outcomes: taskPromptCriteria(project, task).map((criterion) => ({
+      _tag: 'Holds' as const,
+      criterion,
+      evidence: {
+        source: { _tag: 'None' as const },
+        observed: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 } },
+      },
+    })),
+    findings: [],
+  }
+}
+
+test('submitting valid review facts for a dispatched replacement recheck completes the task to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    let state = yield* activateTasks(journal, opened.state, contractDirection)
+    state = yield* openRecheckParent(journal, state)
+    state = yield* approveContract(journal, state, 'v1')
+    state = yield* finishContractPart(journal, state, recheckFirst)
+    state = yield* approveContract(journal, state, 'v2')
+    state = (yield* recordTaskCommands(journal, recheckFirst, state.read, [])).state
+    state = (yield* startChild(journal, state, recheckFirst, session, 'Review')).state
+    state = yield* approveContract(journal, state, 'v3')
+    state = (yield* recordTaskCommands(journal, recheckFirst, state.read, [])).state
+    state = (yield* startChild(journal, state, recheckFirst, session, 'Review')).state
+    const done = yield* submit(journal, {
+      read: state.read, line: 'Task', key: recheckFirst, move: 'review',
+      input: { facts: quoteReviewFacts(state, recheckFirst) },
+    }).pipe(auth(reviewAs(state, { line: 'Task', key: recheckFirst })))
+    expect(done.state.tasks.get(recheckFirst)?.phase._tag).toBe('Done')
+    expect((yield* readOpenProject(journal)).tasks.get(recheckFirst)?.phase._tag).toBe('Done')
+  })))))
+
+test('when a superseding contract applies to one member of an assigned review group, only that member receives Task.recheck while the unaffected peer retains its review basis in hostTaskGroups', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const hostStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] },
+    })
+    const queueStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+    })
+    const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+      subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
+    })
+    const opened = yield* create(journal, [maker], hostStaff)
+    const staffed = yield* acceptStaffing(journal, opened.state, {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    let state = yield* activateTasks(journal, staffed, groupDirection)
+    const live = state.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Expected the live host session')
+    state = yield* openRecheckParent(journal, state, recheckParent, '', maker)
+    state = yield* openRecheckParent(journal, state, recheckOther, '-peer', maker)
+    state = yield* approveContract(journal, state, 'v1')
+    state = yield* approveContract(journal, state, 'peer-v1', recheckOther)
+    state = yield* finishContractPart(journal, state, recheckFirst, live)
+    state = yield* finishContractPart(journal, state, recheckPeer, live)
+    state = yield* approveContract(journal, state, 'v2')
+    state = yield* approveContract(journal, state, 'peer-v2', recheckOther)
+    state = (yield* recordTaskCommands(journal, recheckFirst, state.read, [])).state
+    state = (yield* recordTaskCommands(journal, recheckPeer, state.read, [])).state
+    state = (yield* startChild(journal, state, recheckFirst, live, 'Review')).state
+    const group = state.tasks.get(recheckFirst)?.phase
+    const grouped = state.tasks.get(recheckPeer)?.phase
+    if (group?._tag !== 'Reviewing' || group.assignment._tag !== 'Assigned' ||
+        grouped?._tag !== 'Reviewing' || grouped.assignment._tag !== 'Assigned' ||
+        group.assignment.queuedIn !== grouped.assignment.queuedIn)
+      throw new Error('Expected the grouped review')
+    const peerBasis = grouped.basis
+    const v3 = ProposalKey.make('proposal:v3')
+    state = yield* pendingContractProposal(journal, state, v3)
+    const committed = yield* acceptContractProposal(journal, state, v3)
+    const rechecks = committed.following.filter((event) => event.line === 'Task' && event.move === 'recheck')
+    expect(rechecks.map(({ key }) => key)).toEqual([recheckFirst])
+    expect(committed.state.tasks.get(recheckFirst)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', basis: { _tag: 'Recheck' },
+    })
+    expect(committed.state.tasks.get(recheckPeer)?.phase).toMatchObject({
+      _tag: 'Reviewing', basis: peerBasis, assignment: { _tag: 'Waiting', queuedIn: group.assignment.queuedIn },
+    })
+    expect(hostTaskGroups(committed.state).some(({ head, position, members }) =>
+      head.key === recheckPeer && position === group.assignment.queuedIn &&
+      members.map(({ key }) => key).join(',') === recheckPeer)).toBe(true)
+    expect(committed.state.sessions.get(session.key)?._tag).toBe('Live')
   })))))

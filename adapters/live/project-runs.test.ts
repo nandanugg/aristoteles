@@ -652,3 +652,75 @@ test('during a host-relayed Drop submission through projectRuns.commitSubmission
       mux('kill-server')
     }
   })))), 60_000)
+
+test('a superseding contract acceptance whose append fails restores a fresh live review child in process', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    let state = yield* shellProjectFor(journal)
+    state = yield* openParent(journal, state)
+    const v1 = ProposalKey.make('proposal:v1')
+    const v2 = ProposalKey.make('proposal:v2')
+    const v3 = ProposalKey.make('proposal:v3')
+    state = yield* pendingContract(journal, state, v1)
+    state = (yield* reviewContract(journal, state, v1)).state
+    state = yield* finishPart(journal, state, firstPart)
+    state = yield* pendingContract(journal, state, v2)
+    state = (yield* reviewContract(journal, state, v2)).state
+    state = (yield* recordTaskCommands(journal, firstPart, state.read, [])).state
+    state = (yield* startChild(journal, state, firstPart, session, 'Review')).state
+    const assigned = state.tasks.get(firstPart)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned recheck child')
+
+    state = yield* pendingContract(journal, state, v3)
+    const pending = state.proposals.get(v3)
+    if (pending?.phase._tag !== 'Reviewing' || pending.phase.assignment._tag !== 'Assigned')
+      throw new Error('Expected the superseding contract review')
+    const area = runArea(directory)
+    mkdirSync(area, { recursive: true })
+    const childRun = '7'.repeat(32)
+    writeFileSync(join(area, childRun + '.json'), JSON.stringify(reviewRecord(
+      childRun, assigned.assignment.queuedIn, { _tag: 'Task', key: firstPart },
+    )))
+    const staffPane = session.key.slice('session:'.length)
+    const mux = bootPane(directory, childRun)
+    const db = new Database(join(path, 'journal.db'))
+    try {
+      const startedStaff = mux('new-session', '-d', '-s', 'boot-' + staffPane, 'sleep 90')
+      if (startedStaff.exitCode !== 0) throw new Error('Could not start the fake staff pane')
+      const runs = projectRuns(directory, journal, {}, undefined, withStaffBrief)
+      const before = state.read
+      db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
+      const failed = yield* Effect.result(submit(journal, {
+        read: before, line: 'Proposal', key: pending.key, move: 'review',
+        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+      }).pipe(
+        Effect.provideService(Authority, {
+          actor: Effect.succeed({
+            _tag: 'Review' as const, session, line: 'Proposal' as const,
+            key: pending.key, queuedIn: pending.phase.assignment.queuedIn,
+          }),
+        }),
+        Effect.provideService(CommitSubmission, runs.commitSubmission),
+      ))
+      expect(failed._tag).toBe('Failure')
+      expect(observeBootstrap(directory, childRun)).toBe('ended')
+      expect(yield* journal.eventsAfter(before)).toEqual([])
+      const taskRuns = runRecords(directory).filter(({ record }) =>
+        record._tag === 'Review' && record.line._tag === 'Task')
+      expect(taskRuns.map(({ record }) => [record.line.key, record.queuedIn])).toEqual([
+        [firstPart, assigned.assignment.queuedIn],
+      ])
+      expect(taskRuns[0]!.key).not.toBe(childRun)
+      expect(observeBootstrap(directory, taskRuns[0]!.key)).toBe('live')
+      expect(existsSync(stopArea(directory)) ? readdirSync(stopArea(directory)) : []).toEqual([])
+      expect((yield* readOpenProject(journal)).tasks.get(firstPart)?.phase).toMatchObject({
+        _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn: assigned.assignment.queuedIn },
+      })
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS interrupted')
+      db.close()
+      mux('kill-server')
+    }
+  })))), 60_000)
