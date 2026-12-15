@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { projectOnboard } from '../../adapters/cli/commands/project.ts'
-import { Authority, type AuthenticatedActor } from '../../core/actions/project.ts'
+import { Authority, StaffProbe, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
@@ -8,7 +8,7 @@ import { staffedIn,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
-import { startSession, host, pipeline, session, staff } from './project.probe.ts'
+import { pretrialInput, staffProbe, startSession, host, pipeline, session, staff } from './project.probe.ts'
 import { ownerAuthority } from './question.probe.ts'
 
 export const direction = Schema.decodeUnknownSync(Direction)({
@@ -108,8 +108,9 @@ export const evidence = (
 export const cliProposal = (
   journal: Journal, project: Project, input: unknown, auth: AuthenticatedActor = ownerAuthority,
   review?: Parameters<typeof projectOnboard>[3],
-) => projectOnboard(journal, project.read, Bun.YAML.stringify(input), review).pipe(
+) => projectOnboard(journal, project.read, Bun.YAML.stringify(pretrialInput(input)), review).pipe(
   Effect.provideService(Authority, { actor: Effect.succeed(auth) }),
+  Effect.provideService(StaffProbe, staffProbe),
 )
 export const proposeStaffing = (
   journal: Journal, project: Project, plan: StaffingPlan, key: Of<typeof ProposalKey>,

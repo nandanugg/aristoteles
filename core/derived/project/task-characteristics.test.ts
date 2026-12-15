@@ -43,6 +43,7 @@ const makeStaff = (
   _tag: 'Staff', key, name, roles, model, launch: 'agent',
   subagents: { _tag: 'Present', count: SubagentCount.make(1), model: subagentModel, roles: subagentRoles },
   why: 'Checks one model.', subscription: subscription.key,
+  checks: [{ _tag: 'Started' }],
 })
 
 const planFor = (models: Models): StaffingPlan => {

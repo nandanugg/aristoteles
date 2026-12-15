@@ -257,6 +257,7 @@ export const fixtureFor = (project: ProjectType) => {
     _tag: 'Staff', key: 'staff:review', name: 'Reviewer', model: 'test-model',
     launch: 'agent', subagents: { _tag: 'None' }, roles: ['role:review'],
     subscription: 'subscription:local', why: 'Read the evidence',
+    checks: [{ _tag: 'Started' }],
   }
   const baseGuidance = new Map(guidanceOfProject(project))
   const addReviewStaff = (value: Encoded, guidance: Map<Of<typeof Name>, any>) => {
