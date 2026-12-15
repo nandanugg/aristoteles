@@ -6,7 +6,7 @@ import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   CommandOutcome, ContractText, Direction, LiveSession, ProposalKey, ReadPosition, StaffKey, StaffSessionKey, TaskKey,
-  acceptedContract, staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project,
+  acceptedContract, applicableContract, staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { fold } from './project.ts'
@@ -432,4 +432,137 @@ test('starting a Parallel part via Task.next succeeds while a newer contract ver
       attempt: { contract: { _tag: 'Present', version: { value: { promises: promises('v1') } } } },
     })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(started.state)
+  })))))
+
+const breakFirst = TaskKey.make('task:break-first')
+const breakSecond = TaskKey.make('task:break-second')
+const brokenPromiseQuote = {
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7' },
+} as const
+const otherBrokenPromiseQuote = {
+  ...brokenPromiseQuote,
+  observed: { ...brokenPromiseQuote.observed, file: 'break-first.txt' },
+} as const
+
+const raiseBrokenPromises = (journal: Journal) => Effect.gen(function* () {
+  let project = yield* projectFor(journal)
+  project = yield* openParent(journal, project, parentKey, plan(part('break-first'), part('break-second')))
+  project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1', makerSession)
+  project = yield* finishPart(journal, project, breakFirst, 'break-first.txt')
+  project = yield* finishPart(journal, project, breakSecond, 'break-second.txt')
+  if (project.tasks.get(parentKey)?.phase._tag !== 'Reviewing') throw new Error('Expected parent to enter Reviewing')
+  const assigned = yield* startChild(journal, project, parentKey, session, 'Review')
+  const broken = promises('v1')[0]!
+  const raised = yield* submitReview(journal, assigned.state, parentKey, {
+    outcomes: taskReviewCriteria(assigned.state, assigned.state.tasks.get(parentKey)!).map((criterion) =>
+      criterion._tag === 'Contract'
+        ? { _tag: 'Breaks' as const, criterion, evidence: criterion.text === broken ? brokenPromiseQuote : otherBrokenPromiseQuote }
+        : { _tag: 'Holds' as const, criterion, evidence: brokenPromiseQuote }),
+    findings: [],
+  })
+  return { raised, broken }
+})
+
+const acceptReplacementContract = (journal: Journal) => Effect.gen(function* () {
+  const { raised, broken } = yield* raiseBrokenPromises(journal)
+  const assessed = yield* staffInput(journal, {
+    ...taskLine(parentKey), read: raised.state.read, move: 'assess',
+    input: { missed: 'Guidance', why: 'The first promise was not kept.' },
+  })
+  const line = { line: 'Proposal', key: ProposalKey.make('proposal:contract-fix') } as const
+  const replacement = promises('replacement')
+  const submitted = yield* cliProposal(journal, assessed.state, {
+    ...line, move: 'submit', input: {
+      subject: { _tag: 'Contract', parent: parentKey },
+      value: { _tag: 'Contract', promises: replacement, basis: { _tag: 'None' } },
+    },
+  }, { _tag: 'Staff', session: makerSession })
+  const proposal = submitted.state.proposals.get(line.key)
+  if (!proposal) throw new Error('Missing replacement contract')
+  const review = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
+  const phase = review.state.proposals.get(line.key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
+  const accepted = yield* cliProposal(journal, review.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
+  return { review, accepted, broken, replacement }
+})
+
+test('a parent review breaking contract promises raises ContractWrong with retained BrokenPromise feedback', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { raised } = yield* raiseBrokenPromises(journal)
+    expect(raised.state.tasks.get(parentKey)?.phase).toMatchObject({
+      _tag: 'Raised', cause: { _tag: 'Work', reason: 'ContractWrong' },
+      retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise' } },
+    })
+  })))))
+
+test('accepting a replacement contract on a raised parent appends Task.applyFix returning it to Split', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { accepted } = yield* acceptReplacementContract(journal)
+    expect(accepted.following.map(({ line, from, move }) => [line, from, move]))
+      .toContainEqual(['Task', 'Raised', 'applyFix'])
+    expect(accepted.state.tasks.get(parentKey)?.phase).toMatchObject({
+      _tag: 'Split', feedback: { _tag: 'BrokenPromise' },
+    })
+  })))))
+
+test('folding a replacement contract acceptance without its required Task.applyFix companion is refused with WrongMove', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { review, accepted } = yield* acceptReplacementContract(journal)
+    expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state, journalGuidance(journal).snapshot()))))
+      .toMatchObject({ code: 'WrongMove' })
+  })))))
+
+test('applying a replacement contract returns each cited part via Done.back with its own broken promise text', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { accepted, broken } = yield* acceptReplacementContract(journal)
+    expect(accepted.state.tasks.get(breakSecond)?.phase).toMatchObject({
+      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] },
+    })
+    expect(accepted.state.tasks.get(breakFirst)?.phase).toMatchObject({
+      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', promises: [{ text: promises('v1')[1] }] },
+    })
+    expect(accepted.following).toContainEqual(expect.objectContaining({
+      key: breakFirst, from: 'Done', move: 'back', input: {
+        _tag: 'BrokenPromise', promises: [{ text: promises('v1')[1], evidence: otherBrokenPromiseQuote }],
+      },
+    }))
+    expect(accepted.following).toContainEqual(expect.objectContaining({
+      key: breakSecond, from: 'Done', move: 'back', input: {
+        _tag: 'BrokenPromise', promises: [{ text: broken, evidence: brokenPromiseQuote }],
+      },
+    }))
+  })))))
+
+test('accepting a replacement contract makes version 2 the parent’s applicable contract', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { accepted, replacement } = yield* acceptReplacementContract(journal)
+    const parent = accepted.state.tasks.get(parentKey)!
+    expect(Number(acceptedContract(accepted.state, parentKey)?.number)).toBe(2)
+    expect(JSON.stringify(acceptedContract(accepted.state, parentKey)?.value.promises)).toBe(JSON.stringify(replacement))
+    expect(JSON.stringify(applicableContract(accepted.state, parent, accepted.state.read)?.value.promises)).toBe(JSON.stringify(replacement))
+  })))))
+
+test('opening a replacement contract draft leaves acceptedContract on the previously accepted version', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* projectFor(journal)
+    project = yield* openParent(journal, project, parentKey, plan(part('pending-first'), part('pending-second')))
+    project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1', makerSession)
+    const before = acceptedContract(project, parentKey)
+    const drafted = yield* cliProposal(journal, project, {
+      line: 'Proposal', key: ProposalKey.make('proposal:contract-v2'), move: 'open',
+      input: {
+        subject: { _tag: 'Contract', parent: parentKey }, previous: { _tag: 'None' },
+        value: { _tag: 'Contract', promises: promises('v2'), basis: { _tag: 'None' } },
+      },
+    }, { _tag: 'Staff', session: makerSession })
+    expect(acceptedContract(drafted.state, parentKey)).toEqual(before)
   })))))
