@@ -186,7 +186,7 @@ for (const [mode, expected] of [
     })
     const runs = projectRuns(join(path, '..', '..'), journal, { T3CODE_HOME: home })
     const checked = yield* runs.sessions.check(session.key)
-    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual(expected)
+    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual([...expected])
     if (mode === 'reflect')
       expect(readFileSync(process.env.T3_STUB_SHOW, 'utf8')).toMatch(/aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
   })))))
