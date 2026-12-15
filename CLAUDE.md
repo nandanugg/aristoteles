@@ -106,9 +106,17 @@ declined act.
 - **Work.** The host opens a task, which is either Sent or Split. Staff take it (Working), report a
   result (ReadyToReview), and the engine records command outcomes. A fresh reviewer judges it
   (Done, or `back` with feedback). Split parents collect their parts' results.
-- **Runs and budget.** A root task with run facts carries a budget (tokens and minutes, each a
+- **Runs and budget.** A root task whose direction declares a `Run` carries a budget (tokens and minutes, each a
   `limitOf`), a concurrency limit and a basis (`src/domain/project/budget.ts`). A spent run raises
   `Budget`. Raising the limit is the owner's `addBudget`. A Working task is first asked to stop.
+- **Staff.** A staff member (`src/domain/project/staff.ts`) is one session on one model. Its roles
+  are its responsibilities, one staff member per role; subagents are an ability (count, model and
+  a subset of its own roles), never staff. The host tests a staff member before it enters
+  staffing: a staff check (`Started`, `Answered`, `Watched`, `Stopped`, `Metered`) is a recorded
+  fact, and staffing with no passed check is refused. Its optional `brief` is a custom
+  instruction printed into every session it starts. A working or reviewing session is told to
+  read and update `.aristoteles/characteristics/<own-model>-to-<other-model>/` before it
+  interacts with a different model (`adapters/words/project.ts`).
 - **Sessions.** A session goes Starting, then Live, then Paused or Ended. A Paused session holds its
   work. Work moves only after the session has Ended and its process has stopped.
 
@@ -155,7 +163,8 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
   end-user skill.
 - `docs/names.md`: the ruled vocabulary. `docs/principles.md`: the rules above.
   `DESIGN.md`: an implementation overview.
-- `test/`: integration, page, CLI and guide tests. Unit tests sit beside their code.
+- `test/`: end-to-end tests (one per page screen and per `work` command group) and the guide
+  checks. Unit tests sit beside their code; see Test layers.
 - `plan/`: private planning material. It is gitignored, and nothing under it may be tracked.
 
 ## Before you change anything
@@ -172,7 +181,12 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - **A record or event shape.** Bump `PROJECT_FORMAT` in `src/store/schema.ts`. The old format is
   refused and there is no migration.
 - **The page and the engine** share the types in `core/schema/project.ts`. A relayed act must
-  exist for every step the owner owes; a move the host cannot relay is a dead end.
+  exist for every step the owner owes; a move the host cannot relay is a dead end. The page is
+  view-only after onboarding: no form, no decision control, and a watch-only terminal. Its only
+  control is **Accept and activate** during onboarding.
+- **Text for people and for staff.** Text written for the owner is a `Summary` (`lead` and
+  `points`, in Minto's pyramid order); text written for staff is a `Brief`. Never put one where
+  the other belongs (`src/domain/project/values.ts`).
 - **Deleting code.** First list its features as replaced or not yet ported, and never drop an
   unported one. Delete replaced code together with its checks, mutants, fixtures and replays.
 - **Guides.** If you change what an end user does, update the topic in `guides/` and keep the
