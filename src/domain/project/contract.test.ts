@@ -77,7 +77,7 @@ const v2Promises = [
 
 const projectWithAcceptedAndDraftingContract = (): Project => Schema.decodeUnknownSync(Project)({
   owner: { _tag: 'Human' },
-  roles: { host: role('host'), pipeline: role('pipeline'), work: [] },
+  roles: { host: role('host'), pipeline: role('pipeline'), work: [], removed: [] },
   openedIn: 1,
   proposals: [
     {
