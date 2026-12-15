@@ -2,20 +2,26 @@ import { describe, expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { DateTime, Effect, Result, Schema } from 'effect'
 import { reportSessionUsage, observeSession, readOpenProject } from '../../actions/staff-session.ts'
-import { staffedIn, StoredEvent, Subscription, Timestamp, TokenCount, ReadPosition, Rationale, refuse,
-  StaffSessionKey, liveSession,
-  type EventNumber, type Of, type Project, type Subscription as SubscriptionValue,
-  Staff } from '../../schema/project.ts'
-import { applyEvent } from '../../state/project.ts'
-import type { Journal } from '../../services/project.ts'
 import {
-  host, open, owner, ownerInput, pipeline, session, staff, startSession, withJournal,
+  BudgetMinutes, ConcurrencyLimit, Direction, Label, staffedIn, StoredEvent, Subscription, TaskKey, Timestamp,
+  TokenCount, ReadPosition, Rationale, refuse, StaffSessionKey, liveSession,
+  type Budget, type EventNumber, type Of, type Project, type Subscription as SubscriptionValue,
+  Staff,
+} from '../../schema/project.ts'
+import { runOpenedAt, runSpentTokens } from '../../state/history.ts'
+import { applyEvent, foldWithHistory } from '../../state/project.ts'
+import { journalGuidance, type Journal } from '../../services/project.ts'
+import {
+  create, host, open, owner, ownerInput, pipeline, session, staff, staffInput, startFixtureSession,
+  startSession, withJournal,
 } from '../../../src/store/project.probe.ts'
+import { activateTasks, draftFor } from '../../../src/store/task.probe.ts'
+import { direction, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import { projectUsageWords } from '../../../adapters/cli/commands/project.ts'
 import { staffSessionOperations, type Sessions } from '../../../adapters/live/staff-session.ts'
 import { sessionUpdateWords } from '../../../adapters/words/project.ts'
 import { staffingRows } from './staff-rows.ts'
-import { estimateWords, usageEstimate, usageOf } from './usage.ts'
+import { estimateWords, runBudgetStatus, usageEstimate, usageOf } from './usage.ts'
 
 const subscription = (sessions: unknown, estimate: unknown): SubscriptionValue =>
   Schema.decodeUnknownSync(Subscription)({
@@ -380,5 +386,118 @@ describe('the staffing view’s usage derivation', () => {
         `Event ${ended.event.number} · Session ${session.key} · Ended · 777 tokens.`,
       ])
       expect(words.join('\n')).not.toContain('[object Object]')
+    })))))
+})
+
+const runDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction,
+  name: 'Meter the run',
+  summary: { lead: 'Work the items under one budget.', points: ['Each item is reported with its evidence.'] },
+  brief: 'Work each item the run names.',
+  standards: [],
+  labels: ['mode', 'Item'],
+  ...stagesAndRelations(direction, [
+    { name: 'Change set', role: direction.stages[0]!.role, brief: 'Name each item once.' },
+    { name: 'Work', role: direction.stages[0]!.role, brief: 'Do the item.' },
+  ]),
+})
+const modeLabel = Schema.decodeUnknownSync(Label)({ name: 'mode', value: 'Fast' })
+const itemLabel = (item: string) => Schema.decodeUnknownSync(Label)({ name: 'Item', value: item })
+const runPart = (task: Of<typeof TaskKey>, item: string) => ({
+  task, name: 'Item ' + item,
+  summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] },
+  brief: 'Do ' + item + '.', stage: 'Work',
+  reviewer: 'role:pipeline',
+  labels: [itemLabel(item)], artifact: { _tag: 'None' as const },
+  order: { _tag: 'Independent' as const }, why: 'One item.',
+})
+const runKey = TaskKey.make('task:run-budget')
+const itemA = TaskKey.make('task:item-a')
+const secondKey = TaskKey.make('task:second-run')
+const itemS = TaskKey.make('task:second-s')
+
+const budgetOf = (tokens: number, minutes?: number): Budget => ({
+  tokens: tokens === 0 ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: TokenCount.make(tokens) },
+  minutes: minutes === undefined ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
+})
+const runOf = (budget: Budget) => ({
+  _tag: 'Run' as const, basis: { _tag: 'None' as const }, budget, concurrency: ConcurrencyLimit.make(2),
+})
+
+const startedRunProject = (journal: Journal) => Effect.gen(function* () {
+  const created = yield* create(journal)
+  const started = yield* activateTasks(journal, created.state, runDirection)
+  return (yield* startFixtureSession(journal, started)).state
+})
+
+const openKeyedRun = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, budget: Budget,
+  parts: readonly ReturnType<typeof runPart>[],
+) => Effect.gen(function* () {
+  const { key: draftKey, ...draft } = draftFor(project, key)
+  return (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: project.read, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft, name: 'Metered run',
+      summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] },
+      brief: 'Work the items under a budget.',
+      labels: [modeLabel], artifact: { _tag: 'None' }, run: runOf(budget),
+      partition: { why: 'The run works the items.', reviewFit: 'One review reads them.', parts },
+    },
+  })).state
+})
+
+const activeSession = (project: Project) => {
+  const live = [...project.sessions.values()].find((held) => held._tag === 'Live')
+  if (!live || live._tag !== 'Live') throw new Error('No live session')
+  return live
+}
+
+describe('run budget metering', () => {
+  test('a session report charges only the run holding its task', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      let project = yield* startedRunProject(journal)
+      project = yield* openKeyedRun(journal, project, runKey, budgetOf(10), [runPart(itemA, 'A')])
+      project = yield* openKeyedRun(journal, project, secondKey, budgetOf(0, 1), [runPart(itemS, 'S')])
+      project = (yield* staffInput(journal, { line: 'Task', key: itemA, read: project.read, move: 'next', input: {} })).state
+      const reported = (yield* observeSession(journal, project, activeSession(project).key, 'Paused',
+        { _tag: 'Reported', tokens: TokenCount.make(100) })).state
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
+      if (folded._tag === 'Failure') throw new Error('The journal did not fold')
+      expect(runSpentTokens(folded.success.history, runKey)).toEqual(TokenCount.make(100))
+      expect(runSpentTokens(folded.success.history, secondKey)).toEqual(TokenCount.make(0))
+      expect(runBudgetStatus(reported, reported.tasks.get(runKey)!, events, undefined, folded.success.history).used.tokens)
+        .toEqual(TokenCount.make(100))
+      expect(runBudgetStatus(reported, reported.tasks.get(secondKey)!, events, undefined, folded.success.history).used.tokens)
+        .toEqual(TokenCount.make(0))
+    })))))
+
+  test('a session report exceeding a split run’s token budget raises the run', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      let project = yield* startedRunProject(journal)
+      project = yield* openKeyedRun(journal, project, runKey, budgetOf(10), [runPart(itemA, 'A')])
+      project = yield* openKeyedRun(journal, project, secondKey, budgetOf(0, 1), [runPart(itemS, 'S')])
+      project = (yield* staffInput(journal, { line: 'Task', key: itemA, read: project.read, move: 'next', input: {} })).state
+      const reported = (yield* observeSession(journal, project, activeSession(project).key, 'Paused',
+        { _tag: 'Reported', tokens: TokenCount.make(100) })).state
+      expect(reported.tasks.get(runKey)?.phase._tag).toBe('Raised')
+      expect(reported.tasks.get(secondKey)?.phase._tag).not.toBe('Raised')
+    })))))
+
+  test('the run’s wall time starts at its opening event', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      let project = yield* startedRunProject(journal)
+      project = yield* openKeyedRun(journal, project, runKey, budgetOf(10), [runPart(itemA, 'A')])
+      const root = project.tasks.get(runKey)!
+      expect('at' in root).toBe(false)
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
+      if (folded._tag === 'Failure') throw new Error('The journal did not fold')
+      const opened = events.find((event) => event.line === 'Task' && event.key === runKey && event.from === null)
+      expect(runOpenedAt(folded.success.history, runKey)).toEqual(opened?.at)
     })))))
 })

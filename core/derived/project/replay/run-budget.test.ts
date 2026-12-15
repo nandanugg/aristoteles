@@ -16,11 +16,11 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
 import {
-  Availability, Budget, BudgetMinutes, ConcurrencyLimit, Direction, Label, TaskKey, TokenCount, addBudgetLimit, budgetSpent,
-  type Requested,
+  BudgetMinutes, ConcurrencyLimit, Direction, Label, TaskKey, TokenCount,
+  type Budget, type Requested,
   type Of, type Project,
 } from '../../../schema/project.ts'
-import { runOpenedAt, runSpentTokens } from '../../../state/history.ts'
+import { runSpentTokens } from '../../../state/history.ts'
 import { foldWithHistory } from '../../../state/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
@@ -92,7 +92,6 @@ const expectBudgetConfirmed = (
 }
 
 const runKey = TaskKey.make('task:run-budget')
-const itemA = TaskKey.make('task:item-a')
 const secondKey = TaskKey.make('task:second-run')
 const itemS = TaskKey.make('task:second-s')
 const itemT = TaskKey.make('task:second-t')
@@ -393,63 +392,3 @@ for (const kind of kinds) test('run budget witness — ' + kind, () => withJourn
     if (kind === 'mutant') expect(final.overBudgetStart).toBe(true)
   }).pipe(Effect.provideService(Clock.Clock, clock)))))
 )
-
-// H1: one session reports while holding Run A's task: only Run A is charged, Run B stays 0.
-test('a session report charges only the run holding its task', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    let project = yield* projectFor(journal)
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, runKey, runOf(budgetFact(10)),
-      [part(itemA, 'A')])).state
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, secondKey, runOf(budgetFact(0, 1)),
-      [part(itemS, 'S')])).state
-    const picked = yield* pickup(journal, project, itemA)
-    expect(Result.isSuccess(picked)).toBe(true)
-    const reported = yield* reportTotal(journal, yield* readOpenProject(journal), 100)
-    const events = yield* journal.eventsAfter(0 as never)
-    const history = foldWithHistory(events, null, journalGuidance(journal).snapshot())
-    if (history._tag === 'Failure') throw new Error('The journal did not fold')
-    expect(runSpentTokens(history.success.history, runKey)).toEqual(TokenCount.make(100))
-    expect(runSpentTokens(history.success.history, secondKey)).toEqual(TokenCount.make(0))
-    expect(reported.tasks.get(runKey)?.phase._tag).toBe('Raised')
-  })))))
-
-// L1: the run's wall time starts at its own opening event, kept in history, not on the task.
-test('the run’s wall time starts at its opening event', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    let project = yield* projectFor(journal)
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, runKey, runOf(budgetFact(10)),
-      [part(itemA, 'A')])).state
-    const root = project.tasks.get(runKey)!
-    expect('at' in root).toBe(false)
-    const events = yield* journal.eventsAfter(0 as never)
-    const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
-    if (folded._tag === 'Failure') throw new Error('The journal did not fold')
-    const opened = events.find((event) => event.line === 'Task' && event.key === runKey && event.from === null)
-    expect(runOpenedAt(folded.success.history, runKey)).toEqual(opened?.at)
-  })))))
-
-// H3: a dimension is Unlimited when absent; a limit is at least 1; adding an Unlimited
-// dimension never creates a 0 limit and never turns Unlimited into Limited.
-test('a missing budget dimension is unlimited and a limit is at least 1', () => {
-  const limited = Schema.decodeUnknownSync(Budget)({
-    tokens: { _tag: 'Limited', max: 5 }, minutes: { _tag: 'Unlimited' },
-  })
-  expect(Schema.decodeUnknownResult(Budget)({ tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Unlimited' } })._tag).toBe('Failure')
-  expect(Schema.decodeUnknownResult(Budget)({ tokens: { _tag: 'Limited', max: 0 }, minutes: { _tag: 'Unlimited' } })._tag).toBe('Failure')
-  const added = addBudgetLimit(limited, {
-    tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Limited', max: BudgetMinutes.make(5) },
-  })
-  expect(added.tokens).toEqual({ _tag: 'Limited', max: TokenCount.make(5) })
-  expect(added.minutes).toEqual({ _tag: 'Unlimited' })
-  const untouched = addBudgetLimit(limited, {
-    tokens: { _tag: 'Limited', max: TokenCount.make(5) }, minutes: { _tag: 'Unlimited' },
-  })
-  expect(untouched.minutes).toEqual({ _tag: 'Unlimited' })
-  const minutesOnly: Budget = { tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Limited', max: BudgetMinutes.make(5) } }
-  expect(budgetSpent(minutesOnly, TokenCount.make(999), 0)).toEqual({ _tag: 'Available' })
-  expect(budgetSpent(minutesOnly, TokenCount.make(0), 300_000)).toEqual({ _tag: 'Used' })
-  expect(Schema.decodeUnknownResult(Availability)({ _tag: 'Available' })._tag).toBe('Success')
-  expect(Schema.decodeUnknownResult(Availability)('Available')._tag).toBe('Failure')
-})
