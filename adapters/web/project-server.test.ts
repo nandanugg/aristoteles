@@ -312,3 +312,27 @@ test('a killed CLI runner releases its command guard and the page runs the captu
     mux('kill-server')
   }
 }))
+
+test('dropping a started ReadyToReview task over HTTP without a finding returns 400 InvalidEvidence', () => withJournal(async (path) => {
+  const dir = dirname(dirname(path))
+  const read = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal)
+    const reported = yield* staffInput(journal, {
+      line: 'Task', key: taskKey, read: working.state.read, move: 'next',
+      input: { attempt: 1, answer: 'The artifact already stands.' },
+    })
+    return reported.state.read
+  })))
+  fixturesUnderGit(dir)
+  const server = await startTestServer(path, {}, 0)
+  try {
+    const response = await fetch(new URL('api/project/submissions', server.url), {
+      method: 'POST',
+      headers: { origin: server.url.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ read, line: 'Task', key: taskKey, move: 'drop', input: { why: 'The result is enough.' } }),
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'InvalidEvidence' })
+  } finally { server.stop() }
+}))

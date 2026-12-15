@@ -12,9 +12,9 @@ import type { Journal } from '../services/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal,
 } from '../../src/store/project.probe.ts'
-import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { minorRisk, cliProposal, direction, evidence, settingsValue, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
+  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
 import { sharedStaffing, maker } from '../../src/store/staff-session.probe.ts'
 
@@ -333,5 +333,218 @@ test('dropping a Brief-raised task whose raise carried a finding preserves that 
       _tag: 'Dropped', found: { _tag: 'Partly' }, lastAttempt: { _tag: 'Attempted', number: 1 },
     })
     expect(unsettledAttempt(settled)).toBeUndefined()
+  })))),
+)
+
+const crashedToSent = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const ended = (yield* observeSession(journal, working, session.key, 'Ended')).state
+  const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
+  const started = (yield* startSession(journal, ended, {
+    key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(ended),
+  })).state
+  return { project: started, replacement: liveSessionOf(started, replacementKey) }
+})
+
+const crashedThenPickedUp = (journal: Journal) => Effect.gen(function* () {
+  const { project, replacement } = yield* crashedToSent(journal)
+  const picked = (yield* staffInput(journal, {
+    line: 'Task', key: taskKey, read: project.read, move: 'next', input: {},
+  }, replacement)).state
+  return { project: picked, replacement }
+})
+
+const readyToReviewTask = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  return (yield* staffInput(journal, {
+    line: 'Task', key: taskKey, read: working.read, move: 'next',
+    input: { attempt: 1, answer: 'The artifact already stands.' },
+  })).state
+})
+
+const unassignedReviewingTask = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const reported = (yield* staffInput(journal, resultInput(working.read))).state
+  return (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+})
+
+const raisedNoResultTask = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
+  return (yield* staffInput(journal, {
+    line: 'Task', key: taskKey, read: working.read, move: 'raise',
+    input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] },
+  })).state
+})
+
+const hostPart = (key: string) => ({
+  ...part(key, { _tag: 'Independent' }),
+  stage: 'host',
+  why: 'This part fits one attempt.',
+})
+
+const workingGrandchildWithInheritedAttempt = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const raised = (yield* staffInput(journal, {
+    line: 'Task', key: taskKey, read: working.read, move: 'raise',
+    input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] },
+  })).state
+  const first = (yield* ownerInput(journal, {
+    line: 'Task', key: taskKey, read: raised.read, move: 'split',
+    input: plan(hostPart('left'), hostPart('right')),
+  })).state
+  const live = liveSessionOf(first, session.key)
+  const nested = (yield* staffInput(journal, {
+    line: 'Task', key: TaskKey.make('task:left'), read: first.read, move: 'split',
+    input: plan(hostPart('deep-left'), hostPart('deep-right')),
+  }, live)).state
+  const deep = TaskKey.make('task:deep-left')
+  const picked = (yield* staffInput(journal, {
+    line: 'Task', key: deep, read: nested.read, move: 'next', input: {},
+  }, live)).state
+  return { project: picked, live, deep }
+})
+
+test('reporting a Working task after a crashed attempt with a valid finding commits result.found', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, replacement } = yield* crashedThenPickedUp(journal)
+    const committed = yield* staffInput(journal, {
+      line: 'Task', key: taskKey, read: project.read, move: 'next',
+      input: { attempt: 2, answer: 'Observed the earlier attempt.', found: finding('Finished') },
+    }, replacement)
+    expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', result: { found: { _tag: 'Finished', evidence: [artifactQuote] } },
+    })
+  })))),
+)
+
+test('raising a Working task after a crashed attempt with a valid finding commits Raised with that finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, replacement } = yield* crashedThenPickedUp(journal)
+    const committed = yield* staffInput(journal, {
+      line: 'Task', key: taskKey, read: project.read, move: 'raise',
+      input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: finding('Partly') },
+    }, replacement)
+    expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Raised', found: { _tag: 'Partly', evidence: [artifactQuote] },
+    })
+  })))),
+)
+
+test('raising a Sent task after an unsettled attempt without a finding fails with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, replacement } = yield* crashedToSent(journal)
+    const refused = yield* Effect.result(staffInput(journal, {
+      line: 'Task', key: taskKey, read: project.read, move: 'tooBig',
+      input: { reason: 'TooBig', why: 'This scope should be split.' },
+    }, replacement))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect((yield* readOpenProject(journal)).tasks.get(taskKey)?.phase._tag).toBe('Sent')
+  })))),
+)
+
+test('dropping a started ReadyToReview task without a finding fails with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const ready = yield* readyToReviewTask(journal)
+    const refused = yield* Effect.result(ownerInput(journal, {
+      line: 'Task', key: taskKey, read: ready.read, move: 'drop',
+      input: { why: 'The result is enough.' },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))),
+)
+
+test('dropping a started ReadyToReview task with a finding commits Dropped with observed Present', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const ready = yield* readyToReviewTask(journal)
+    const committed = yield* ownerInput(journal, {
+      line: 'Task', key: taskKey, read: ready.read, move: 'drop',
+      input: { why: 'The result is enough.', found: finding('Finished') },
+    })
+    expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', observed: { _tag: 'Present' }, found: { _tag: 'Finished', evidence: [artifactQuote] },
+    })
+  })))),
+)
+
+test('dropping a started Reviewing task without a finding fails with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const reviewing = yield* unassignedReviewingTask(journal)
+    const refused = yield* Effect.result(ownerInput(journal, {
+      line: 'Task', key: taskKey, read: reviewing.read, move: 'drop',
+      input: { why: 'The result is enough.' },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))),
+)
+
+test('dropping an unassigned Reviewing task with a finding commits Dropped with that finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const reviewing = yield* unassignedReviewingTask(journal)
+    const committed = yield* ownerInput(journal, {
+      line: 'Task', key: taskKey, read: reviewing.read, move: 'drop',
+      input: { why: 'The result is enough.', found: finding('NotStarted') },
+    })
+    expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', found: { _tag: 'NotStarted', evidence: [artifactQuote] },
+    })
+  })))),
+)
+
+test('dropping a Raised task with NoResult without a finding fails with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const raised = yield* raisedNoResultTask(journal)
+    const refused = yield* Effect.result(ownerInput(journal, {
+      line: 'Task', key: taskKey, read: raised.read, move: 'drop',
+      input: { why: 'This work is no longer needed.' },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))),
+)
+
+test('dropping a Raised task that retained NoResult with a finding commits Dropped with observed None', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const raised = yield* raisedNoResultTask(journal)
+    const committed = yield* ownerInput(journal, {
+      line: 'Task', key: taskKey, read: raised.read, move: 'drop',
+      input: { why: 'This work is no longer needed.', found: finding('Partly') },
+    })
+    expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', observed: { _tag: 'None' }, found: { _tag: 'Partly', evidence: [artifactQuote] },
+    })
+  })))),
+)
+
+test('reporting a grandchild task under an inherited unsettled attempt without a finding fails with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, live, deep } = yield* workingGrandchildWithInheritedAttempt(journal)
+    const refused = yield* Effect.result(staffInput(journal, {
+      line: 'Task', key: deep, read: project.read, move: 'next',
+      input: { attempt: 1, answer: 'Looks done.' },
+    }, live))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+  })))),
+)
+
+test('reporting a grandchild task under an inherited unsettled attempt with a finding commits result.found', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, live, deep } = yield* workingGrandchildWithInheritedAttempt(journal)
+    const committed = yield* staffInput(journal, {
+      line: 'Task', key: deep, read: project.read, move: 'next',
+      input: { attempt: 1, answer: 'Looks done.', found: finding('Finished') },
+    }, live)
+    expect(committed.state.tasks.get(deep)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', result: { found: { _tag: 'Finished', evidence: [artifactQuote] } },
+    })
   })))),
 )

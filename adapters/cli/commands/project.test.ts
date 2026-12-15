@@ -2,12 +2,31 @@ import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
+import { Authority } from '../../../core/actions/project.ts'
 import { observeSession, readOpenProject } from '../../../core/actions/staff-session.ts'
-import { AttemptNumber, Rationale, unsettledAttempt } from '../../../core/schema/project.ts'
-import { open, ownerInput, session, withJournal } from '../../../src/store/project.probe.ts'
+import { AttemptNumber, Rationale, StaffSessionKey, staffedIn, unsettledAttempt } from '../../../core/schema/project.ts'
+import type { Journal } from '../../../core/services/project.ts'
+import { open, ownerInput, session, staffInput, startSession, withJournal } from '../../../src/store/project.probe.ts'
 import { settingsValue } from '../../../src/store/proposal.probe.ts'
 import { artifactQuote, promptDirection, taskKey, toWorking } from '../../../src/store/task.probe.ts'
+import { projectReportCommand } from './project.ts'
 import { runProjectCli } from '../project.ts'
+
+const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
+
+const crashedThenPickedUp = (journal: Journal) => Effect.gen(function* () {
+  const working = yield* toWorking(journal)
+  const ended = yield* observeSession(journal, working.state, session.key, 'Ended')
+  const started = yield* startSession(journal, ended.state, {
+    key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(ended.state),
+  })
+  const replacement = started.state.sessions.get(replacementKey)
+  if (replacement?._tag !== 'Live') throw new Error('Expected a live replacement session')
+  const picked = yield* staffInput(journal, {
+    line: 'Task', key: taskKey, read: started.state.read, move: 'next', input: {},
+  }, replacement)
+  return { read: picked.state.read, replacement }
+})
 
 test('the CLI drop command with --file settles an unsettled dropped task and exits 0', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -39,5 +58,67 @@ test('the CLI drop command with --file settles an unsettled dropped task and exi
     const settled = after.tasks.get(taskKey)!
     expect(settled.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
     expect(unsettledAttempt(settled)).toBeUndefined()
+  }))),
+))
+
+test('projectReportCommand refuses task report YAML whose found omits evidence with InvalidInput', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { read, replacement } = yield* crashedThenPickedUp(journal)
+    const yaml = 'attempt: 2\nanswer: Observed the earlier attempt.\nfound:\n  _tag: Finished\n'
+    const refused = yield* Effect.result(projectReportCommand(journal, taskKey, read, yaml).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff' as const, session: replacement }) }),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+  }))),
+))
+
+test('projectReportCommand refuses Working-phase raise YAML whose found omits evidence with InvalidInput', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { read, replacement } = yield* crashedThenPickedUp(journal)
+    const yaml = [
+      'attempt: 2',
+      'reason: TooBig',
+      'evidence:',
+      '  - source: { _tag: None }',
+      '    observed: { _tag: Quote, file: output, lines: { first: 1, last: 1 }, text: "7" }',
+      'found:',
+      '  _tag: Partly',
+      '',
+    ].join('\n')
+    const refused = yield* Effect.result(projectReportCommand(journal, taskKey, read, yaml).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff' as const, session: replacement }) }),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+  }))),
+))
+
+test('the CLI drop command with --file on a started ReadyToReview task commits Dropped with the decoded finding', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const reported = (yield* staffInput(journal, {
+      line: 'Task', key: taskKey, read: working.read, move: 'next',
+      input: { attempt: 1, answer: 'The artifact already stands.' },
+    })).state
+    const dir = dirname(dirname(path))
+    const foundFile = join(dir, 'found.yaml')
+    writeFileSync(foundFile, Bun.YAML.stringify({ _tag: 'Finished', evidence: [artifactQuote] }))
+    const out: string[] = []
+    const err: string[] = []
+    const status = yield* Effect.promise(() => runProjectCli(
+      ['drop', taskKey, '--on=' + reported.read, '--why=The result is enough.', '--file=' + foundFile, '--noguide'],
+      {
+        cwd: dir, env: {}, isTTY: true,
+        out: (line) => out.push(line), err: (line) => err.push(line),
+      },
+    ))
+    expect(status).toBe(0)
+    expect(err).toEqual([])
+    const after = yield* readOpenProject(journal)
+    expect(after.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', found: { _tag: 'Finished', evidence: [artifactQuote] },
+    })
   }))),
 ))
