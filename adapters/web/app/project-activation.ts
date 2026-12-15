@@ -48,7 +48,7 @@ export const valueDetail = (value: ProposalValue) => {
   }
 }
 
-// The engine's approved set, or null when onboarding is still open or a picked value is
+// The engine's approved set, or null when onboarding is still open or a shared guidance value is
 // missing from the shared store. Null must stay visible: an empty list would show a project
 // with missing guidance as one that approved nothing.
 export const approvedVersions = (

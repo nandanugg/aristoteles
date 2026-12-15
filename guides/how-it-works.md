@@ -104,7 +104,7 @@ through review again.
 An onboarding proposal has no fresh child: the drafts wait for the owner on the page, or the
 owner tells the host what to change. Onboarding runs once per folder; the opening roles and
 staffing are seeded as folder guidance, and every later project in the folder opens straight to
-Active on the store's latest versions with no Pick list. The host drafts the direction, roles
+Active on the store's latest versions. The host drafts the direction, roles
 and any staffing change; nothing is accepted per step. The page's one control, **Accept and
 activate**, accepts every waiting onboarding draft and activates in one transaction. Artifacts
 and instruction files are approved implicitly with it. An in-conversation request is her send

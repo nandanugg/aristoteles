@@ -5,7 +5,7 @@ import { create, open, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks } from '../../src/store/task.probe.ts'
 import { approvedVersions } from './app/project-activation.ts'
 
-// A picked Direction or Staffing value that the shared store no longer holds is not an empty
+// A Direction or Staffing value that the shared store no longer holds is not an empty
 // approved set: the activation card names it as missing instead of drawing nothing.
 test('missing guidance reads as missing, not an empty approved set', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
