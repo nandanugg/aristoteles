@@ -95,3 +95,4 @@ refusedCommit	crash,partial execution	60	300
 pendingSettle	crash,partial execution	60	300
 subagentRoles	config changes,human intervention	60	300
 sessionCheck	human intervention,duplicate	120	600
+commandBasisStale	concurrency,config changes,timing	60	300
