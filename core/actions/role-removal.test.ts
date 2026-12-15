@@ -94,18 +94,28 @@ test('accepting a role removal moves the role to removed', () =>
     expect(responsibilityOf(removed.state, makerKey)).toBeUndefined()
   })))), 30_000)
 
-test('a role removal refuses Host, Pipeline and a role the project does not have active', () =>
+const attemptRemoval = (journal: Journal, project: Project, key: Of<typeof RoleKey>) =>
+  Effect.result(cliProposal(journal, project, {
+    line: 'Proposal', key: ProposalKey.make('proposal:remove-' + key.slice('role:'.length)), move: 'open',
+    input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: removalValue(key) },
+  }))
+
+test('a role removal refuses the Host and Pipeline roles', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
-    for (const key of [host.key, pipeline.key, RoleKey.make('role:missing')]) {
-      const value = removalValue(key)
-      const refused = yield* Effect.result(cliProposal(journal, active, {
-        line: 'Proposal', key: ProposalKey.make('proposal:remove-' + key.slice('role:'.length)), move: 'open',
-        input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
-      }))
-      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    for (const key of [host.key, pipeline.key]) {
+      expect(yield* attemptRemoval(journal, active, key))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     }
+  })))), 30_000)
+
+test('a role removal refuses a role the project does not have active', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* started(journal)
+    expect(yield* attemptRemoval(journal, active, RoleKey.make('role:missing')))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))), 30_000)
 
 test('a new root task to a removed role is refused InvalidInput', () =>
@@ -135,27 +145,44 @@ test('a new root task with a removed reviewer is refused InvalidInput', () =>
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('removed role')
   })))), 30_000)
 
-test('a new partition part naming a removed stage role or reviewer is refused InvalidInput', () =>
+const attemptPartition = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>,
+  part: (base: { readonly summary: unknown; readonly brief: unknown; readonly stage: Of<typeof Name> }) => unknown,
+) => Effect.gen(function* () {
+  const { key: _key, ...base } = draftFor(project, key, host, pipeline)
+  const input = Schema.decodeUnknownSync(TaskDraftWithPartition)({
+    ...base, partition: { why: 'Split.', reviewFit: 'Check both.', parts: [part(base)] },
+  })
+  return yield* Effect.result(sendTask(journal, key, project.read, input).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) })))
+})
+
+test('a new partition part naming a removed stage role is refused InvalidInput', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
     const removed = yield* removeRole(journal, active, makerKey)
-    const key = TaskKey.make('task:removed-partition')
-    const { key: _key, ...base } = draftFor(removed.state, key, host, pipeline)
-    const part = {
+    const refused = yield* attemptPartition(journal, removed.state, TaskKey.make('task:removed-part-role'), (base) => ({
       task: TaskKey.make('task:removed-part'), name: 'Make it', summary: base.summary, brief: base.brief,
       stage: Name.make('Make'), reviewer: pipeline.key, order: { _tag: 'Independent' as const },
       why: 'One part.', labels: [], artifact: { _tag: 'None' as const },
-    }
-    for (const parts of [[part], [{ ...part, stage: base.stage, reviewer: makerKey }]]) {
-      const input = Schema.decodeUnknownSync(TaskDraftWithPartition)({
-        ...base, partition: { why: 'Split.', reviewFit: 'Check both.', parts },
-      })
-      const refused = yield* Effect.result(sendTask(journal, key, removed.state.read, input).pipe(
-        Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) })))
-      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-      if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('removed role')
-    }
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('removed role')
+  })))), 30_000)
+
+test('a new partition part with a removed reviewer is refused InvalidInput', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* started(journal)
+    const removed = yield* removeRole(journal, active, makerKey)
+    const refused = yield* attemptPartition(journal, removed.state, TaskKey.make('task:removed-part-reviewer'), (base) => ({
+      task: TaskKey.make('task:removed-part'), name: 'Make it', summary: base.summary, brief: base.brief,
+      stage: base.stage, reviewer: makerKey, order: { _tag: 'Independent' as const },
+      why: 'One part.', labels: [], artifact: { _tag: 'None' as const },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('removed role')
   })))), 30_000)
 
 const removalInFolder = (pathA: string) => Effect.gen(function* () {
@@ -187,7 +214,7 @@ test('syncing another project applies the folder-wide role removal', () =>
 
 
 
-test('a role added by a Role proposal can be removed and added back by a new Role proposal with the same key', () =>
+test('a removed role can be added back by a new Role proposal with the same key', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
@@ -266,20 +293,30 @@ test('a removal proposal item is the Role item', () =>
     expect(proposalItem(proposal)).toEqual({ kind: 'Role', name: Name.make(String(makerKey)) })
   })))), 30_000)
 
-test('a role removal is Major and reviews by change size only', () =>
+const removalProposal = (journal: Journal, project: Project, key: Of<typeof ProposalKey>) => Effect.gen(function* () {
+  const opened = yield* cliProposal(journal, project, {
+    line: 'Proposal', key, move: 'open',
+    input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: removalValue(makerKey) },
+  })
+  const proposal = opened.state.proposals.get(key)
+  if (!proposal) throw new Error('Missing removal proposal')
+  return proposal
+})
+
+test('a role removal is Major', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const active = yield* started(journal)
-    const value = removalValue(makerKey)
-    const key = ProposalKey.make('proposal:remove-maker-major')
-    const opened = yield* cliProposal(journal, active, {
-      line: 'Proposal', key, move: 'open',
-      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
-    })
-    const proposal = opened.state.proposals.get(key)
-    if (!proposal) throw new Error('Missing removal proposal')
-    expect(proposalReviewRules('Removed')).toEqual([changeSizeReviewRule])
+    const proposal = yield* removalProposal(journal, active, ProposalKey.make('proposal:remove-maker-major'))
     expect(String(proposalChangeMajor(active, journalGuidance(journal).snapshot(), proposal))).toBe('A role is removed.')
+  })))), 30_000)
+
+test('a role removal reviews by change size only', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* started(journal)
+    yield* removalProposal(journal, active, ProposalKey.make('proposal:remove-maker-review'))
+    expect(proposalReviewRules('Removed')).toEqual([changeSizeReviewRule])
   })))), 30_000)
 
 test('the Roles decoder refuses a removed role in the wrong place', () => {
