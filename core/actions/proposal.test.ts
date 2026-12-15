@@ -633,3 +633,19 @@ test('a Drafting remove reads its subject from the proposal record', () => withJ
     expect(Result.getOrThrow(remove(baseKey)).proposals.get(baseKey)?.phase._tag).toBe('Removed')
   }))),
 ), 30_000)
+
+test('Resubmitting an onboarding proposal after the owner sends it back moves it directly to WaitingForOwner with review None', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const drafted = yield* cliProposal(journal, live.state, ask(), staffAuthorityOf())
+    const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
+    const returned = yield* cliProposal(journal, submitted.state,
+      { ...first, move: 'sendBack', input: { why: 'Say less.' } })
+    const again = yield* cliProposal(journal, returned.state, send(), staffAuthorityOf())
+    expect(again.state.proposals.get(first.key)?.phase).toMatchObject({
+      _tag: 'WaitingForOwner', review: { _tag: 'None' },
+    })
+  }))),
+), 30_000)

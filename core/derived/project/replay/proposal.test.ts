@@ -5,7 +5,7 @@ import { launchNextReview, type Reviews } from '../../../../adapters/live/propos
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence, majorRisk, minorRisk } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, evidence, majorRisk, minorRisk } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks } from '../../../../src/store/task.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../../../src/store/question.probe.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
@@ -22,38 +22,12 @@ const key = ProposalKey.make('proposal:document')
 const line = { line: 'Proposal', key } as const
 const second = { ...session, key: StaffSessionKey.make('session:2') }
 
-test('work proposal review is registered with all three witness fixtures', () => {
+test(`${check} is registered with its witness fixtures`, () => {
   expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain(check)
   expect(new Set(kinds.map((kind) => readTrace(join(fixtures, check + '-' + kind + '.itf.json.gz'), check, kind).modelRevision)).size).toBe(1)
 })
 
-test('an onboarding proposal reaches the owner with review None and no fresh child', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const opened = yield* create(journal)
-    const live = yield* startFixtureSession(journal, opened.state)
-    const draft = { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' as const }, previous: { _tag: 'None' as const }, value: direction } }
-    const openedProposal = yield* cliProposal(journal, live.state, draft, staffAuthorityOf())
-    const submitted = yield* cliProposal(journal, openedProposal.state,
-      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
-    expect(submitted.state.proposals.get(key)?.phase).toMatchObject({
-      _tag: 'WaitingForOwner', review: { _tag: 'None' },
-    })
-    expect(yield* launchNextReview(dirname(dirname(path)), journal, {
-      reconcile: () => Effect.void, open: () => Effect.void,
-    })).toBeNull()
-    // The owner sends it back; the next submit still waits direct with no review facts.
-    const returned = yield* cliProposal(journal, submitted.state,
-      { ...line, move: 'sendBack', input: { why: 'Say less.' } })
-    const again = yield* cliProposal(journal, returned.state,
-      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
-    expect(again.state.proposals.get(key)?.phase).toMatchObject({
-      _tag: 'WaitingForOwner', review: { _tag: 'None' },
-    })
-  }))),
-), 30_000)
-
-for (const kind of kinds) test('work proposal review — ' + kind, () => withJournal((path) =>
+for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
