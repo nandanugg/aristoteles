@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import {
-  Direction, Project, Proposal, ProposalKey, Rationale, RelayedAct, Role, Staff, Task, TaskEvent,
-  TaskKey, Timestamp, TokenCount, type Of,
+  Direction, Project, Proposal, ProposalEvent, ProposalKey, QuestionEvent, QuestionKey, Rationale, RelayedAct,
+  Role, Staff, Task, TaskEvent, TaskKey, Timestamp, TokenCount, type Of,
 } from '../../core/schema/project.ts'
 import { journalGuidance } from '../../core/services/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
@@ -11,8 +11,9 @@ import {
   actMoveWords, finishedTaskLineWords, finishedTimeWords, historyTimeWords, pipelineCardLabelWords,
   pipelineDiffFieldWords, pipelineDiffLabels, pipelineDiffMarkedWords, pipelineHeaderWords, pipelineRiskWords,
   pipelineStageWords, pipelineStandardFieldLabelWords, proposalStateWords, projectIntroductionWords,
-  recheckingWords, relayedActWords, sidebarAlertEventWords, sidebarHeadingWords, sidebarThemeOptions,
-  staffInstructionLabel, staffInstructionWords, staffLivenessCardWords, taskEventWords, taskFixWords, taskRaisedWaitsWords,
+  recheckingWords, relayedActWords, sessionUpdateWords, sidebarAlertEventWords, sidebarHeadingWords,
+  sidebarThemeOptions, staffInstructionLabel, staffInstructionWords, staffLivenessCardWords, taskEventWords,
+  taskFixWords, taskProblemWords, taskRaisedWaitsWords,
   tellHostWords, withStaffBrief, workCanvasQueuedMoreWords, workCanvasRemovedRoleWords,
   workCanvasWaitsForWords, workCanvasWorkingStackWords,
 } from './project.ts'
@@ -463,6 +464,44 @@ test('historyTimeWords formats an instant as HH:MM', () => {
   const at = Schema.decodeUnknownSync(Timestamp)(new Date(2026, 11, 15, 9, 5).toISOString())
   expect(historyTimeWords(at)).toBe('09:05')
 })
+
+test('session updates word a returned proposal with its reason', () => {
+  const event = Schema.decodeUnknownSync(ProposalEvent)({
+    number: 2, actor: { _tag: 'Human' }, read: 1, at: '2026-12-15T10:00:00.000Z',
+    line: 'Proposal', key: ProposalKey.make('proposal:direction'),
+    from: 'WaitingForOwner', move: 'sendBack', input: { why: 'Mention the local file.' },
+  })
+  expect(String(sessionUpdateWords(projectOf([]), session, event)))
+    .toBe('Event 2 · Proposal proposal:direction returned\nMention the local file.')
+})
+
+test('session updates word an answer with the question address and answer text', () => {
+  const owners = [
+    [{ _tag: 'Project' }, 'project/question:example'],
+    [{ _tag: 'Task', key: TaskKey.make('task:first') }, 'task:first/question:example'],
+    [{ _tag: 'Proposal', key: ProposalKey.make('proposal:staffing') }, 'proposal:staffing/question:example'],
+  ] as const
+  for (const [owner, address] of owners) {
+    const event = Schema.decodeUnknownSync(QuestionEvent)({
+      number: 2, actor: { _tag: 'Human' }, read: 1, at: '2026-12-15T10:00:00.000Z',
+      line: 'Question', owner, key: QuestionKey.make('question:example'),
+      from: 'Open', move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Use the local wording.' } },
+    })
+    const words = String(sessionUpdateWords(projectOf([]), session, event))
+    expect(words).toContain('Event 2 · Answer to ' + address)
+    expect(words).toContain('Use the local wording.')
+  }
+})
+
+for (const [reason, words] of [
+  ['Interference', 'something interfered with the work'],
+  ['Misses', 'the result missed the rule again'],
+] as const)
+  test('raised task problem words name ' + reason + ' in words', () => {
+    const task = leaf('task:raised', 'Raised work',
+      raisedTaskPhase({ _tag: 'Work', reason, evidence: [taskQuote] }))
+    expect(taskProblemWords(task)).toEqual([Rationale.make(words)])
+  })
 
 test('canvas wait wording names the owner or the acting role', () => {
   expect(workCanvasWaitsForWords(null)).toBe('Waits for you')

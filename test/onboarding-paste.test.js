@@ -1,6 +1,6 @@
 // The three-line paste prompt in the README still runs end to end: the host opens the project
 // from its own shell with its own staff card and the default Host and Pipeline roles, starts the
-// page, and the owner's first page is Set up -> Directions. No AI agent is launched.
+// page, and the owner's first page is Onboarding on the Directions step. No AI agent is launched.
 import { expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
