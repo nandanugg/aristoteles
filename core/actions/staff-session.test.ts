@@ -11,7 +11,7 @@ import { staffedIn,
 } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
-import { observeSession, readOpenProject, startChild } from './staff-session.ts'
+import { observeSession, readOpenProject, recordStaffCheck, startChild } from './staff-session.ts'
 
 const address = session.key
 const rejected = (code: string) => ({ _tag: 'Failure', failure: { code } })
@@ -143,5 +143,22 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
       retryCount: 0, phase: { _tag: 'Working', attempt: { number: 2, actor: { key: continued.key } } },
     })
     expect(yield* Effect.result(begin(journal, latest.read))).toMatchObject(rejected('RetiredSession'))
+  }))),
+))
+
+test('recordStaffCheck returns null without appending an event when the check tag is already recorded', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startSession(journal, opened.state, {
+      key: session.key, staff: session.staff, address: session.address, staffedIn: staffedIn(opened.state),
+    })
+    const first = yield* recordStaffCheck(journal, live.state, session.key, { _tag: 'Metered' })
+    expect(first?.event).toMatchObject({
+      line: 'Session', key: session.key, from: 'Live', move: 'check', input: { check: { _tag: 'Metered' } },
+    })
+    const readBefore = first!.state.read
+    expect(yield* recordStaffCheck(journal, first!.state, session.key, { _tag: 'Metered' })).toBeNull()
+    expect(yield* journal.eventsAfter(readBefore)).toEqual([])
   }))),
 ))
