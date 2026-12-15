@@ -66,24 +66,26 @@ const checkOrder: readonly Of<typeof StaffCheck>[] = [
   { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
 ]
 const recordedChecks = (
-  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
+  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey> | Staff,
 ): ReadonlySet<Of<typeof StaffCheck>['_tag']> => {
-  const recorded = new Set((staffByKey(project, staff)?.checks ?? []).map(({ _tag }) => _tag))
+  const key = typeof staff === 'string' ? staff : staff.key
+  const stored = typeof staff === 'string' ? staffByKey(project, staff)?.checks ?? [] : staff.checks
+  const recorded = new Set(stored.map(({ _tag }) => _tag))
   for (const event of events) {
     if (event.line !== 'Session' || event.move !== 'check') continue
-    if (project.sessions.get(event.key)?.staff !== staff) continue
+    if (project.sessions.get(event.key)?.staff !== key) continue
     recorded.add(event.input.check._tag)
   }
   return recorded
 }
 export const staffCheckFacts = (
-  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
+  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey> | Staff,
 ): readonly Of<typeof StaffCheck>[] => {
   const recorded = recordedChecks(project, events, staff)
   return checkOrder.filter(({ _tag }) => recorded.has(_tag))
 }
 export const staffCheckOpen = (
-  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
+  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey> | Staff,
 ): readonly Of<typeof StaffCheck>[] => {
   const recorded = recordedChecks(project, events, staff)
   return checkOrder.filter(({ _tag }) => !recorded.has(_tag))
