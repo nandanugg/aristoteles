@@ -1,16 +1,24 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import {
-  Proposal, ProposalKey, Rationale, RelayedAct, TokenCount, TaskKey, Staff,
+  Direction, Proposal, ProposalKey, Rationale, RelayedAct, TokenCount, TaskKey, Staff,
+  type Of, type Project,
 } from '../../core/schema/project.ts'
-import { journalGuidance } from '../../core/services/project.ts'
-import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { journalGuidance, type Journal } from '../../core/services/project.ts'
+import { Authority, submit } from '../../core/actions/project.ts'
+import { readOpenProject, startChild } from '../../core/actions/staff-session.ts'
+import { recordTaskCommands } from '../../core/actions/task.ts'
 import {
-  actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, staffInstructionLabel,
-  staffInstructionWords, tellHostWords, withStaffBrief,
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startFixtureSession, withJournal,
+} from '../../src/store/project.probe.ts'
+import {
+  actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, sessionUpdateWords,
+  staffInstructionLabel, staffInstructionWords, tellHostWords, withStaffBrief,
 } from './project.ts'
-import { direction } from '../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
+} from '../../src/store/task.probe.ts'
 
 const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
   key: 'proposal:review', subject: { _tag: 'Onboarding', value: direction },
@@ -103,3 +111,127 @@ test('relayed act words name every new move and state the applied event without 
   expect(words).not.toContain('Risk')
   expect(words).not.toContain('Asked')
 })
+
+const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
+const reviewDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction, standards: [],
+  ...stagesAndRelations(direction, ['First', 'Second'].map((name) => ({ name, role: direction.stages[0]!.role }))),
+})
+const reviewPart = (key: string) => ({
+  task: TaskKey.make('task:' + key),
+  name: 'Part ' + key,
+  summary: { lead: 'Complete the part.', points: ['It fits one attempt.'] },
+  brief: 'Complete the part.',
+  stage: 'First',
+  reviewer: 'role:pipeline',
+  order: { _tag: 'Independent' as const },
+  why: 'This part fits one attempt.',
+  labels: [],
+  artifact: { _tag: 'None' as const },
+})
+const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
+  const live = project.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+  const line = { line: 'Task' as const, key }
+  const working = (yield* staffInput(journal, { ...line, read: project.read, move: 'next', input: {} }, live)).state
+  const reported = (yield* staffInput(journal, {
+    ...line, read: working.read, move: 'next',
+    input: {
+      attempt: 1, answer: 'Result',
+      files: [{
+        path: String(key) + '.txt',
+        image: { _tag: 'Present' as const, contents: '7' },
+        changed: [{ first: 1, last: 1 }],
+      }],
+    },
+  }, live)).state
+  const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const review = (yield* startChild(journal, ready, key, live, 'Review')).state
+  return (yield* submit(journal, {
+    ...line, read: review.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+  }).pipe(Effect.provideService(Authority, {
+    actor: Effect.succeed(reviewAs(review, line, live)),
+  }))).state
+})
+const parentReviewDrop = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  let project = yield* activateTasks(journal, opened.state, reviewDirection)
+  const parentKey = TaskKey.make('task:review-parent')
+  const { key, ...draft } = draftFor(project, parentKey, host, pipeline)
+  project = (yield* ownerInput(journal, {
+    read: project.read, line: 'Task', key, move: 'open',
+    input: {
+      _tag: 'Partition', ...draft,
+      partition: {
+        why: 'Separate the work by purpose.',
+        reviewFit: 'The handoff can be reviewed in one pass.',
+        parts: [reviewPart('review-first'), reviewPart('review-second')],
+      },
+    },
+  })).state
+  project = yield* finishPart(journal, project, TaskKey.make('task:review-first'))
+  project = yield* finishPart(journal, project, TaskKey.make('task:review-second'))
+  const collected = project.tasks.get(parentKey)?.phase
+  if (collected?._tag !== 'Reviewing') throw new Error('Expected the collected parent review')
+  const live = project.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+  if (collected.assignment._tag !== 'Assigned')
+    project = (yield* startChild(journal, project, parentKey, live, 'Review')).state
+  const actor = reviewAs(project, { line: 'Task', key: parentKey }, live)
+  const before = project.read
+  const requested = (yield* ownerInput(journal, {
+    read: before, line: 'Task', key: parentKey, move: 'drop',
+    input: { why: 'The parent review is no longer needed.' },
+  })).state
+  const drop = (yield* journal.eventsAfter(before)).find((event) =>
+    event.line === 'Task' && event.key === parentKey && event.move === 'drop')
+  if (drop === undefined) throw new Error('Missing the parent drop event')
+  return { requested, live, parentKey, actor, drop }
+})
+
+test('sessionUpdateWords renders a parent Reviewing drop event as drop requested while the task is Requested', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { requested, live, drop } = yield* parentReviewDrop(journal)
+    const words = String(sessionUpdateWords(requested, live, drop))
+    expect(words).toContain('drop requested')
+    expect(words).not.toContain('drop recorded')
+  })))),
+)
+
+test('sessionUpdateWords renders a parent Reviewing drop event as drop requested after stopped confirmation lands Dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { requested, live, parentKey, actor, drop } = yield* parentReviewDrop(journal)
+    const stopped = (yield* submit(journal, {
+      read: requested.read, line: 'Task', key: parentKey, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: actor.queuedIn, found: finding('Finished') },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
+    const words = String(sessionUpdateWords(stopped, live, drop))
+    expect(words).toContain('drop requested')
+    expect(words).not.toContain('drop recorded')
+  })))),
+)
+
+test('sessionUpdateWords renders a leaf Reviewing drop event as drop recorded', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const live = working.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live, 'Review')).state
+    const before = assigned.read
+    const dropped = (yield* ownerInput(journal, {
+      line: 'Task', key: taskKey, read: before, move: 'drop',
+      input: { why: 'The leaf review is no longer needed.', found: finding('Finished') },
+    })).state
+    const drop = (yield* journal.eventsAfter(before)).find((event) =>
+      event.line === 'Task' && event.key === taskKey && event.move === 'drop')
+    if (drop === undefined) throw new Error('Missing the leaf drop event')
+    const words = String(sessionUpdateWords(dropped, live, drop))
+    expect(words).toContain('drop recorded')
+    expect(words).not.toContain('drop requested')
+  })))),
+)

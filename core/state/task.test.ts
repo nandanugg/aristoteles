@@ -1,19 +1,21 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { recordTaskCommands } from '../actions/task.ts'
-import { startChild } from '../actions/staff-session.ts'
+import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ContractText, Direction, LiveSession, ProposalKey, Rationale, StaffKey, StaffSessionKey, TaskKey,
-  staffedIn, taskPromptCriteria, type Of, type Project,
+  ContractText, Direction, LiveSession, PartOrder, ProposalKey, Rationale, StaffKey, StaffSessionKey, TaskKey,
+  staffedIn, taskPromptCriteria, unsettledAttempt, type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import {
-  open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal,
 } from '../../src/store/project.probe.ts'
 import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
-import { activateTasks, draftFor, reviewAs } from '../../src/store/task.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
+} from '../../src/store/task.probe.ts'
 import { sharedStaffing, maker } from '../../src/store/staff-session.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
@@ -22,8 +24,18 @@ const stages = ['Plan the change', 'Make the change', 'Check the result'] as con
 const makerSession = Schema.decodeUnknownSync(LiveSession)({
   ...session, key: StaffSessionKey.make('session:' + '2'.repeat(32)), staff: StaffKey.make('staff:other'),
 })
+const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
+const hostDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction, standards: [],
+  ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
+})
+const liveSessionOf = (project: Project, key: Of<typeof StaffSessionKey>) => {
+  const found = project.sessions.get(key)
+  if (found?._tag !== 'Live') throw new Error('Expected a live session')
+  return found
+}
 
-const part = (key: string) => ({
+const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Parallel' }) => ({
   task: TaskKey.make('task:' + key),
   name: 'Part ' + key,
   summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
@@ -32,7 +44,7 @@ const part = (key: string) => ({
   labels: [],
   artifact: { _tag: 'None' as const },
   stage: 'Plan the change',
-  order: { _tag: 'Parallel' as const },
+  order,
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
 type Part = ReturnType<typeof part>
@@ -40,6 +52,19 @@ const plan = (...parts: readonly Part[]) => ({
   why: 'Run the independent parts together.',
   reviewFit: 'The handoff fits one review.',
   parts,
+})
+const hostProject = (journal: Journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  return yield* activateTasks(journal, opened.state, hostDirection)
+})
+const openHostParent = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, partition: ReturnType<typeof plan>,
+) => Effect.gen(function* () {
+  const { key: draftKey, ...draft } = draftFor(project, key, host, pipeline)
+  return (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: project.read, move: 'open',
+    input: { _tag: 'Partition', ...draft, partition },
+  })).state
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
@@ -150,3 +175,163 @@ test('after the parent’s replacement contract is accepted, the owner can settl
     })
     expect(taken.state.tasks.get(firstPart)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Owner' } })
   })))))
+
+const inheritedSentChild = (journal: Journal) => Effect.gen(function* () {
+  let project = yield* hostProject(journal)
+  const live = liveSessionOf(project, session.key)
+  const first = TaskKey.make('task:inh-first')
+  project = yield* openHostParent(journal, project, TaskKey.make('task:inh-parent'), plan(
+    part('inh-first', { _tag: 'Independent' }),
+    part('inh-second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
+  ))
+  project = (yield* staffInput(journal, { read: project.read, line: 'Task', key: first, move: 'next', input: {} }, live)).state
+  project = (yield* staffInput(journal, {
+    read: project.read, line: 'Task', key: first, move: 'raise',
+    input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] },
+  }, live)).state
+  project = (yield* staffInput(journal, {
+    read: project.read, line: 'Task', key: first, move: 'split',
+    input: plan(part('inh-left', { _tag: 'Independent' }), part('inh-right', { _tag: 'Independent' })),
+  }, live)).state
+  return { project, live, left: TaskKey.make('task:inh-left') }
+})
+
+const assignedParentReview = (journal: Journal) => Effect.gen(function* () {
+  let project = yield* hostProject(journal)
+  const reviewParent = TaskKey.make('task:review-parent')
+  project = yield* openHostParent(journal, project, reviewParent, plan(
+    part('review-first', { _tag: 'Independent' }),
+    part('review-second', { _tag: 'Independent' }),
+  ))
+  project = yield* finishPart(journal, project, TaskKey.make('task:review-first'), 'review-first.txt')
+  project = yield* finishPart(journal, project, TaskKey.make('task:review-second'), 'review-second.txt')
+  const collected = project.tasks.get(reviewParent)?.phase
+  if (collected?._tag !== 'Reviewing') throw new Error('Expected the collected parent review')
+  const live = liveSessionOf(project, session.key)
+  if (collected.assignment._tag !== 'Assigned')
+    project = (yield* startChild(journal, project, reviewParent, live, 'Review')).state
+  const actor = reviewAs(project, { line: 'Task', key: reviewParent }, live)
+  return { project, reviewParent, actor }
+})
+
+const assignedLeafReview = (journal: Journal) => Effect.gen(function* () {
+  const working = (yield* toWorking(journal)).state
+  const live = liveSessionOf(working, session.key)
+  const reported = (yield* staffInput(journal, resultInput(working.read))).state
+  const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+  return (yield* startChild(journal, ready, taskKey, live, 'Review')).state
+})
+
+const briefRaisedWithFinding = (journal: Journal) => Effect.gen(function* () {
+  let project = yield* hostProject(journal)
+  const live = liveSessionOf(project, session.key)
+  const task = TaskKey.make('task:brief-raise')
+  project = yield* openHostParent(journal, project, TaskKey.make('task:brief-parent'), plan(
+    part('brief-raise', { _tag: 'Independent' }),
+    part('brief-other', { _tag: 'Independent' }),
+  ))
+  project = (yield* staffInput(journal, { read: project.read, line: 'Task', key: task, move: 'next', input: {} }, live)).state
+  project = (yield* observeSession(journal, project, live.key, 'Ended')).state
+  const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
+  project = (yield* startSession(journal, project, {
+    key: replacementKey, staff: staff.key, address: session.address, staffedIn: staffedIn(project),
+  })).state
+  const replacement = liveSessionOf(project, replacementKey)
+  project = (yield* staffInput(journal, {
+    read: project.read, line: 'Task', key: task, move: 'tooBig',
+    input: { reason: 'TooBig', why: 'Too big for one attempt.', found: finding('Partly') },
+  }, replacement)).state
+  return { project, replacement, task }
+})
+
+test('dropping a Sent task with an inherited unsettled attempt without a finding fails with InvalidEvidence naming the attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, live, left } = yield* inheritedSentChild(journal)
+    const refused = yield* Effect.result(staffInput(journal, {
+      read: project.read, line: 'Task', key: left, move: 'drop',
+      input: { why: 'Drop the first part.' },
+    }, live))
+    expect(refused).toMatchObject({
+      _tag: 'Failure',
+      failure: { code: 'InvalidEvidence', why: expect.stringContaining('Report what attempt 1 found') },
+    })
+    expect((yield* readOpenProject(journal)).tasks.get(left)?.phase._tag).toBe('Sent')
+  })))),
+)
+
+test('dropping a Sent task with an inherited unsettled attempt settles it to Dropped when a finding is reported', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, live, left } = yield* inheritedSentChild(journal)
+    const committed = yield* staffInput(journal, {
+      read: project.read, line: 'Task', key: left, move: 'drop',
+      input: { why: 'Drop the first part.', found: finding('Partly') },
+    }, live)
+    const dropped = committed.state.tasks.get(left)!
+    expect(dropped.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Partly' } })
+    expect(unsettledAttempt(dropped)).toBeUndefined()
+  })))),
+)
+
+test('dropping a parent task in Reviewing with an assigned review enters Requested for that review', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, reviewParent } = yield* assignedParentReview(journal)
+    const requested = yield* ownerInput(journal, {
+      read: project.read, line: 'Task', key: reviewParent, move: 'drop',
+      input: { why: 'The parent review is no longer needed.' },
+    })
+    expect(requested.state.tasks.get(reviewParent)?.phase).toMatchObject({
+      _tag: 'Requested', reason: { _tag: 'Drop' }, work: { _tag: 'Review' },
+    })
+  })))),
+)
+
+test('confirming stopped on a parent task Requested for a review drop transitions it to Dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, reviewParent, actor } = yield* assignedParentReview(journal)
+    const requested = (yield* ownerInput(journal, {
+      read: project.read, line: 'Task', key: reviewParent, move: 'drop',
+      input: { why: 'The parent review is no longer needed.' },
+    })).state
+    const stopped = yield* submit(journal, {
+      read: requested.read, line: 'Task', key: reviewParent, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: actor.queuedIn, found: finding('Finished') },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+    expect(stopped.state.tasks.get(reviewParent)?.phase).toMatchObject({
+      _tag: 'Dropped', found: { _tag: 'Finished' },
+    })
+  })))),
+)
+
+test('dropping a leaf task in Reviewing with an assigned review transitions it directly to Dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const assigned = yield* assignedLeafReview(journal)
+    const dropped = yield* ownerInput(journal, {
+      read: assigned.read, line: 'Task', key: taskKey, move: 'drop',
+      input: { why: 'The leaf review is no longer needed.', found: finding('Finished') },
+    })
+    expect(dropped.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', found: { _tag: 'Finished' },
+    })
+  })))),
+)
+
+test('dropping a Brief-raised task whose raise carried a finding preserves that finding on Dropped without a second one', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { project, replacement, task } = yield* briefRaisedWithFinding(journal)
+    const committed = yield* staffInput(journal, {
+      read: project.read, line: 'Task', key: task, move: 'drop',
+      input: { why: 'Abandon the raised task.' },
+    }, replacement)
+    const settled = committed.state.tasks.get(task)!
+    expect(settled.phase).toMatchObject({
+      _tag: 'Dropped', found: { _tag: 'Partly' }, lastAttempt: { _tag: 'Attempted', number: 1 },
+    })
+    expect(unsettledAttempt(settled)).toBeUndefined()
+  })))),
+)
