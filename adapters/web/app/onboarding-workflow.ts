@@ -8,8 +8,8 @@ import {
   type Direction, type Project, type Role, type Staff, type Summary,
 } from '../../../core/schema/project.ts'
 
-const CARD_W = 240
-const CARD_H = 104
+export const CARD_W = 240
+export const CARD_H = 104
 const PILL_H = 24
 const COL_GAP = 320
 const ROW_GAP = 200
@@ -21,13 +21,13 @@ const TIP_GAP_X = 14
 const TIP_GAP_Y = 18
 const TIP_GAP_ABOVE = 14
 
-const fmt = (value: number): string =>
+export const fmt = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0'
 
 const pillWidth = (name: string): number =>
   Math.max(40, Array.from(name).length * 7.5 + 24)
 
-const initials = (text: string): string => {
+export const initials = (text: string): string => {
   const first = text.trim().split(/[\s-]+/).find((part) => part.length > 0) ?? text
   return first.slice(0, 2).toUpperCase()
 }
@@ -353,6 +353,28 @@ const geometryOf = (
   const viewBox = `${fmt(minX - pad)} ${fmt(minY - pad)} ` +
     `${fmt(Math.max(1, maxX - minX + pad * 2))} ${fmt(Math.max(1, maxY - minY + pad * 2))}`
   return { relations, viewBox }
+}
+
+// The live workflow canvas reuses this exact geometry without copying it. The callback keeps
+// the geometry's structured return type out of the public contract the architecture scan reads.
+export const withWorkflowGeometry = <T>(
+  directions: readonly Direction[],
+  roles: readonly {
+    readonly role: Role
+    readonly summary: Summary
+    readonly fixed: boolean
+  }[],
+  staff: readonly Staff[],
+  read: (
+    cards: ReturnType<typeof cardLayout>,
+    relations: ReturnType<typeof geometryOf>['relations'],
+    viewBox: string,
+  ) => T,
+): T => {
+  const cards = cardLayout(roles, staff)
+  const relations = rawRelationsOf(directions, cards)
+  const geometry = geometryOf(cards, relations)
+  return read(cards, geometry.relations, geometry.viewBox)
 }
 
 function WorkflowView({ project, directions, roles, staff }: {

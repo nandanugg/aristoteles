@@ -1583,3 +1583,57 @@ export const usageWindowLineWords = (
 ): string => `${usageLineWords(percent, usageWindow)} · ${usageResetWords(resetsAt)}`
 
 export const usageWindowsWords = (lines: readonly string[]): string => lines.join('\n')
+
+// ---- live workflow canvas
+// The canvas draws role cards, relation lines, task cards, queues and stacks and owns no shown
+// wording itself. These are its owner-facing labels, summaries, stack lists and zoom controls.
+export const workCanvasDiagramLabel =
+  'Live workflow: each role with the task it works on and the tasks queued on the lines into it'
+export const workCanvasZoomGroupLabel = 'Zoom'
+export const workCanvasZoomInText = '+'
+export const workCanvasZoomInLabel = 'Zoom in'
+export const workCanvasZoomOutText = '−'
+export const workCanvasZoomOutLabel = 'Zoom out'
+export const workCanvasFitText = 'Fit'
+export const workCanvasFitLabel = 'Fit the whole workflow'
+export const workCanvasNeedsStaffWords = 'Needs staff'
+export const workCanvasStaffLabelWords = (model: string, subagent: boolean): string =>
+  `${model}${subagent ? ' (subagent)' : ''}`
+export const workCanvasRoleFallbackSummary = (): Summary => Summary.make({
+  lead: Words.make('No role summary yet.'),
+  points: [Words.make('The host has not given this role an owner-facing summary.')],
+})
+export const workCanvasRoleAriaWords = (roleName: string, staffLabel: string): string =>
+  `Role ${roleName}, ${staffLabel}`
+export const workCanvasRelationKindWords = (kind: 'Delegation' | 'Completion'): string =>
+  kind === 'Delegation' ? 'Delegation' : 'Completion'
+export const workCanvasRelationAriaWords = (
+  name: string, kind: 'Delegation' | 'Completion', fromName: string, toName: string,
+): string => `Relation ${name} (${workCanvasRelationKindWords(kind)}): ${fromName} to ${toName}`
+export const workCanvasRoleTipTitleWords = (roleName: string): string => `Role · ${roleName}`
+export const workCanvasRelationTipTitleWords = (relationName: string): string => `Relation · ${relationName}`
+export const workCanvasTaskTipTitleWords = (state: string): string => `Task · ${state}`
+export const workCanvasTaskTipMetaWords = (ticket: string, role: string): string => `${ticket} · ${role}`
+export const workCanvasTaskAriaWords = (title: string, state: string): string => `${title}, ${state}`
+export const workCanvasRoleHereWords = (count: number): string =>
+  count === 0 ? 'Idle' : `${count} task${count === 1 ? '' : 's'} here`
+export const workCanvasLineQueuedWords = (count: number): string | undefined =>
+  count === 0 ? undefined : `${count} task${count === 1 ? '' : 's'} queued`
+export const workCanvasWorkingStackWords = (count: number): string => `${count} working`
+export const workCanvasWaitingStackWords = (count: number): string => `${count} waiting`
+export const workCanvasQueuedMoreWords = (count: number): string => `+${count} more queued`
+export const workCanvasWorkingStackAriaWords = (count: number): string => `${count} working tasks`
+export const workCanvasWaitingStackAriaWords = (count: number): string => `${count} waiting tasks`
+export const workCanvasQueuedStackAriaWords = (count: number): string => `${count} more tasks queued`
+export const workCanvasStackTipTitleWords = (kind: 'working' | 'waiting' | 'queued', count: number): string =>
+  kind === 'working' ? workCanvasWorkingStackWords(count)
+    : kind === 'waiting' ? workCanvasWaitingStackWords(count)
+      : `${count} queued`
+export const workCanvasStackTipItemWords = (title: string, ticket: string): string => `${title} · ${ticket}`
+export const workCanvasWaitsForWords = (roleName: string | null): string =>
+  roleName === null ? 'Waits for you' : `Waits for ${roleName}`
+export const workCanvasRaisedStateWords = (state: string): string => `⚠ ${state}`
+export const workCanvasTruncateWords = (text: string, max: number): string => {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, Math.max(1, max - 1)).join('') + '…'
+}
