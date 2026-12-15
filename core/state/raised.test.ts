@@ -1,17 +1,27 @@
 import { expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
+import { projectSubmission } from '../../adapters/web/project.ts'
 import { Authority, submit } from '../actions/project.ts'
-import { readOpenProject } from '../actions/staff-session.ts'
+import { assignProposalReview } from '../actions/proposal.ts'
+import { readOpenProject, startChild } from '../actions/staff-session.ts'
 import {
-  Brief, Markdown, Name, Rationale, RelayedActKey, Staff, StaffSessionKey, StoredEvent, Summary, TaskKey, Words,
-  boundHostSession, relayedMove, staffedIn, type Of, type Project,
+  Brief, Direction, Markdown, Name, ProposalKey, Rationale, RelayedActKey, Staff, StaffSessionKey, StoredEvent, Summary,
+  TaskKey, Words, boundHostSession, relayedMove, staffedIn, takeAsIsEligibility,
+  type Of, type Project, type RaiseReason,
 } from '../schema/project.ts'
-import type { Journal } from '../services/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
 import {
   create, open, ownerInput, role, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
-import { acceptStaffing } from '../../src/store/proposal.probe.ts'
-import { activateTasks, draftFor, send } from '../../src/store/task.probe.ts'
+import { ownerAuthority } from '../../src/store/question.probe.ts'
+import { acceptStaffing, cliProposal, evidence, majorRisk, settingsValue } from '../../src/store/proposal.probe.ts'
+import {
+  activateTasks, artifactQuote, commandOutcomes, draftFor, promptDirection, reportReview, resultInput, send,
+  taskKey, taskLine, toWorking,
+} from '../../src/store/task.probe.ts'
+import { fold } from './project.ts'
 
 const makerRole = role('maker')
 const maker = Schema.decodeUnknownSync(Staff)({
@@ -189,3 +199,190 @@ test('a Raised part’s own sender staff session drops the part directly with th
     expect(event.actor).toEqual({ _tag: 'Session', key: makerSession })
   }))),
 ))
+
+const fixProposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:fix') } as const
+const byPipeline = { _tag: 'Staff', session } as const
+const fixWhy = Rationale.make('The review evidence identifies the cause.')
+const fixDirection = (revision: number) => Direction.make({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard,
+    rules: standard.rules.map((rule) => ({ ...rule, brief: Brief.make('Use a clear result. Revision ' + revision) })),
+  })),
+})
+const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(function* () {
+  const task = project.tasks.get(taskKey)
+  if (task?.phase._tag !== 'Working') throw new Error('Expected an active attempt')
+  const reported = yield* staffInput(journal, resultInput(project.read, 7, task.phase.attempt.number))
+  const { state: queued } = yield* commandOutcomes(journal, reported.state.read)
+  const { state: assigned } = yield* startChild(journal, queued, taskKey, session, 'Review')
+  return (yield* reportReview(journal, assigned, 'Breaks')).state
+})
+const assessFix = (journal: Journal, read: Project['read'], missed: 'Staff' | 'Guidance' | 'MovingArtifact') =>
+  staffInput(journal, { ...taskLine, move: 'assess', read, input: { missed, why: fixWhy } })
+const reviewMajorFix = (journal: Journal, project: Project) => Effect.gen(function* () {
+  const draft = project.proposals.get(fixProposalLine.key)
+  const live = project.sessions.get(session.key)
+  if (!draft || live?._tag !== 'Live') throw new Error('Missing fix review duty')
+  const { state } = yield* assignProposalReview(journal, draft, live, project.read)
+  return (yield* cliProposal(journal, state, {
+    ...fixProposalLine, move: 'review',
+    input: { facts: evidence('Holds', draft.subject.value._tag), risk: majorRisk('The change is Major.') },
+  }, { _tag: 'Review', session: live, ...fixProposalLine, queuedIn: draft.changedIn })).state
+})
+const waitingGuidanceFix = (journal: Journal) => Effect.gen(function* () {
+  const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
+  const raised = yield* raiseAfterReview(journal, working)
+  const { state: assessed } = yield* assessFix(journal, raised.read, 'Guidance')
+  const { state: submitted } = yield* cliProposal(journal, assessed, {
+    ...fixProposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value: fixDirection(1) },
+  }, byPipeline)
+  return yield* reviewMajorFix(journal, submitted)
+})
+const returnedGuidanceFix = (journal: Journal) => Effect.gen(function* () {
+  const reviewed = yield* waitingGuidanceFix(journal)
+  return (yield* cliProposal(journal, reviewed, { ...fixProposalLine, move: 'sendBack', input: { why: fixWhy } })).state
+})
+
+test('an interrupted companion fix withdrawal rolls back task drop atomically', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const reviewed = yield* waitingGuidanceFix(journal)
+    yield* Effect.sync(() => {
+      const db = new Database(join(path, 'journal.db'))
+      try {
+        db.exec(`CREATE TRIGGER fail_withdrawal BEFORE INSERT ON project_event WHEN NEW.number = ${reviewed.read + 2}
+          BEGIN SELECT RAISE(ABORT, 'test interrupted append'); END`)
+      } finally { db.close() }
+    })
+    const result = yield* Effect.result(ownerInput(journal, {
+      ...taskLine, move: 'drop', read: reviewed.read,
+      input: { why: fixWhy, found: { _tag: 'Partly', evidence: [artifactQuote] } },
+    }))
+    expect(refusalCode(result)).toBe('Unavailable')
+    expect(yield* journal.eventsAfter(reviewed.read)).toEqual([])
+  })))))
+
+test('dropping a raised task withdraws its pending fix proposal in one transaction', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const reviewed = yield* waitingGuidanceFix(journal)
+    const dropped = yield* ownerInput(journal, {
+      ...taskLine, move: 'drop', read: reviewed.read,
+      input: { why: fixWhy, found: { _tag: 'Partly', evidence: [artifactQuote] } },
+    })
+    expect(dropped.following.map(({ move }) => move)).toEqual(['remove'])
+    expect(dropped.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped', why: fixWhy, observed: { _tag: 'Present' } })
+    expect(dropped.state.proposals.get(fixProposalLine.key)?.phase).toEqual({ _tag: 'Removed' })
+  })))))
+
+test('HTTP takeAsIs refuses a Raised task with no retained result with status 409', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
+    const state = (yield* staffInput(journal, {
+      ...taskLine, move: 'raise', read: working.read,
+      input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote] },
+    })).state
+    const request = new Request('http://localhost/api/project/submissions', {
+      method: 'POST',
+      body: JSON.stringify({ ...taskLine, move: 'takeAsIs', read: state.read, input: { why: fixWhy } }),
+    })
+    const response = yield* projectSubmission(journal, request).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) }),
+    )
+    expect(response.status).toBe(409)
+    const events = yield* journal.eventsAfter(state.read)
+    expect(events).toHaveLength(0)
+    const current = Result.getOrThrow(fold(events, state, journalGuidance(journal).snapshot()))
+    expect(current?.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', retained: { _tag: 'NoResult' } })
+  })))))
+
+test('HTTP takeAsIs marks a Raised task with a retained result Done with status 200', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
+    const state = yield* raiseAfterReview(journal, working)
+    const request = new Request('http://localhost/api/project/submissions', {
+      method: 'POST',
+      body: JSON.stringify({ ...taskLine, move: 'takeAsIs', read: state.read, input: { why: fixWhy } }),
+    })
+    const response = yield* projectSubmission(journal, request).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) }),
+    )
+    expect(response.status).toBe(200)
+    const events = yield* journal.eventsAfter(state.read)
+    expect(events).toHaveLength(1)
+    const current = Result.getOrThrow(fold(events, state, journalGuidance(journal).snapshot()))
+    expect(current?.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Done', accepted: { _tag: 'Owner', why: fixWhy }, result: { answer: 'Result' },
+    })
+  })))))
+
+test('takeAsIsEligibility allows retained results for eligible work or budget causes', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
+    const raised = yield* raiseAfterReview(journal, working)
+    const phase = raised.tasks.get(taskKey)?.phase
+    if (phase?._tag !== 'Raised' || phase.cause._tag !== 'Work') throw new Error('Expected raised work evidence')
+    const allowed: readonly Of<typeof RaiseReason>[] = ['Tries', 'Misses', 'NoRule', 'ContractWrong']
+    for (const reason of allowed) {
+      const cause = { _tag: 'Work' as const, reason, evidence: phase.cause.evidence }
+      expect(takeAsIsEligibility({ ...phase, cause })).toBe('Allowed')
+    }
+    expect(takeAsIsEligibility({
+      ...phase, cause: { _tag: 'Budget' as const, why: Rationale.make('The run spent its budget.') },
+    })).toBe('Allowed')
+  })))))
+
+test('takeAsIsEligibility refuses TooBig or WrongTask even with a retained result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
+    const raised = yield* raiseAfterReview(journal, working)
+    const phase = raised.tasks.get(taskKey)?.phase
+    if (phase?._tag !== 'Raised' || phase.cause._tag !== 'Work') throw new Error('Expected raised work evidence')
+    const refused: readonly Of<typeof RaiseReason>[] = ['TooBig', 'WrongTask']
+    for (const reason of refused) {
+      const cause = { _tag: 'Work' as const, reason, evidence: phase.cause.evidence }
+      expect(takeAsIsEligibility({ ...phase, cause })).toBe('WrongMove')
+    }
+  })))))
+
+test('takeAsIsEligibility refuses any work raise with NoResult', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
+    const raised = yield* raiseAfterReview(journal, working)
+    const phase = raised.tasks.get(taskKey)?.phase
+    if (phase?._tag !== 'Raised' || phase.cause._tag !== 'Work') throw new Error('Expected raised work evidence')
+    const reasons: readonly Of<typeof RaiseReason>[] = ['Tries', 'Misses', 'NoRule', 'ContractWrong', 'TooBig', 'WrongTask']
+    for (const reason of reasons) {
+      const cause = { _tag: 'Work' as const, reason, evidence: phase.cause.evidence }
+      expect(takeAsIsEligibility({ ...phase, cause, retained: { _tag: 'NoResult' } })).toBe('WrongMove')
+    }
+  })))))
+
+test('reassessing a raised task as MovingArtifact withdraws its pending returned fix', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const returned = yield* returnedGuidanceFix(journal)
+    const reassessed = yield* assessFix(journal, returned.read, 'MovingArtifact')
+    expect(reassessed.following.map(({ move }) => move)).toEqual(['remove'])
+    expect(reassessed.state.proposals.get(fixProposalLine.key)?.phase._tag).toBe('Removed')
+    expect(reassessed.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Raised', fix: { _tag: 'Assessed', assessment: { missed: 'MovingArtifact', why: fixWhy } },
+    })
+  })))))
+
+test('the owner may takeAsIs a raised task after a MovingArtifact reassessment', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const returned = yield* returnedGuidanceFix(journal)
+    const reassessed = yield* assessFix(journal, returned.read, 'MovingArtifact')
+    const accepted = yield* ownerInput(journal, {
+      ...taskLine, move: 'takeAsIs', read: reassessed.state.read, input: { why: fixWhy },
+    })
+    expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Owner', why: fixWhy } })
+  })))))
