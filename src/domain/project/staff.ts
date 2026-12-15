@@ -39,6 +39,17 @@ export const Subscription = Schema.Struct({
     Schema.TaggedStruct('Estimated', { share: WindowShare, why: Rationale }),
   ]),
 })
+// The five staff capability checks: started, answered, watched, stopped and metered. A staff
+// member's checks are its passed trial/opening facts unioned with its sessions' Session check events.
+export const StaffCheck = Schema.Union([
+  Schema.TaggedStruct('Started', {}),
+  Schema.TaggedStruct('Answered', {}),
+  Schema.TaggedStruct('Watched', {}),
+  Schema.TaggedStruct('Stopped', {}),
+  Schema.TaggedStruct('Metered', {}),
+])
+export type StaffCheck = Of<typeof StaffCheck>
+
 // An AI staff record: the only kind of staffing member. Subagents are either absent or a
 // checked count, model and subset of the staff's own roles.
 export const Staff = Schema.TaggedStruct('Staff', {
@@ -53,6 +64,9 @@ export const Staff = Schema.TaggedStruct('Staff', {
     }),
   ]),
   roles: Schema.NonEmptyArray(RoleKey), subscription: SubscriptionKey, why: Rationale,
+  // Passed trial/opening facts, unioned with Session check events of this staff's sessions.
+  checks: Schema.NonEmptyArray(StaffCheck).check(Schema.makeFilter((checks) =>
+    new Set(checks.map(({ _tag }) => _tag)).size === checks.length)),
 }).check(Schema.makeFilter((staff) => staff.subagents._tag === 'None' ||
   staff.subagents.roles.every((role) => staff.roles.includes(role))))
 export type Staff = Of<typeof Staff>
@@ -115,18 +129,6 @@ export const StaffingPlan = Schema.Struct({
   subscriptions: recordsByKey(Subscription, SubscriptionKey).check(Schema.makeFilter((subscriptions) => subscriptions.size > 0)),
 })
 export type StaffingPlan = Of<typeof StaffingPlan>
-
-// The five staff capability facts: started, answered, watched, stopped and metered. A
-// staff member's facts are derived from its sessions' Session check events; the journal
-// event that records one is a Session check move.
-export const StaffCheck = Schema.Union([
-  Schema.TaggedStruct('Started', {}),
-  Schema.TaggedStruct('Answered', {}),
-  Schema.TaggedStruct('Watched', {}),
-  Schema.TaggedStruct('Stopped', {}),
-  Schema.TaggedStruct('Metered', {}),
-])
-export type StaffCheck = Of<typeof StaffCheck>
 
 // The shared guidance snapshot and adoption instants that produced a folded projection.
 // They are context for the projection (the same values the fold read), never a copy of the
@@ -329,6 +331,9 @@ const validatePlanRoles = (
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {
+    if (!Array.isArray(member.checks) || member.checks.length === 0 ||
+        new Set(member.checks.map(({ _tag }) => _tag)).size !== member.checks.length)
+      return invalid(Rationale.make('Every staff member needs passed staff checks.'))
     if (!plan.subscriptions.get(member.subscription))
       return invalid(Rationale.make('Use the listed subscriptions.'))
     if (member.subagents._tag === 'Present' &&
