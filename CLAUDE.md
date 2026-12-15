@@ -183,24 +183,61 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 
 ## Test layers
 
-Each claim is proven once, in the cheapest layer that can prove it. Do not prove it again in
-another layer.
+Each claim is proven once, in exactly one layer. A **claim** is one sentence about behaviour; a
+test proves one claim, so a name that joins two claims with "and" is two tests. A **submission** is
+one call into `core/actions` (directly, through the `work` CLI or through the page) together with
+everything that call commits in its one transaction, including its required following moves.
 
-| Layer | Proves | Where |
-| --- | --- | --- |
-| Types | An illegal state cannot be written down: unions, brands, required shapes. | the schemas; `bun run typecheck` |
-| Model | An illegal sequence cannot happen: ordering, two actors, stale reads, retries. One claim, one guard, one mutant. | `core/model/checks/` |
-| Bridge | The engine does what the model says: the model's own traces replayed through real moves. | `core/derived/project/replay/derivation-conformance.test.ts` and the trace replays |
-| Unit | One local mechanism works: a function, an adapter, a wording, a page control. | beside the code |
-| End to end | A screen or command runs through once, as a smoke test. One per flow. | `test/` |
+To pick the layer, ask these questions in order and stop at the first yes:
 
-- Make a state illegal in the types before testing for it. A test that only checks that a bad value
-  is refused, where a type could make that value unwritable, is the wrong layer.
-- A sequence claim gets a model check, and the bridge replays its traces. Do not hand-build a
-  scenario replay of a sequence the model owns.
-- Do not name a test after a round or a bug. Name it after the claim it proves.
-- Before deleting a test, map its claim to the layer that now proves it. A claim with no other
-  owner gets a model check or a unit test first.
+1. **Can a type make the bad value impossible to write down in our own code?** Then it is a
+   **type**: a union, a brand or a required field, checked by `bun run typecheck`. Write no test
+   for it. "Every variant is handled" is also a type: map over the union with an exhaustive
+   `Record` or `match`, so the compiler fails on a missing one; a hand-written list of variants
+   is not exhaustive and is replaced. Values from outside (the store
+   file, the wire, CLI arguments, a T3 reply) cannot be typed away: their decoder's refusal is a
+   **unit** test (step 3).
+2. **Is the claim about what happens because two or more submissions, or two actors, come in some
+   order?** (Ordering, a stale read, a retry, a duplicate, a crash between steps, a race.) Then it
+   is a **model check** in `core/model/checks/`: one claim, one guard, one mutant that removes the
+   guard, a row in `registry.tsv`, and generated traces. The engine side is proven by the
+   **bridge**, never by a hand-built scenario. Submissions that only set up the starting state do
+   not make a claim a sequence claim. The test: would the asserted result change if the earlier
+   submissions came in another order, twice, or interleaved with another actor's? If yes, it is
+   step 2. Ordering inside one submission is not a sequence.
+3. **Is it about one submission, one function, one adapter, one decoder, one wording or one page
+   control?** Then it is a **unit test**, in a file beside the code it tests. It may set up state
+   with any number of submissions, but it asserts on the result of one only; a test asserting on
+   several results is split, one claim per test. A plain constant needs no test.
+4. **Is it only that a whole page screen or a `work` command group runs at all, end to end?** Then
+   it is an **end-to-end** test in `test/`: one per page screen and one per command group, as a
+   smoke test. A test that runs the CLI or the page but asserts one particular text, refusal or
+   control is a unit test of that function, and calls the function, not the binary. `test/` holds only end-to-end tests and the guide checks; a unit test there is moved
+   beside its code.
+
+Two more layers are fixed, not chosen:
+
+- **Bridge:** the tests in `core/derived/project/replay/` that take the model's own witnesses
+  (traces in `core/derived/project/replay/traces/` or the registered check fixtures) and check
+  that the real code gives the same answers and accepts the same moves, together with their own
+  mutant rows that prove the comparison catches a drift (for example
+  `core/derived/project/replay/derivation-conformance.test.ts`). A test that builds its own
+  sequence of submissions is not a bridge.
+- **Structure checks:** tests that read the source, not run it: the name gates, principle probes
+  and architecture checks. They live in `src/domain/principles.test.ts`,
+  `src/domain/architecture.test.ts`, `src/domain/architecture-probes.test.ts`,
+  `core/architecture.test.ts` and `test/agent-guide.test.ts`. A source-shape check found in any
+  other file is moved into one of these; a test that mixes a source-shape check with behaviour is
+  split. Keep them.
+
+Rules:
+
+- Name a test after the claim it proves, never after a round, a brief or a bug. A bridge test is
+  named by its model check and witness kind (success, fault, mutant).
+- Do not prove a claim again in a second layer. If a model check owns a sequence, delete the
+  hand-built replay of it.
+- Before deleting a test, write down each claim it proves and the test or check that now owns it.
+  A claim with no other owner gets a model check or a unit test first, in the same round.
 
 ## Commands
 
