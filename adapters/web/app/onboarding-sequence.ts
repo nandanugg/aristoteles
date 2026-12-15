@@ -200,12 +200,11 @@ function SequenceSvg({ direction, directions, roles }: {
 export const sequenceSvg = (props: Parameters<typeof SequenceSvg>[0]): ReturnType<typeof html> =>
   html`<${SequenceSvg} ...${props} />`
 
-export const directionSequence = (props: {
+function DirectionSequence({ direction, directions, roles }: {
   readonly direction: Direction
   readonly directions: readonly Direction[]
   readonly roles: readonly Role[]
-}): readonly (ReturnType<typeof html> | null)[] => {
-  const { direction, directions, roles } = props
+}) {
   const [open, setOpen] = useState(false)
   return [
     html`<button type="button" class="seqbtn" aria-label=${`Enlarge the sequence of ${direction.name}`}
@@ -222,3 +221,6 @@ export const directionSequence = (props: {
     }) : null,
   ]
 }
+
+export const directionSequence = (props: Parameters<typeof DirectionSequence>[0]): ReturnType<typeof html> =>
+  html`<${DirectionSequence} ...${props} />`
