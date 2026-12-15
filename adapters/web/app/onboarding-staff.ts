@@ -5,7 +5,7 @@ import { html } from 'htm/preact'
 import {
   hostRole, staffOf, type Project, type Staff, type StoredEvent,
 } from '../../../core/schema/project.ts'
-import { staffInstructionLabel, staffInstructionWords } from '../../words/project.ts'
+import { staffInstructionLabel, staffInstructionWords, tellHostWords } from '../../words/project.ts'
 import { staffCheckPill } from './project-staff.ts'
 
 const initials = (member: Staff): string => {
@@ -27,7 +27,7 @@ export const onboardingStaff = (props: {
     ...props.staff.filter((member) => !isHost(member)),
   ]
   return html`<section class="staff-step">
-    <div class="howadd"><b>The host is your first staff member.</b> To add another, tell the host how to start it and any custom instruction, for example:<q>Add codex with gpt-5, started with <code>codex --model gpt-5 {prompt}</code>. ${staffInstructionLabel}: keep each answer under 200 lines.</q> The host starts it once and checks it before it appears here. Roles are given to staff in the workflow step. To change anything, tell the host.</div>
+    <div class="howadd"><b>The host is your first staff member.</b> To add another, tell the host how to start it and any custom instruction, for example:<q>Add codex with gpt-5, started with <code>codex --model gpt-5 {prompt}</code>. ${staffInstructionLabel}: keep each answer under 200 lines.</q> The host starts it once and checks it before it appears here. Roles are given to staff in the workflow step. ${tellHostWords('changeAnything')}</div>
     <div class="grid sgrid" aria-label="Staff">
       ${ordered.map((member) => {
         const host = isHost(member)

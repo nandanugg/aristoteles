@@ -13,7 +13,7 @@ import { fixReview, proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
 import { ownerDecisionWords, taskPanel, taskStateWords } from './task.ts'
 import { kindWord, raiseLabel, waitKey } from './project-waits.ts'
-import { waitReasonWords } from '../../words/project.ts'
+import { waitReasonWords, tellHostWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
 
 // The staff who holds the task, with the role it serves. The row says both, so a name is always
@@ -95,7 +95,7 @@ function BoardView({ project, history, events, openDirection }: Pick<ScreenProps
             <p class="decision" title=${task.key}>${task.name}</p>
           </div>`}
         <p class="muted">${summaryView({ summary: task.summary })}</p>
-        <p class="muted">Tell the host what you decide${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
+        <p class="muted">${tellHostWords('decide', decisions)}</p>
       </div>
       <div class="wait-acts">
         <button class="btn" onClick=${() => show(task.key)}>Open the task</button>

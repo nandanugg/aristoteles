@@ -8,6 +8,7 @@ import {
   type Direction, type Project, type Refusal, type Role, type Staff, type Summary,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
+import { tellHostWords } from '../../words/project.ts'
 
 const NEXT = projectLine.Onboarding.moves.next.submission
 
@@ -65,7 +66,7 @@ export const onboardingActivate = ({
         <li>Any later change is drafted by the host and comes back to you.</li>
       </ul>
     </div>
-    ${ready ? null : html`<p class="muted" role="status">The host is still drafting or a question waits for your answer.</p>`}
+    ${ready ? null : html`<p class="muted" role="status">The host is still drafting or a question waits. ${tellHostWords('decide')}</p>`}
     <div class="actions">
       <p>This is the only acceptance: directions, roles, staff and workflow are accepted together.</p>
       <button class="btn primary" disabled=${busy || !ready} onClick=${() => void acceptAndActivate()}>Accept and activate</button>

@@ -417,6 +417,32 @@ const encodeDirection = Schema.encodeSync(DirectionVersion)
 const staffDirectionJson = (value: unknown): string =>
   JSON.stringify(value, (key, field) => key === 'summary' ? undefined : field, 2)
 
+// The one wording for what waits on the owner read-only: the owner decides in conversation
+// and tells the host, who relays her checked act. A decision list is shown only when the wait
+// names concrete choices.
+export type TellHostMatter =
+  | 'decide'
+  | 'raise'
+  | 'change'
+  | 'changeAnything'
+  | 'answer'
+  | 'settleDrop'
+
+export const tellHostWords = (
+  matter: TellHostMatter,
+  decisions: readonly string[] = [],
+): string => {
+  const listed = decisions.length === 0 ? '' : `: ${decisions.join(', ')}`
+  switch (matter) {
+    case 'decide': return `Tell the host what you decide${listed}.`
+    case 'raise': return `Tell the host what you decide about this raise${listed}.`
+    case 'change': return 'Tell the host what to change.'
+    case 'changeAnything': return 'To change anything, tell the host.'
+    case 'answer': return 'To answer, tell the host.'
+    case 'settleDrop': return 'Tell the host what you found to settle the drop.'
+  }
+}
+
 // The one wording for a staff member's custom instruction across the page, session
 // introductions, session launches and the staff trial.
 export const staffInstructionLabel = 'Custom instruction'

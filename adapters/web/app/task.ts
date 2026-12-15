@@ -10,7 +10,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { recheckUnaffected } from '../../../core/derived/project/guidance-changes.ts'
-import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords } from '../../words/project.ts'
+import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords, tellHostWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
 import { LineNumber, ItemState, Rationale, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, roleOf, runBudget, runRoot, senderOf, staffByKey, takeAsIsEligibility, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, moveTask, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type ReviewCriterion, type StoredEvent, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
@@ -345,7 +345,7 @@ function TaskPanelBody({ task, project, history, events, embedded, now }: {
     })()}
     ${budgetChoice ? html`<section aria-label="Budget spent">
       <h4>Budget spent</h4>
-      <p>The run spent its budget. Tell the host what you decide${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
+      <p>The run spent its budget. ${tellHostWords('decide', decisions)}</p>
     </section>` : null}
     <details>
       <summary>Task brief</summary>
@@ -495,7 +495,7 @@ function TaskPanelBody({ task, project, history, events, embedded, now }: {
           </details>`
         : proposal?.phase._tag === 'Drafting' && proposal.phase.feedback._tag === 'Owner'
           ? html`<p class="muted">The owner returned this fix: ${proposal.phase.feedback.why}</p>` : null}
-      <p class="muted">Tell the host what you decide about this raise${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
+      <p class="muted">${tellHostWords('raise', decisions)}</p>
     </section>` : null}
     ${pending ? html`<p role="status">${pending.reason._tag === 'Budget'
       ? `Stop requested · run budget spent · ${pending.why}`
@@ -505,10 +505,10 @@ function TaskPanelBody({ task, project, history, events, embedded, now }: {
       <p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
         ${phase.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
-      ${unsettled !== undefined ? html`<p class="muted">Tell the host what you found to settle the drop.</p>` : null}
+      ${unsettled !== undefined ? html`<p class="muted">${tellHostWords('settleDrop')}</p>` : null}
     </section>` : null}
     ${decisions.length && !budgetChoice && !raised && !(phase._tag === 'Dropped' && unsettled !== undefined)
-      ? html`<p class="muted tell-host">Tell the host what you decide: ${decisions.join(', ')}.</p>` : null}
+      ? html`<p class="muted tell-host">${tellHostWords('decide', decisions)}</p>` : null}
     ${drop !== 'Unavailable' && !ownerMayAct && senderStaff
       ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
     </div>`

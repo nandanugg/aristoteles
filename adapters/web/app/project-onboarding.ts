@@ -17,6 +17,7 @@ import { onboardingStaff } from './onboarding-staff.ts'
 import { onboardingWorkflow } from './onboarding-workflow.ts'
 import { questionCard } from './project-question.ts'
 import type { ScreenProps } from './project-shell.ts'
+import { tellHostWords } from '../../words/project.ts'
 
 type StepId = 'direction' | 'roles' | 'staff' | 'workflow' | 'activate'
 type Guidance = ScreenProps['history']['guidance']
@@ -235,7 +236,7 @@ function OnboardingView({ project, history, events, submit, markerFiles }: Pick<
   return html`<section class="onboarding onboarding-next" aria-label="Onboarding">
     <header class="onboarding-host-note">
       <span class="badge from">View only · changes go through the host</span>
-      <p class="muted">To change anything, tell the host.</p>
+      <p class="muted">${tellHostWords('changeAnything')}</p>
     </header>
     ${questions.length === 0 ? null : html`<section class="onboarding-questions review-questions" aria-label="Questions">
       ${questions.map(({ question, owner }) => questionCard({

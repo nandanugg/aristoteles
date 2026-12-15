@@ -15,7 +15,7 @@ import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { modal } from './modal.ts'
 import { questionCard } from './project-question.ts'
-import { proposalBasisWords } from '../../words/project.ts'
+import { proposalBasisWords, tellHostWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
 import { artifactChanges, reviewFactsView, riskWords } from './project-proposal.ts'
 import { summaryView } from './summary.ts'
@@ -288,7 +288,7 @@ function DirectionModal({ project, guidance, proposalKey, onClose }: {
     </section>` : null}
     ${acts.map((act) => actCard({ act, project }, act.key))}
     ${waiting ? html`<div class="direction-actions">
-      <p class="muted">Tell the host what you decide.</p>
+      <p class="muted">${tellHostWords('decide')}</p>
     </div>` : proposal.phase._tag === 'Accepted'
       ? html`<p class="muted direction-accepted">Accepted · version ${proposal.phase.number}</p>`
       : null}`

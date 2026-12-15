@@ -10,6 +10,7 @@ import {
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { summaryView } from './summary.ts'
+import { tellHostWords } from '../../words/project.ts'
 
 const NEXT = projectLine.Onboarding.moves.next.submission
 
@@ -130,7 +131,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
         <p class="muted">Accepting creates the folder's shared workflow and marks the instruction
           files the host needs; every later project in this folder uses the same workflow.</p>
       </div>
-      ${pending ? html`<p class="muted">The host is still drafting or a question waits for your answer.</p>` : null}
+      ${pending ? html`<p class="muted">The host is still drafting or a question waits. ${tellHostWords('decide')}</p>` : null}
       ${ready ? html`<div class="activation-actions">
         <button class="btn primary" disabled=${busy} onClick=${() => void acceptAndActivate()}>Accept and activate</button>
       </div>` : null}

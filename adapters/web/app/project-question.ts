@@ -3,6 +3,7 @@ import {
   EventNumber,
   type AnswerKind, type Of, type Project, type Question as ProjectQuestion, type QuestionEvent,
 } from '../../../core/schema/project.ts'
+import { tellHostWords } from '../../words/project.ts'
 
 const expectsView = (expects: AnswerKind): ReturnType<typeof html> | null => {
   switch (expects._tag) {
@@ -43,6 +44,6 @@ function QuestionCard({
       : owner._tag === 'Task' ? html`<p class="question-owner">Task · ${project.tasks.get(owner.key)?.name ?? owner.key}</p>`
         : html`<p class="question-owner">Proposal · ${project.proposals.get(owner.key)?.subject.value._tag ?? owner.key}</p>`}
     <fieldset disabled><legend>${question.text}</legend>${expectsView(question.expects)}</fieldset>
-    <p class="muted tell-host">To answer, tell the host.</p>
+    <p class="muted tell-host">${tellHostWords('answer')}</p>
   </article>`
 }

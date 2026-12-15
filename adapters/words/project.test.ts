@@ -8,7 +8,7 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import {
   actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, staffInstructionLabel,
-  staffInstructionWords, withStaffBrief,
+  staffInstructionWords, tellHostWords, withStaffBrief,
 } from './project.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 
@@ -21,6 +21,20 @@ const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
 test('a first review is Assessing; a review after a send-back is Revising', () => {
   expect(proposalStateWords(reviewing(0))).toBe('Assessing')
   expect(proposalStateWords(reviewing(1))).toBe('Revising')
+})
+
+test('tell-the-host wording covers every page variant and optional decision list', () => {
+  expect(tellHostWords('decide')).toBe('Tell the host what you decide.')
+  expect(tellHostWords('decide', [])).toBe('Tell the host what you decide.')
+  expect(tellHostWords('decide', ['a', 'b'])).toBe('Tell the host what you decide: a, b.')
+  expect(tellHostWords('raise')).toBe('Tell the host what you decide about this raise.')
+  expect(tellHostWords('raise', [])).toBe('Tell the host what you decide about this raise.')
+  expect(tellHostWords('raise', ['drop the task']))
+    .toBe('Tell the host what you decide about this raise: drop the task.')
+  expect(tellHostWords('change')).toBe('Tell the host what to change.')
+  expect(tellHostWords('changeAnything')).toBe('To change anything, tell the host.')
+  expect(tellHostWords('answer')).toBe('To answer, tell the host.')
+  expect(tellHostWords('settleDrop')).toBe('Tell the host what you found to settle the drop.')
 })
 
 const introduction = (member: Staff) => withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {

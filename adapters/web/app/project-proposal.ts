@@ -9,7 +9,7 @@ import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import { guidanceDiff, latestDirection } from '../../../core/derived/project/guidance-changes.ts'
 import { staffingView } from './project-staffing.ts'
 import { modal } from './modal.ts'
-import { contractBasisWords, taskCriterionWords } from '../../words/project.ts'
+import { contractBasisWords, taskCriterionWords, tellHostWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
 
 const nameIn = (value: object): string | undefined => {
@@ -136,7 +136,7 @@ function FixReview({ proposal, project, guidance }: {
       <p class="muted" title=${task?.key ?? subject.task}>on ${task?.name ?? 'the raised task'}</p>
       ${task ? taskProblemWords(task).slice(1).map((words, at) =>
         html`<p key=${at} class="muted">${words}</p>`) : null}
-      <p class="muted tell-host">Tell the host what you decide.</p>
+      <p class="muted tell-host">${tellHostWords('decide')}</p>
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => setOpen(true)}>Review the fix</button></div>
     ${open ? modal({
@@ -148,7 +148,7 @@ function FixReview({ proposal, project, guidance }: {
         ${changeBody}
         ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
         ${reviewed ? reviewFactsView({ facts: reviewed.facts }) : null}
-        <p class="muted tell-host">Tell the host what you decide.</p>`,
+        <p class="muted tell-host">${tellHostWords('decide')}</p>`,
     }) : null}
   </div>`
 }
@@ -188,14 +188,14 @@ function ProposalCard({ proposal, project, guidance, openDirection, stateWords }
       ${phase.review._tag === 'Reviewed' ? html`
         <p class="muted review-judgement">Reviewed · ${riskWords(phase.review.risk)}</p>
         ${reviewFactsView({ facts: phase.review.facts })}` : null}
-      <p class="muted tell-host">Tell the host what you decide.</p>` : null}
+      <p class="muted tell-host">${tellHostWords('decide')}</p>` : null}
     ${phase._tag === 'Drafting' ? html`
       ${phase.feedback._tag === 'Review' ? html`
         <p class="muted">The host sent this back.</p>
         <p class="muted review-judgement">Reviewed · ${riskWords(phase.feedback.risk)}</p>
         ${reviewFactsView({ facts: phase.feedback.facts })}` : null}
       ${phase.feedback._tag === 'Owner' ? html`<p class="muted">You sent this back: ${phase.feedback.why}</p>` : null}
-      <p class="muted tell-host">Tell the host what to change.</p>` : null}
+      <p class="muted tell-host">${tellHostWords('change')}</p>` : null}
   </article>`
 }
 export const proposalCard = (props: Parameters<typeof ProposalCard>[0], key?: string | number): ReturnType<typeof html> =>

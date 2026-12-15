@@ -9,6 +9,7 @@ import type { ScreenProps } from './project-shell.ts'
 import { proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
 import { ownerDecisionWords } from './task.ts'
+import { tellHostWords } from '../../words/project.ts'
 
 export const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
   : kind === 'Guidance' ? 'guidance problem'
@@ -110,7 +111,7 @@ function WaitRow({ project, history, guidance, wait, events, go, openDirection }
         : html`${badge}<p class="decision" title=${task.key}>${task.name}</p>`}
       ${problems.map((words, at) => html`<p key=${at} class=${at === 0 && !label ? '' : 'muted'}>${words}</p>`)}
       <p class="muted">${roleOf(project.roles, taskRole(task))?.name ?? taskRole(task)}</p>
-      <p class="muted">Tell the host what you decide${decisions.length ? ': ' + decisions.join(', ') : ''}.</p>
+      <p class="muted">${tellHostWords('decide', decisions)}</p>
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => openTask(task)}>
       Review the task on the board</button></div>
