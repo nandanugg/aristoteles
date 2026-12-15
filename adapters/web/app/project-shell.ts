@@ -2,15 +2,13 @@ import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { History as ProjectHistory } from '../../../core/state/history.ts'
 import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, StoredEvent, Submission } from '../../../core/schema/project.ts'
-import { ownerWaits } from '../../../core/derived/project/owner-waits.ts'
 import type { ProposalReply } from './project-api.ts'
 import { onboardingView } from './project-onboarding.ts'
 import { terminalDialog } from './project-terminal.ts'
-import { waitsView } from './project-waits.ts'
-import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
+import { useTheme, useSound, themeMark, soundMark } from './theme.ts'
 import { icons, icon } from './icons.ts'
 
-export type Screen = 'onboarding' | 'board' | 'waits'
+export type Screen = 'onboarding' | 'board'
 
 export interface ScreenProps {
   readonly project: Project
@@ -25,7 +23,6 @@ export interface ScreenProps {
 
 const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; readonly mark: ReturnType<typeof icon> }> = [
   { id: 'onboarding', label: 'Onboarding', mark: icon(icons.folder, 15) },
-  { id: 'waits', label: 'Waits for you', mark: icon(icons.decide, 15) },
 ]
 
 // The page opens by phase (B65): the setup steps before activation, the board once work
@@ -37,11 +34,6 @@ const screenOf = (project: Project): Screen => {
   const hash = location.hash.replace(/^#/u, '')
   return SCREENS.find(({ id }) => id === hash)?.id ?? phaseScreen(project)
 }
-
-const Count = ({ n }: { readonly n: number }) =>
-  n > 0 ? html`<span class="badge" aria-label=${`${n} waiting`}>${n > 9 ? '9+' : n}</span>` : null
-export const count = (props: Parameters<typeof Count>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${Count} ...${props} key=${key} />`
 
 function AppShell({ project, name, history, events, submit, markerFiles }: {
   readonly project: Project
@@ -63,8 +55,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
   }
   const [theme, flipTheme] = useTheme()
   const [sound, flipSound] = useSound()
-  const waits = ownerWaits(project, project.owner, [], undefined, history)
-  useChime(waits, sound)
   useEffect(() => {
     const onHash = () => setScreen(screenOf(project))
     addEventListener('hashchange', onHash)
@@ -89,7 +79,7 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
     openDirection: () => {},
     go,
   }
-  const body = screen === 'waits' ? waitsView(props) : onboardingView(props)
+  const body = onboardingView(props)
   const label = SCREENS.find(({ id }) => id === screen)?.label ?? 'Board'
   const title = screen === 'onboarding' ? `Set up ${name}` : `${name} / ${label.toLowerCase()}`
   return html`<div class="layout">
@@ -107,7 +97,6 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
               onClick=${() => go(id)}>
               <span class="role-mark">${mark}</span>
               <span class="title">${label}</span>
-              ${id === 'waits' ? count({ n: waits.length }) : null}
             </button>
           </li>`)}
         </ul>
