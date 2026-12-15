@@ -84,3 +84,25 @@ test('onboarding staff pills show the check count, Ready at five, and no zero-co
     expect(renderedText(broken)).not.toContain('0 of 5')
     expect(statePills(broken)).toEqual([])
   })))))
+
+test('onboarding staff cards show a Present custom instruction and None otherwise', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state: project } = yield* create(journal)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const member = projectStaff(project)[0]
+    if (member === undefined) throw new Error('Expected the opening staff member')
+    expect(member.brief).toEqual({ _tag: 'None' })
+    const noneText = renderedText(onboardingStaff({ project, events, staff: [member] }))
+    expect(noneText).toContain('Custom instruction')
+    expect(noneText).toContain('None')
+
+    const withBrief = Schema.decodeUnknownSync(Staff)({
+      ...member,
+      brief: { _tag: 'Present', text: 'Keep the answer brief.' },
+    })
+    const presentText = renderedText(onboardingStaff({ project, events, staff: [withBrief] }))
+    expect(presentText).toContain('Custom instruction')
+    expect(presentText).toContain('Keep the answer brief.')
+    expect(presentText).not.toContain('None')
+  })))))

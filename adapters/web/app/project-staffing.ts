@@ -2,7 +2,7 @@ import { html } from 'htm/preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  AccountName, LaunchText, ModelName, Name, PlanName, Rationale, RoleKey, StaffKey,
+  AccountName, Brief, LaunchText, ModelName, Name, PlanName, Rationale, RoleKey, StaffKey,
   SubagentCount, SubscriptionKey, WindowMinutes, rolesOf, validateStaffing,
   StaffingPlan as ProjectStaffingSchema, type Of, type Project, type Staff, type StaffingPlan as ProjectStaffing,
   type Subscription,
@@ -52,7 +52,11 @@ function StaffingView({ plan, project, onSend }: {
     ? `${(subscription.estimate.share * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}% of one ${windowText(subscription)} · ${subscription.estimate.why}`
     : 'No estimate'
   const change = (next: ProjectStaffing) => setDraft(next)
-  const editStaff = (key: Of<typeof StaffKey>, patch: Partial<Pick<Staff, 'name' | 'model' | 'launch' | 'subagents' | 'subscription'>>) => {
+  const nextBrief = (value: string): Staff['brief'] => {
+    const text = value.trim()
+    return text.length === 0 ? { _tag: 'None' } : { _tag: 'Present', text: Brief.make(text) }
+  }
+  const editStaff = (key: Of<typeof StaffKey>, patch: Partial<Pick<Staff, 'name' | 'model' | 'launch' | 'brief' | 'subagents' | 'subscription'>>) => {
     if (draft.staff.has(key)) {
       change({ ...draft, staff: new Map(draft.staff).set(key, { ...draft.staff.get(key)!, ...patch }) })
       return
@@ -235,9 +239,15 @@ function StaffingView({ plan, project, onSend }: {
                 onInput=${(event: Event) => editStaff(member.key, { model: ModelName.make((event.currentTarget as HTMLInputElement).value) })} /></label>
               <label class="field"><span>Launch command</span><input class="staffing-launch" value=${member.launch}
                 placeholder="Command with {session}"
-                onInput=${(event: Event) => editStaff(member.key, { launch: LaunchText.make((event.currentTarget as HTMLInputElement).value) })} /></label>`
+                onInput=${(event: Event) => editStaff(member.key, { launch: LaunchText.make((event.currentTarget as HTMLInputElement).value) })} /></label>
+              <label class="field"><span>Custom instruction</span><input class="staffing-brief"
+                value=${member.brief._tag === 'Present' ? member.brief.text : ''}
+                placeholder="Optional instruction"
+                onInput=${(event: Event) => editStaff(member.key, { brief: nextBrief((event.currentTarget as HTMLInputElement).value) })} /></label>`
             : html`<div class="kv"><span class="k">Model</span><span class="v">${member.model}</span></div>
-              <div class="kv"><span class="k">Launch command</span><span class="v"><code>${member.launch}</code></span></div>`}
+              <div class="kv"><span class="k">Launch command</span><span class="v"><code>${member.launch}</code></span></div>
+              <div class="kv"><span class="k">Custom instruction</span><span class="v">${member.brief._tag === 'Present'
+                ? member.brief.text : 'None'}</span></div>`}
           ${editable ? html`<label class="field"><span>Subscription</span>
             <select value=${member.subscription}
               onChange=${(event: Event) => editStaff(member.key, { subscription:

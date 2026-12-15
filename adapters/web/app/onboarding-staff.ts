@@ -69,7 +69,9 @@ export const onboardingStaff = (props: {
           </div>
           <div class="sf">
             <span class="lbl">Custom instruction</span>
-            <span class="none">None</span>
+            ${member.brief._tag === 'Present'
+              ? html`<span>${member.brief.text}</span>`
+              : html`<span class="none">None</span>`}
           </div>
         </article>`
       })}

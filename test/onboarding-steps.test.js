@@ -142,7 +142,7 @@ const hostStaff = Schema.decodeUnknownSync(Staff)({
   ...staff,
   key: 'staff:host-one', name: 'Host One', model: 'host-model',
   launch: 'Already running: this is the host session',
-  roles: [hostRole.key, pipelineRole.key],
+  roles: [hostRole.key, pipelineRole.key], brief: { _tag: 'None' },
   subagents: { _tag: 'Present', count: 2, model: 'host-submodel', roles: [hostRole.key, pipelineRole.key] },
   checks: [{ _tag: 'Started' }, { _tag: 'Watched' }],
   why: 'Your voice in the work.',
@@ -150,7 +150,8 @@ const hostStaff = Schema.decodeUnknownSync(Staff)({
 const trialStaff = Schema.decodeUnknownSync(Staff)({
   ...staff,
   key: 'staff:trial', name: 'Trial Two', model: 'trial-model', launch: 'agent --trial',
-  roles: ['role:checker'], subagents: { _tag: 'None' },
+  roles: ['role:checker'], brief: { _tag: 'Present', text: 'Keep the answer brief.' },
+  subagents: { _tag: 'None' },
   checks: [{ _tag: 'Started' }], why: 'Checks the result independently.',
 })
 const staffingPlan = {
@@ -364,7 +365,9 @@ test('the W5 onboarding page is view-only and every owner control is the stepper
       expect(yield* Effect.promise(() => staffSection.getByText('0 of 5', { exact: false }).count())).toBe(0)
       expect(yield* Effect.promise(() => staffSection.getByText('Starts with', { exact: true }).count())).toBe(2)
       expect(yield* Effect.promise(() => staffSection.getByText('Custom instruction', { exact: true }).count())).toBe(2)
-      expect(yield* Effect.promise(() => staffSection.getByText('None', { exact: true }).count())).toBe(2)
+      expect(yield* Effect.promise(() => staffSection.getByText('None', { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => hostCard.getByText('None', { exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => trialCard.getByText('Keep the answer brief.', { exact: true }).count())).toBe(1)
       const howToAdd = yield* Effect.promise(() => staffSection.locator('.howadd').innerText())
       expect(howToAdd).toContain('The host is your first staff member.')
       expect(howToAdd).toContain('tell the host')
