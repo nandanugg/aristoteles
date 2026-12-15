@@ -85,16 +85,16 @@ const paneCall = (dir: string, launch: string, pane: string, args: readonly stri
   return result.exitCode === 0 ? result.stdout.toString() : null
 }
 
-export const watchPane = (dir: string, launch: string, pane: string): boolean => {
+export const watchPane = (dir: string, launch: string, pane: string): 'Done' | 'Unavailable' => {
   const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
-  return captured !== null && captured.trim() !== ''
+  return captured !== null && captured.trim() !== '' ? 'Done' : 'Unavailable'
 }
 
 // Write a unique marker into the pane's input, read it back from the captured screen, then
 // clear the typed characters. No Enter is sent, so the staff's running turn is undisturbed.
-export const answerPane = (dir: string, launch: string, pane: string, marker: string): boolean => {
+export const answerPane = (dir: string, launch: string, pane: string, marker: string): 'Done' | 'Unavailable' => {
   const sent = paneCall(dir, launch, pane, ['send-keys', '-l', '--', marker])
-  if (sent === null) return false
+  if (sent === null) return 'Unavailable'
   let seen = false
   for (let attempt = 0; attempt < 25; attempt++) {
     const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
@@ -103,7 +103,7 @@ export const answerPane = (dir: string, launch: string, pane: string, marker: st
   }
   const backspaces = Array.from({ length: marker.length }, () => 'BSpace')
   paneCall(dir, launch, pane, ['send-keys', ...backspaces])
-  return seen
+  return seen ? 'Done' : 'Unavailable'
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const commandFor = (staff: ProjectStaff, launch: string, prompt: string) => {

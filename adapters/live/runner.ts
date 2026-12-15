@@ -1,6 +1,7 @@
 // The runner seam: one project runs every session on one transport, chosen by the host
 // session's address tag and never stored as a second fact. There is one record keyed by the
 // engine's Runner tags, so a new tag fails to compile until its code exists.
+import { randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +12,10 @@ import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { resolveT3, t3Ended, t3Settled, t3ThreadSend, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
 
 const suffix = (key: string) => key.startsWith('session:') ? key.slice('session:'.length) : key
+// One marker per probe, so a leftover screen line or thread message cannot satisfy the
+// read-back and the staff sees a message that names its session.
+const checkMarker = (key: Of<typeof Name>) =>
+  'aristoteles-check-' + suffix(String(key)).slice(0, 8) + '-' + randomBytes(4).toString('hex')
 
 // A per-run private file under the project's run area. It carries the same environment the
 // tmux launch passes in its `-e` flags, for this one thread only: chmod 600 and named in the
@@ -125,12 +130,9 @@ export const runners: {
     },
     cleanup: () => {},
     watch: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
-      : watchPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)) ? 'Done' : 'Unavailable',
-    answer: (key, address) => {
-      if (address?._tag !== 'Pane') return 'Unavailable'
-      const marker = 'aristoteles-check-' + suffix(String(key)).slice(0, 8)
-      return answerPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id), marker) ? 'Done' : 'Unavailable'
-    },
+      : watchPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)),
+    answer: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
+      : answerPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id), checkMarker(key)),
   }),
   Thread: (r, context) => {
     const stored = (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: 'Thread' }> | null) =>
@@ -174,10 +176,8 @@ export const runners: {
         const binary = resolveT3()
         if (binary === undefined) return 'Unavailable'
         const cwd = fileURLToPath(context.dir)
-        const marker = 'aristoteles-check-' + suffix(String(key)).slice(0, 8)
+        const marker = checkMarker(key)
         try {
-          const before = t3ThreadShow(binary, cwd, address.thread)
-          if (before?.messages.some((text) => String(text).includes(marker))) return 'Done'
           t3ThreadSend(binary, cwd, address.thread, `Aristoteles staff check ${marker}`)
           const after = t3ThreadShow(binary, cwd, address.thread)
           return after !== null && after.messages.some((text) => String(text).includes(marker)) ? 'Done' : 'Unavailable'

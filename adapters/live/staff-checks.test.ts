@@ -78,16 +78,75 @@ test('a live pane session records Watched and a real message round trip for Answ
   }))))
 })
 
-const t3Stub = (home: string, reflect: boolean) => {
+// A fake tmux isolates send and capture failures the same way the bootstrap probes do:
+// the pane's screen answers captures while the one command under test fails or never shows
+// the marker.
+const withFakePane = async <A>(
+  mode: 'send-fails' | 'no-read-back',
+  run: (log: string) => Promise<A>,
+): Promise<A> => {
+  const root = mkdtempSync(join(tmpdir(), 'staff-check-pane-'))
+  roots.push(root)
+  const bin = join(root, 'bin')
+  const log = join(root, 'log')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'tmux'), [
+    '#!/bin/sh',
+    `printf '%s\\n' "$*" >> '${log}'`,
+    'case "$1" in',
+    '  list-panes) exit 1 ;;',
+    `  capture-pane) printf 'bash-5.3$ \\n'; exit 0 ;;`,
+    '  send-keys)',
+    mode === 'send-fails'
+      ? '    case " $* " in *" -l "*) printf "send failed\\n" >&2; exit 1 ;; esac'
+      : '    :',
+    '    exit 0 ;;',
+    'esac',
+    'exit 0',
+    '',
+  ].join('\n'), { mode: 0o700 })
+  const previousPath = process.env.PATH
+  const previousTmux = process.env.TMUX
+  process.env.PATH = bin + ':' + (previousPath ?? '')
+  process.env.TMUX = 'fake'
+  try {
+    return await run(log)
+  } finally {
+    process.env.PATH = previousPath
+    if (previousTmux === undefined) delete process.env.TMUX
+    else process.env.TMUX = previousTmux
+  }
+}
+
+for (const mode of ['send-fails', 'no-read-back'] as const) test('a pane refuses Answered without a round trip (' + mode + ')', () =>
+  withFakePane(mode, (log) => withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = join(path, '..', '..')
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    yield* startSession(journal, opened.state, {
+      key: session.key, staff: session.staff,
+      address: { _tag: 'Pane', id: Address.Pane.make('%3') }, staffedIn: staffedIn(opened.state),
+    })
+    const runs = projectRuns(dir, journal, {})
+    const checked = yield* runs.sessions.check(session.key)
+    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual(['Watched'])
+    const calls = readFileSync(log, 'utf8')
+    expect(calls).toContain('send-keys')
+    expect(calls.includes('BSpace')).toBe(mode === 'no-read-back')
+  }))))))
+
+const t3Stub = (home: string, mode: 'reflect' | 'silent' | 'send-fails') => {
   const versions = join(home, 'runtime', 'versions', '0.1.14')
   mkdirSync(versions, { recursive: true })
   const file = join(versions, 't3')
   writeFileSync(file, [
     '#!/bin/sh',
     'case "$1 $2" in',
-    reflect
-      ? '  "thread send") printf \'{"thread":{"threadId":"%s","status":"running","activeRunId":"run:1","pendingRequestCount":0,"settledAt":null,"link":"https://app.t3.codes/threads/e/1"},"messages":[{"role":"user","text":"%s"}],"error":null}\\n\' "$3" "$4" > "$T3_STUB_SHOW"; printf \'{"threadId":"%s","runId":"run:1","delivery":"started"}\\n\' "$3" ;;'
-      : '  "thread send") printf \'{"threadId":"%s","runId":"run:1","delivery":"started"}\\n\' "$3" ;;',
+    mode === 'send-fails'
+      ? '  "thread send") printf "send refused\\n" >&2; exit 1 ;;'
+      : mode === 'reflect'
+        ? '  "thread send") printf \'{"thread":{"threadId":"%s","status":"running","activeRunId":"run:1","pendingRequestCount":0,"settledAt":null,"link":"https://app.t3.codes/threads/e/1"},"messages":[{"role":"user","text":"%s"}],"error":null}\\n\' "$3" "$4" > "$T3_STUB_SHOW"; printf \'{"threadId":"%s","runId":"run:1","delivery":"started"}\\n\' "$3" ;;'
+        : '  "thread send") printf \'{"threadId":"%s","runId":"run:1","delivery":"started"}\\n\' "$3" ;;',
     '  "thread show") cat "$T3_STUB_SHOW" ;;',
     'esac',
     '',
@@ -103,14 +162,19 @@ const show = (thread: string, messages: readonly string[] = []) => JSON.stringif
   error: null,
 })
 
-for (const reflect of [true, false]) test('a T3 thread records Watched and Answered only on a real message round trip (' + reflect + ')', () => withJournal((path) =>
+for (const [mode, expected] of [
+  ['reflect', ['Watched', 'Answered']],
+  ['silent', ['Watched']],
+  ['send-fails', ['Watched']],
+] as const) test('a T3 thread records Watched and Answered only on a real message round trip (' + mode + ')', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const home = mkdtempSync(join(tmpdir(), 'staff-check-t3-'))
     roots.push(home)
-    t3Stub(home, reflect)
+    t3Stub(home, mode)
     process.env.T3CODE_HOME = home
     process.env.T3_STUB_SHOW = join(home, 'show.json')
-    writeFileSync(process.env.T3_STUB_SHOW, show('thread-1'))
+    // A leftover message with the old deterministic marker cannot stand in for a send.
+    writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', ['aristoteles-check-11111111']))
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const address = {
@@ -122,9 +186,9 @@ for (const reflect of [true, false]) test('a T3 thread records Watched and Answe
     })
     const runs = projectRuns(join(path, '..', '..'), journal, { T3CODE_HOME: home })
     const checked = yield* runs.sessions.check(session.key)
-    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag))
-      .toEqual(reflect ? ['Watched', 'Answered'] : ['Watched'])
-    if (reflect) expect(readFileSync(process.env.T3_STUB_SHOW, 'utf8')).toContain('aristoteles-check-')
+    expect(checked?.state.checks.get(staff.key)?.facts.map(({ _tag }) => _tag)).toEqual(expected)
+    if (mode === 'reflect')
+      expect(readFileSync(process.env.T3_STUB_SHOW, 'utf8')).toMatch(/aristoteles-check-[0-9a-f]{8}-[0-9a-f]{8}/u)
   })))))
 
 test('a pause count and a confirmed stop record Counted and Stopped for the staff', () => withJournal((path) =>
