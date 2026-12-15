@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import {
-  Direction, Proposal, ProposalKey, Rationale, RelayedAct, TokenCount, TaskKey, Staff,
-  type Of, type Project,
+  CommandOutcome, Direction, Proposal, ProposalKey, Rationale, RelayedAct, TokenCount, TaskKey, Staff,
+  taskPromptCriteria, type Of, type Project,
 } from '../../core/schema/project.ts'
 import { journalGuidance, type Journal } from '../../core/services/project.ts'
 import { Authority, submit } from '../../core/actions/project.ts'
@@ -12,12 +12,12 @@ import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startFixtureSession, withJournal,
 } from '../../src/store/project.probe.ts'
 import {
-  actMoveWords, proposalStateWords, projectIntroductionWords, relayedActWords, sessionUpdateWords,
+  actMoveWords, proposalStateWords, projectIntroductionWords, projectTaskWords, relayedActWords, sessionUpdateWords,
   staffInstructionLabel, staffInstructionWords, tellHostWords, withStaffBrief,
 } from './project.ts'
 import { direction, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
+  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
 
 const reviewing = (retryCount: number) => Schema.decodeUnknownSync(Proposal)({
@@ -233,5 +233,86 @@ test('sessionUpdateWords renders a leaf Reviewing drop event as drop recorded', 
     const words = String(sessionUpdateWords(dropped, live, drop))
     expect(words).toContain('drop recorded')
     expect(words).not.toContain('drop requested')
+  })))),
+)
+
+const observedRule = {
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
+  verification: { _tag: 'Command' as const, text: 'cat marker' },
+  knownBreaks: [],
+  examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+}
+const commandDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((value) => ({
+    ...value, rules: [{ ...value.rules[0]! }, observedRule],
+  })),
+})
+const passingCommandOutcome = Schema.decodeUnknownSync(CommandOutcome)({
+  _tag: 'Holds',
+  criterion: observedRule,
+  evidence: {
+    source: { _tag: 'None' },
+    observed: { _tag: 'CommandOutput', command: { _tag: 'Command', text: 'cat marker' }, exit: 0, stdout: 'ok', stderr: '' },
+  },
+})
+
+test('projectTaskWords formats a parent’s collected command outcomes with (source <partKey> at <changedIn>)', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    let project = yield* activateTasks(journal, opened.state, commandDirection)
+    const parentKey = TaskKey.make('task:command-parent')
+    const firstKey = TaskKey.make('task:command-first')
+    const secondKey = TaskKey.make('task:command-second')
+    const { key, ...draft } = draftFor(project, parentKey, host, pipeline)
+    project = (yield* ownerInput(journal, {
+      read: project.read, line: 'Task', key, move: 'open',
+      input: {
+        _tag: 'Partition', ...draft,
+        partition: {
+          why: 'Separate the work by purpose.',
+          reviewFit: 'The handoff can be reviewed in one pass.',
+          parts: [
+            { ...reviewPart('command-first'), task: firstKey, stage: 'Write' },
+            { ...reviewPart('command-second'), task: secondKey, stage: 'Write' },
+          ],
+        },
+      },
+    })).state
+    for (const partKey of [firstKey, secondKey] as const) {
+      const live = project.sessions.get(session.key)
+      if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+      const line = { line: 'Task' as const, key: partKey }
+      const working = (yield* staffInput(journal, { ...line, read: project.read, move: 'next', input: {} }, live)).state
+      const reported = (yield* staffInput(journal, {
+        ...line, read: working.read, move: 'next',
+        input: {
+          attempt: 1, answer: 'Result',
+          files: [{
+            path: `${partKey}.txt`,
+            image: { _tag: 'Present' as const, contents: '7' },
+            changed: [{ first: 1, last: 1 }],
+          }],
+        },
+      }, live)).state
+      const ready = (yield* recordTaskCommands(journal, partKey, reported.read, [passingCommandOutcome])).state
+      const review = (yield* startChild(journal, ready, partKey, live, 'Review')).state
+      project = (yield* submit(journal, {
+        ...line, read: review.read, move: 'review',
+        input: {
+          facts: {
+            outcomes: taskPromptCriteria(review, review.tasks.get(partKey)!).map((criterion) =>
+              ({ _tag: 'Holds' as const, criterion, evidence: passingCommandOutcome.evidence })),
+            findings: [],
+          },
+        },
+      }).pipe(Effect.provideService(Authority, {
+        actor: Effect.succeed(reviewAs(review, line, live)),
+      }))).state
+    }
+    const words = projectTaskWords(project, project.tasks.get(parentKey)!)
+    for (const partKey of [firstKey, secondKey] as const)
+      expect(words).toContain(`(source ${partKey} at ${project.tasks.get(partKey)!.changedIn})`)
   })))),
 )
