@@ -74,7 +74,7 @@ const reviewedOnboarding = (dir, db, worker) => Effect.runPromise(Effect.scoped(
     if (!proposal) throw new Error('Missing proposal ' + key)
     const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
     return (yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', kind), risk: majorRisk('Owner review required.') },
+      ...line, move: 'review', input: { findings: evidence('Holds', kind), risk: majorRisk('Owner review required.') },
     }, { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })).state
   })
 

@@ -51,7 +51,7 @@ covers it, say so and use it.
    - A shown number is an estimate or "No estimate".
 3. **Records hold immutable things by value:** versions, accepted proposals, evidence. Live things
    are owned by their owner or derived. They are never copied into another live record.
-4. **Generic shapes over one-offs:** `line`, `Proposal`, `Version<T>`, review facts, `limitOf`.
+4. **Generic shapes over one-offs:** `line`, `Proposal`, `Version<T>`, review findings, `limitOf`.
    Reuse a shape before adding one.
 5. **Facts decide the move;** there is no chosen verdict. One move is one act:
    - never one move name for two different acts;

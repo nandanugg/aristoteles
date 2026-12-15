@@ -9,7 +9,7 @@ import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory, recordStaffCheck } from '../../core/actions/staff-session.ts'
 import { taskViewerModel } from '../../core/actions/task.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, ModelName, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFindings, ReviewGroup, Risk, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFindings, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -78,13 +78,13 @@ const yaml = (text: string, file: string) => Effect.try({
 })
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
-// A review file is one member's facts or a full group's `members`, never a bare head.
+// A review file is one member's findings or a full group's `members`, never a bare head.
 export const reviewMembers = (head: Of<typeof TaskKey>, value: unknown) => Effect.gen(function* () {
   if (isRecord(value) && 'members' in value)
     return (yield* decode(Schema.Struct({ members: ReviewGroup }), value)).members
-  return [{ task: head, facts: yield* decode(TaskReviewFacts, value) }]
+  return [{ task: head, findings: yield* decode(TaskReviewFindings, value) }]
 })
-// One fresh review may serve a whole guidance group. Wait prints every member's own facts
+// One fresh review may serve a whole guidance group. Wait prints every member's own findings
 // and the group's review command; a member with a requested stop gets the stop command
 // under the same group credential.
 export const taskReviewWaitText = (
@@ -132,12 +132,12 @@ export const taskReviewWaitText = (
     ...(reviewable ? [
       ...live.flatMap(memberWords),
       guideText('pointer/Review', { key: head, read }),
-      `The facts file carries members: ${live.map(({ key }) => key).join(', ')}.`,
+      `The findings file carries members: ${live.map(({ key }) => key).join(', ')}.`,
     ] : []),
   ] : [
     ...group.flatMap(memberWords),
     guideText('pointer/Review', { key: head, read }),
-    ...(group.length > 1 ? [`The facts file carries members: ${group.map(({ key }) => key).join(', ')}.`] : []),
+    ...(group.length > 1 ? [`The findings file carries members: ${group.map(({ key }) => key).join(', ')}.`] : []),
   ]
   return TaskBriefText.make(lines.join('\n'))
 }
@@ -712,7 +712,7 @@ const projectCommand = (
       if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
       const after = ReadPosition.make(Math.max(by.queuedIn, on ?? by.queuedIn))
       // A fresh review may serve a whole guidance group: every member shares the group's
-      // credential. Wait prints each member's own facts, not only the head's.
+      // credential. Wait prints each member's own findings, not only the head's.
       const group = taskReview
         ? [...view.tasks.values()].filter((task) => {
           const phase = task.phase
@@ -1024,7 +1024,7 @@ const projectCommand = (
     const name = parsed.one('file') ?? 'the input file'
     const content = yield* file()
     if (Schema.is(ProposalKey)(act)) {
-      const input = yield* decode(Schema.Struct({ facts: ReviewFacts, risk: Risk }), yield* yaml(content, name))
+      const input = yield* decode(Schema.Struct({ findings: ReviewFindings, risk: Risk }), yield* yaml(content, name))
       const result = yield* write({ read: basis, line: 'Proposal', key: act, _tag: 'review', move: 'review', input })
       yield* Effect.result(runs.review)
       return [words(result.event)]

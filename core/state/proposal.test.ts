@@ -96,7 +96,7 @@ test('a fix review reporting Breaks returns the proposal to Drafting with review
     const { state, live, queuedIn } = yield* assignedFixReview(journal)
     const returned = yield* cliProposal(journal, state, {
       ...proposalLine, move: 'review',
-      input: { facts: evidence('Breaks', 'Direction'), risk: majorRisk('The fix does not hold.') },
+      input: { findings: evidence('Breaks', 'Direction'), risk: majorRisk('The fix does not hold.') },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn })
     expect(returned.state.proposals.get(proposalLine.key)?.phase).toMatchObject({
       _tag: 'Drafting', feedback: { _tag: 'Review' },
@@ -109,7 +109,7 @@ test('a fix returned by review may be resubmitted directly to Reviewing', () =>
     const { state, live, queuedIn } = yield* assignedFixReview(journal)
     const returned = yield* cliProposal(journal, state, {
       ...proposalLine, move: 'review',
-      input: { facts: evidence('Breaks', 'Direction'), risk: majorRisk('The fix does not hold.') },
+      input: { findings: evidence('Breaks', 'Direction'), risk: majorRisk('The fix does not hold.') },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn })
     const again = yield* cliProposal(journal, returned.state, {
       ...proposalLine, move: 'submit', input: { value: fixDirection(2) },
@@ -130,7 +130,7 @@ test('a Minor fix review is refused WrongMove when its task left Assessed', () =
     })
     const event = Schema.decodeUnknownSync(ProposalEvent)({
       line: 'Proposal', key: proposalLine.key, from: 'Reviewing', move: 'next',
-      input: { facts: evidence('Holds', 'Direction'), risk: minorRisk, queuedIn },
+      input: { findings: evidence('Holds', 'Direction'), risk: minorRisk, queuedIn },
       actor: { _tag: 'Session', key: live.key },
       number: obsoleteState.read + 1, read: obsoleteState.read, at: new Date().toISOString(),
     })
@@ -222,7 +222,7 @@ const acceptParentContract = (
   const phase = assigned.state.proposals.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 
@@ -244,7 +244,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed(reviewAs(reviewer.state, line)),
     }))).state
@@ -396,12 +396,12 @@ test('accepting a replacement contract leaves an uncited sibling part in Done', 
     const broken = contractPromises('v1')[0]!
     const raised = yield* submit(journal, {
       ...parentLine, read: assigned.state.read, move: 'review', input: {
-        facts: {
+        findings: {
           outcomes: taskReviewCriteria(assigned.state, assigned.state.tasks.get(contractParentKey)!).map((criterion) =>
             criterion._tag === 'Contract'
               ? { _tag: criterion.text === broken ? 'Breaks' as const : 'Holds' as const, criterion, evidence: quote }
               : { _tag: 'Holds' as const, criterion, evidence: quote }),
-          findings: [],
+          notes: [],
         },
       },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, parentLine)) }))
@@ -422,7 +422,7 @@ test('accepting a replacement contract leaves an uncited sibling part in Done', 
     const phase = review.state.proposals.get(line.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
     const accepted = yield* cliProposal(journal, review.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+      ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
     expect(accepted.state.tasks.get(secondPart)?.phase).toMatchObject({
       _tag: 'Sent', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] },

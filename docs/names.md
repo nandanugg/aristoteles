@@ -56,10 +56,10 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `check`, `checks`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
-| Field | `environment`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `expectsBack`, `facts`, `feedback`, `file`, `files` |
+| Field | `environment`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `expectsBack`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `host`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
 | Field | `handle`, `instance`, `introduction`, `key`, `kind`, `knownBreaks`, `labels`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
-| Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
+| Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `notes`, `number`, `observed`, `openedIn`, `options`, `order` |
 | Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `pid`, `pipeline`, `plan`, `points`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
@@ -87,11 +87,11 @@ table above only.
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |
-| Review facts | `ReviewFacts = reviewFactsOf(PromptRule, Quote)`; `TaskReviewFacts = reviewFactsOf(PromptCriterion, Evidence)` |
+| Review findings | `ReviewFindings = reviewFindingsOf(PromptRule, Quote)`; `TaskReviewFindings = reviewFindingsOf(PromptCriterion, Evidence)` |
 | Change size | `Risk` = `Minor | Major { why }`: the fresh proposal reviewer's judgement; Minor is accepted on its review, Major waits for the owner with its reason |
 | Task evidence | `Evidence` = `{ source, observed: Quote | CommandOutput }`; `source` = `None | Part { task, doneIn } | Artifact { name }`; command outcomes observe `CommandOutput` with source `None | Artifact` |
 | Item state | `ItemState` = `None | Revision { ref } | Snapshot { evidence }`; recorded with a Done result |
-| Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, facts }` |
+| Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, findings }` |
 | Label | `Label` = `{ name, value: ContextValue }`: one named context value; Direction.labels declares the names, Task.labels and Standard Where labels hold values with unique names within the direction's declared labels, and PartDraft labels inherit the parent's labels with same-name overrides |
 | Task artifact | `Task.artifact` = `None | Named { name, instance }`; `name` is a declared Direction artifact and `instance` is one ContextValue; a part states its artifact explicitly, never inherits it |
 | Run | `Task.run` = `None | Run { basis, budget, concurrency }`; `basis` = `None | Previous { task }`; `budget` is at least one Limited dimension and `concurrency` is at least 1; a part's run is always None |

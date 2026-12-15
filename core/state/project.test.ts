@@ -175,15 +175,15 @@ const serialQuote = (line: number, contents: string) => ({
   source: { _tag: 'None' as const },
   observed: { _tag: 'Quote' as const, file: sharedFile, lines: { first: line, last: line }, text: contents },
 })
-const reviewSerial = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
-  submit(journal, { ...lineOf(key), read: project.read, move: 'review', input: { facts } }).pipe(
+const reviewSerial = (journal: Journal, project: Project, key: typeof TaskKey.Type, findings: unknown) =>
+  submit(journal, { ...lineOf(key), read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, lineOf(key))) }),
   )
 const serialFacts = (project: Project, key: typeof TaskKey.Type, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) => ({
     _tag: verdict, criterion, evidence,
   })),
-  findings: [],
+  notes: [],
 })
 const finishSerialPart = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof serialFile>, evidence: unknown,
@@ -339,7 +339,7 @@ test('Accepting a direction proposal that adds an artifact preserves previously 
     if (live?._tag !== 'Live') throw new Error('Expected a live review session')
     const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: proposalEvidence('Holds'), risk: majorRisk() },
+      ...line, move: 'review', input: { findings: proposalEvidence('Holds'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: live, queuedIn: proposal.changedIn })
     const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     if (accepted.state.phase._tag !== 'Started') throw new Error('Expected Started project')
@@ -416,13 +416,13 @@ test('fold refuses a journal cut after the head event of a grouped review report
         outcomes: taskReviewCriteria(state, state.tasks.get(key)!).map((criterion) => ({
           _tag: 'Holds' as const, criterion, evidence,
         })),
-        findings: [],
+        notes: [],
       }
     }
     const actor = { _tag: 'Review' as const, session: live, ...lineOf(ra1), queuedIn: phase.assignment.queuedIn }
     const reported = (yield* submit(journal, {
       read: state.read, ...lineOf(ra1), move: 'review',
-      input: { members: [{ task: ra1, facts: factsFor(ra1) }, { task: ra2, facts: factsFor(ra2) }] },
+      input: { members: [{ task: ra1, findings: factsFor(ra1) }, { task: ra2, findings: factsFor(ra2) }] },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
     const events = yield* journal.eventsAfter(initial)
     const head = events.findIndex((event) => event.number > state.read && event.line === 'Task' &&

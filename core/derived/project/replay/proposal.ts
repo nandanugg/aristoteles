@@ -59,7 +59,7 @@ export const replayWorkProposalReview = async (trace: Trace, kind: Kind, port: W
         const holds = picked(step.picks.holds)
         const risk = picked(step.picks.risk)
         if (!Array.isArray(source) || typeof holds !== 'boolean' || (risk !== 'Minor' && risk !== 'Major'))
-          throw new Error('Missing review facts')
+          throw new Error('Missing review findings')
         const lifetime = integer(source[0])
         const child = integer(source[1])
         const applied = await port.report(lifetime, child, holds, risk)

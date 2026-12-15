@@ -76,7 +76,7 @@ test('the host sends a checked brief once activation starts work and its basis s
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
     const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() },
+      ...line, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(responsibilityOf(edited.state, host.key)?.value.summary).toEqual(value.summary)
@@ -182,7 +182,7 @@ test('staff output carries staff text and no owner summary lead', () => withJour
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
     const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() },
+      ...line, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     const staffDirection = Schema.decodeUnknownSync(Direction)({
@@ -591,7 +591,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
   const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
   const line = { line: 'Task', key } as const
-  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
+  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } } })
     .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
 })
 
@@ -727,11 +727,11 @@ const prepareRemovedArtifactRecheck = (journal: Journal) => Effect.gen(function*
   const done = (yield* submit(journal, {
     read: assigned.read, line: 'Task', key, move: 'review',
     input: {
-      facts: {
+      findings: {
         outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
           _tag: 'Holds' as const, criterion, evidence: citingArtifact('Report'),
         })),
-        findings: [],
+        notes: [],
       },
     },
   }).pipe(auth({ _tag: 'Review', line: 'Task', key, session: live, queuedIn: phase.assignment.queuedIn }))).state
@@ -750,11 +750,11 @@ const breakRemovedArtifactRecheck = (journal: Journal) => Effect.gen(function* (
   const broken = (yield* submit(journal, {
     read: project.read, line: 'Task', key, move: 'review',
     input: {
-      facts: {
+      findings: {
         outcomes: taskPromptCriteria(project, task).map((criterion) => ({
           _tag: 'Breaks' as const, criterion, evidence: artifactQuote,
         })),
-        findings: [],
+        notes: [],
       },
     },
   }).pipe(auth({ _tag: 'Review', line: 'Task', key, session: live, queuedIn: phase.assignment.queuedIn }))).state
@@ -901,7 +901,7 @@ const acceptContractVersion = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const quotedContractOutcomes = (criteria: readonly { readonly _tag: string }[], file: string) => criteria
@@ -926,7 +926,7 @@ const finishContractPart = (journal: Journal, project: Project, key: Of<typeof T
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
       ...line, read: reviewer.state.read, move: 'review',
-      input: { facts: { outcomes: quotedContractOutcomes(taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(key)!), file), findings: [] } },
+      input: { findings: { outcomes: quotedContractOutcomes(taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(key)!), file), notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
   })
 const recheckAfterPartialContractRewrite = (journal: Journal) => Effect.gen(function* () {
@@ -942,7 +942,7 @@ const recheckAfterPartialContractRewrite = (journal: Journal) => Effect.gen(func
   const criteria = taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!)
   state = (yield* submit(journal, {
     ...line, read: assigned.state.read, move: 'review',
-    input: { facts: { outcomes: quotedContractOutcomes(criteria, 'first.txt'), findings: [] } },
+    input: { findings: { outcomes: quotedContractOutcomes(criteria, 'first.txt'), notes: [] } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
   state = yield* acceptContractVersion(journal, state, contractParentKey, ProposalKey.make('proposal:stable-v3'), 'v3')
   return { state, first }
@@ -961,9 +961,9 @@ const reviewedParentWithEarlierContract = (journal: Journal) => Effect.gen(funct
   state = (yield* submit(journal, {
     ...line, read: assigned.state.read, move: 'review',
     input: {
-      facts: {
+      findings: {
         outcomes: quotedContractOutcomes(taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!), 'first.txt'),
-        findings: [],
+        notes: [],
       },
     },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
@@ -1012,7 +1012,7 @@ test('Submitting a contract recheck review with only the rewritten promise compl
     const current = taskReviewCriteria(recheckAssigned.state, recheckAssigned.state.tasks.get(first)!)
     const done = (yield* submit(journal, {
       ...line, read: recheckAssigned.state.read, move: 'review',
-      input: { facts: { outcomes: quotedContractOutcomes(current, 'first.txt'), findings: [] } },
+      input: { findings: { outcomes: quotedContractOutcomes(current, 'first.txt'), notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(recheckAssigned.state, line)) }))).state
     const phase = done.tasks.get(first)?.phase
     if (phase?._tag !== 'Done') throw new Error('Expected the recheck to complete')
@@ -1082,7 +1082,7 @@ const reviewFactsFor = (
   verdict: 'Holds' | 'Breaks' = 'Holds', ev: unknown = artifactQuote,
 ) => ({
   outcomes: criteria.map((criterion) => ({ _tag: verdict, criterion, evidence: ev })),
-  findings: [],
+  notes: [],
 })
 const currentReviewFacts = (
   project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks' = 'Holds', ev: unknown = artifactQuote,
@@ -1096,12 +1096,12 @@ const changedReviewFacts = (
 }
 const assignReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession = session): Effect.Effect<Project, Refusal> =>
   Effect.map(startChild(journal, project, key, live, 'Review'), (committed) => committed.state)
-const submitTaskReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) => {
+const submitTaskReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>, findings: unknown) => {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
   const live = project.sessions.get(phase.assignment.actor.key)
   if (live?._tag !== 'Live') throw new Error('Expected the live review session')
-  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { facts } }).pipe(
+  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, { line: 'Task', key }, live)) }),
   )
 }
@@ -1162,11 +1162,11 @@ const takeAsIsCompletedTask = (journal: Journal, why: Of<typeof Rationale>) => E
   const reported = yield* staffInput(journal, resultInput(working.state.read))
   const ready = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
   const child = yield* assignReview(journal, ready.state, taskKey)
-  const facts = {
+  const findings = {
     ...currentReviewFacts(child, taskKey),
-    findings: [{ text: Rationale.make('The task has no rule for this result.'), evidence: artifactQuote }],
+    notes: [{ text: Rationale.make('The task has no rule for this result.'), evidence: artifactQuote }],
   }
-  const raised = (yield* submitTaskReview(journal, child, taskKey, facts)).state
+  const raised = (yield* submitTaskReview(journal, child, taskKey, findings)).state
   return (yield* ownerInput(journal, { ...taskLine, read: raised.read, move: 'takeAsIs', input: { why } })).state
 })
 const parentAfterChildRework = (journal: Journal, piece: Of<typeof TaskKey>) => Effect.gen(function* () {

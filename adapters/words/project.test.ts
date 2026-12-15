@@ -159,7 +159,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
   const review = (yield* startChild(journal, ready, key, live, 'Review')).state
   return (yield* submit(journal, {
-    ...line, read: review.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    ...line, read: review.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed(reviewAs(review, line, live)),
   }))).state
@@ -312,10 +312,10 @@ test('projectTaskWords formats a parent’s collected command outcomes with (sou
       project = (yield* submit(journal, {
         ...line, read: review.read, move: 'review',
         input: {
-          facts: {
+          findings: {
             outcomes: taskPromptCriteria(review, review.tasks.get(partKey)!).map((criterion) =>
               ({ _tag: 'Holds' as const, criterion, evidence: passingCommandOutcome.evidence })),
-            findings: [],
+            notes: [],
           },
         },
       }).pipe(Effect.provideService(Authority, {
@@ -637,7 +637,7 @@ test('history words a review start as Review started', () => {
 test('history words a passed review as Done', () => {
   const event = taskEvent(5, {
     from: 'Reviewing', move: 'next',
-    input: { facts: { outcomes: [], findings: [] }, queuedIn: 3 },
+    input: { findings: { outcomes: [], notes: [] }, queuedIn: 3 },
   })
   expect(taskEventWords(event, 'Done')).toBe('Done · passed review')
 })

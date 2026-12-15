@@ -30,7 +30,7 @@ const factsFor = (project: Project, key: Of<typeof TaskKey>) => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => criterion._tag === 'Rule'
     ? { _tag: 'Holds' as const, criterion, evidence: artifactQuote }
     : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
-  findings: [],
+  notes: [],
 })
 const changedFacts = (project: Project, key: Of<typeof TaskKey>) => {
   const phase = project.tasks.get(key)?.phase
@@ -40,17 +40,17 @@ const changedFacts = (project: Project, key: Of<typeof TaskKey>) => {
       .map((criterion) => criterion._tag === 'Rule'
         ? { _tag: 'Holds' as const, criterion, evidence: artifactQuote }
         : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
-    findings: [],
+    notes: [],
   }
 }
 const assigned = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession = session): Effect.Effect<Project, Refusal> =>
   Effect.map(startChild(journal, project, key, live, 'Review'), (committed) => committed.state)
-const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) => {
+const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, findings: unknown) => {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
   const live = project.sessions.get(phase.assignment.actor.key)
   if (live?._tag !== 'Live') throw new Error('Expected the live review session')
-  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { facts } }).pipe(
+  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, { line: 'Task', key }, live)) }),
   )
 }
@@ -142,7 +142,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
           case 'lateReport': {
             const late = yield* Effect.result(submit(journal, {
               ...taskLine, key: taskKey, read: state.read, move: 'review',
-              input: { facts: { outcomes: [], findings: [] } },
+              input: { findings: { outcomes: [], notes: [] } },
             }).pipe(Effect.provideService(Authority, {
               actor: Effect.succeed({ _tag: 'Review' as const, session, queuedIn, ...taskLine }),
             })))

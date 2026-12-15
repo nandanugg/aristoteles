@@ -134,7 +134,7 @@ const finishWorking = (journal: Parameters<typeof create>[0], project: Project, 
     const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
     const assigned = (yield* startChild(journal, ready, key, session, 'Review')).state
     return (yield* submit(journal, {
-      ...line(key), read: assigned.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line(key), read: assigned.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, line(key))) }))).state
   })
 

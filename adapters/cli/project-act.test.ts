@@ -102,12 +102,12 @@ test('the CLI requires a risk judgement on a proposal review file', () => withJo
     const dir = dirname(dirname(path))
     const file = join(dir, 'review.yaml')
     const before = (yield* journal.eventsAfter(ReadPosition.make(0))).length
-    writeFileSync(file, Bun.YAML.stringify({ facts: { outcomes: [], findings: [] } }))
+    writeFileSync(file, Bun.YAML.stringify({ findings: { outcomes: [], notes: [] } }))
     const missing = yield* run(path, ['review', 'proposal:missing', '--on=1', '--file=review.yaml'])
     expect(missing.status).toBe(1)
     expect(missing.err).toContain('InvalidInput')
     writeFileSync(file, Bun.YAML.stringify({
-      facts: { outcomes: [], findings: [] }, risk: { _tag: 'Minor' },
+      findings: { outcomes: [], notes: [] }, risk: { _tag: 'Minor' },
     }))
     const minor = yield* run(path, ['review', 'proposal:missing', '--on=1', '--file=review.yaml'])
     expect(minor.status).toBe(1)

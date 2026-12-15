@@ -43,7 +43,7 @@ const proposeReviewed = (
   if (!proposal) throw new Error('Missing proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
   const reviewed = yield* Effect.result(cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds'), risk },
+    ...line, move: 'review', input: { findings: evidence('Holds'), risk },
   }, { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn }))
   return { key, assigned: assigned.state, reviewed }
 })
@@ -103,7 +103,7 @@ test('R16: a relayed Remove ends a waiting proposal Removed and records the owne
     const proposal = submitted.state.proposals.get(key)!
     const assigned = yield* assignProposalReview(journal, proposal, begin.live, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds'), risk: majorRisk('The purpose changes.') } },
+      input: { findings: evidence('Holds'), risk: majorRisk('The purpose changes.') } },
     { _tag: 'Review', session: begin.live, ...line, queuedIn: proposal.changedIn })
     expect(reviewed.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     const committed = yield* relay(journal, reviewed.state, begin.live, 'act:remove',

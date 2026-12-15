@@ -153,7 +153,7 @@ const finishWorking = (journal: Journal, project: Project, key: Of<typeof TaskKe
     if (!session || session._tag !== 'Live') throw new Error('No live session for the review')
     const reviewed = (yield* startChild(journal, ready, key, session, 'Review')).state
     return (yield* submit(journal, {
-      ...line(key), read: reviewed.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line(key), read: reviewed.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewed, line(key), session)) }))).state
   })
 

@@ -3,7 +3,7 @@ import { Question } from './question.ts'
 import { ContractPin, ContractSubject, ContractValue } from './contract.ts'
 import { Direction } from './direction.ts'
 import { Risk } from './lines.ts'
-import { ReviewFacts, reviewing } from './review.ts'
+import { ReviewFindings, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan, adoptedInOfProject } from './staff.ts'
 import { Version, latestGuidance, latestGuidanceItems } from './version.ts'
 import {
@@ -144,13 +144,13 @@ export const Proposal = Schema.Struct({
   phase: Schema.Union([
     Schema.TaggedStruct('Drafting', { feedback: Schema.Union([
       Schema.TaggedStruct('None', {}),
-      Schema.TaggedStruct('Review', { facts: ReviewFacts, risk: Risk }),
+      Schema.TaggedStruct('Review', { findings: ReviewFindings, risk: Risk }),
       Schema.TaggedStruct('Owner', { why: Rationale }),
     ]) }),
     reviewing({}),
     Schema.TaggedStruct('WaitingForOwner', { queuedIn: EventNumber, review: Schema.Union([
       Schema.TaggedStruct('None', {}),
-      Schema.TaggedStruct('Reviewed', { facts: ReviewFacts, risk: Risk }),
+      Schema.TaggedStruct('Reviewed', { findings: ReviewFindings, risk: Risk }),
     ]) }),
     // The accepted number and instant; the accepted value stays on the subject.
     Schema.TaggedStruct('Accepted', { number: VersionNumber, acceptedIn: EventNumber }),

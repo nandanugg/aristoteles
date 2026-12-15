@@ -21,7 +21,7 @@ project's files to guess an input shape.
   that every file path names an existing file.
 - **`InvalidEvidence`** — a finding or result is missing the observation it rests on. A started
   attempt needs `found: Finished | NotStarted | Partly` with evidence; a review needs one
-  outcome per criterion and evidence for every finding. Evidence is `{ source, observed }`: the
+  outcome per criterion and evidence for every note. Evidence is `{ source, observed }`: the
   observed value is a `Quote` or `CommandOutput`, and `source` names the artifact it observed
   with `{ _tag: Artifact, name }` (or `{ _tag: None }` for the review's own observation).
 - **`RetiredSession`** — the session or review has ended or been replaced. Run `work wait` with
@@ -80,8 +80,8 @@ project's files to guess an input shape.
 ## Reviews and returns
 
 - A review command only observes. If it would write to the reviewed artifact, leave it out and
-  report the change as a finding.
-- A group review needs one `{ task, facts }` member per task and one outcome per criterion.
+  report the change as a note.
+- A group review needs one `{ task, findings }` member per task and one outcome per criterion.
 - A return keeps the same attempt when its executor is live or paused; an ended executor gets a
   fresh attempt in `Sent`. The brief shows the feedback and previous result.
 - A crash or restart after a return leaves the returned attempt unsettled: the next attempt

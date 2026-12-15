@@ -49,7 +49,7 @@ previous: { _tag: None }
 A change is Major when the direction’s purpose (summary lead) changes, a stage, relation or role is added or removed, a stage changes role, a staff member is added, removed or changes model, or an artifact is removed; every other change is Minor.
 
 The fresh reviewer of every reviewed proposal judges the change **Minor** or **Major** with its
-facts. A **Minor** proposal is accepted by that review when it holds; a **Major** proposal waits
+findings. A **Minor** proposal is accepted by that review when it holds; a **Major** proposal waits
 for the owner after the review with its reason. The engine refuses a Minor judgement when the
 submitted values show a Major change. To submit the first fix, write
 `{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, value } }`
@@ -66,7 +66,7 @@ including the worker's own for self-review), served by AI staff. A break is ordi
 feedback, not a raise: the reviewer reports `Breaks` with its evidence and the task returns
 next or back by the normal review derivation (work guide live-work). A pass is `Done`; a fix is `back` with feedback, and
 no fix relation is stored. The owner's choices here — take as is, drop, decide a Major proposal —
-remain coordination decisions through the host's relayed acts; they never substitute for the reviewer's facts.
+remain coordination decisions through the host's relayed acts; they never substitute for the reviewer's findings.
 
 ## The owner's choices
 

@@ -80,7 +80,7 @@ test('a later project opens started on the shared workflow, a stale basis is ref
       if (live?._tag !== 'Live') throw new Error('Missing live host session')
       const assigned = yield* assignProposalReview(a, proposal, live, staleSubmitted.state.read)
       const reviewed = yield* cliProposal(a, assigned.state, { ...staleLine, move: 'review',
-        input: { facts: evidence('Holds'), risk: majorRisk() } },
+        input: { findings: evidence('Holds'), risk: majorRisk() } },
       { _tag: 'Review', session: live, ...staleLine, queuedIn: proposal.changedIn })
       const acceptedAt = yield* DateTime.now
       yield* store.append({

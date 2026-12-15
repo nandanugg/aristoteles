@@ -68,8 +68,8 @@ const report = (
 } }, live)
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
-const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
-  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(
+const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, findings: unknown) =>
+  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),
   )
 
@@ -77,13 +77,13 @@ const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) =
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
-  findings: [],
+  notes: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
     _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
-  findings: [],
+  notes: [],
 })
 
 // Work the part to the requested image and close its review with a fact it holds.

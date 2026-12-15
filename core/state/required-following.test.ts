@@ -51,7 +51,7 @@ const heldFacts = (project: Project, key: typeof TaskKey.Type) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
-  findings: [],
+  notes: [],
 })
 
 const finish = (journal: Journal, project: Project, key: typeof TaskKey.Type) => Effect.gen(function* () {
@@ -64,7 +64,7 @@ const finish = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   const ready = (yield* recordTaskCommands(journal, key, written.read, [])).state
   const reviewer = (yield* startChild(journal, ready, key, session, 'Review')).state
   return (yield* submit(journal, { line: 'Task', key, read: reviewer.read, move: 'review',
-    input: { facts: heldFacts(reviewer, key) } }).pipe(
+    input: { findings: heldFacts(reviewer, key) } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer, { line: 'Task', key })) }))).state
 })
 
@@ -184,7 +184,7 @@ const prepareDirectionProposal = (
   if (live?._tag !== 'Live') throw new Error('Expected a live review session')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: proposalEvidence('Holds'), risk: majorRisk() },
+    ...line, move: 'review', input: { findings: proposalEvidence('Holds'), risk: majorRisk() },
   }, { _tag: 'Review', ...line, session: live, queuedIn: proposal.changedIn })).state
 })
 
@@ -239,11 +239,11 @@ test('Accepting a direction proposal that removes an artifact appends a Recheck 
     const done = (yield* submit(journal, {
       read: assigned.read, line: 'Task', key: namedKey, move: 'review',
       input: {
-        facts: {
+        findings: {
           outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
             _tag: 'Holds' as const, criterion, evidence: citing,
           })),
-          findings: [],
+          notes: [],
         },
       },
     }).pipe(Effect.provideService(Authority, {
@@ -317,7 +317,7 @@ const acceptContractProposal = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: proposalEvidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: proposalEvidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
 })
 
@@ -335,7 +335,7 @@ const finishContractPart = (journal: Journal, project: Project, key: Of<typeof T
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed(reviewAs(reviewer.state, line)),
     }))).state

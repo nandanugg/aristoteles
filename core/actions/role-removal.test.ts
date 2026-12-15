@@ -64,7 +64,7 @@ const removeRole = (
   if (!proposal) throw new Error('Missing removal proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Removed'), risk: majorRisk('A role is removed.') } },
+    input: { findings: evidence('Holds', 'Removed'), risk: majorRisk('A role is removed.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
@@ -233,7 +233,7 @@ test('a removed role can be added back by a new Role proposal with the same key'
       if (!proposal) throw new Error('Missing solver role proposal')
       const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
       const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-        input: { facts: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+        input: { findings: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
       return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     })

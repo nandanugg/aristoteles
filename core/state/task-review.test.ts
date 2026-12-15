@@ -94,7 +94,7 @@ const acceptContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
@@ -112,7 +112,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed(reviewAs(reviewer.state, line)),
     }))).state
@@ -138,10 +138,10 @@ test('a recheck review on a Parallel leaf that breaks a Contract promise raises 
     } as const
     const raised = yield* submit(journal, {
       ...line, read: assigned.state.read, move: 'review', input: {
-        facts: {
+        findings: {
           outcomes: taskPromptCriteria(assigned.state, assigned.state.tasks.get(firstPart)!).map((criterion, index) =>
             ({ _tag: index === 0 ? 'Breaks' as const : 'Holds' as const, criterion, evidence: quote })),
-          findings: [],
+          notes: [],
         },
       },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))
@@ -189,7 +189,7 @@ test('submitting a contract recheck review with withdrawn contract promises is r
     const journal = yield* open(path)
     const { state, partKey, file } = yield* assignedContractRecheck(journal, 'recheck-withdrawn')
     const withdrawn = contractFacts(promises('v1').map((text) => ({ _tag: 'Contract' as const, text })), file)
-    const refused = yield* Effect.result(submitReview(journal, state, partKey, { outcomes: withdrawn, findings: [] }))
+    const refused = yield* Effect.result(submitReview(journal, state, partKey, { outcomes: withdrawn, notes: [] }))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
   })))))
@@ -199,7 +199,7 @@ test('submitting a contract recheck review with the current contract’s promise
     const journal = yield* open(path)
     const { state, partKey, file } = yield* assignedContractRecheck(journal, 'recheck-complete')
     const current = contractFacts(taskReviewCriteria(state, state.tasks.get(partKey)!), file)
-    const done = yield* submitReview(journal, state, partKey, { outcomes: current, findings: [] })
+    const done = yield* submitReview(journal, state, partKey, { outcomes: current, notes: [] })
     const phase = done.state.tasks.get(partKey)?.phase
     expect(phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
     if (phase?._tag !== 'Done' || phase.result._tag !== 'Attempt')
@@ -214,7 +214,7 @@ test('completing a contract recheck preserves the attempt’s original contract 
     const journal = yield* open(path)
     const { state, partKey, file, previous, current } = yield* assignedContractRecheck(journal, 'recheck-pin')
     const outcomes = contractFacts(taskReviewCriteria(state, state.tasks.get(partKey)!), file)
-    const done = yield* submitReview(journal, state, partKey, { outcomes, findings: [] })
+    const done = yield* submitReview(journal, state, partKey, { outcomes, notes: [] })
     const phase = done.state.tasks.get(partKey)?.phase
     if (phase?._tag !== 'Done' || phase.result._tag !== 'Attempt')
       throw new Error('Expected the recheck to complete on the current contract')
@@ -272,7 +272,7 @@ test('a contract recheck child released by a newer contract acceptance is refuse
     const superseded = yield* acceptContract(journal, assigned, parentKey, ProposalKey.make('proposal:contract-v3'), 'v3', session)
     const late = yield* Effect.result(submit(journal, {
       ...line, read: superseded.read, move: 'review',
-      input: { facts: { outcomes: contractFacts(taskReviewCriteria(superseded, superseded.tasks.get(partKey)!), file), findings: [] } },
+      input: { findings: { outcomes: contractFacts(taskReviewCriteria(superseded, superseded.tasks.get(partKey)!), file), notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(child) })))
     expect(late).toMatchObject({ _tag: 'Failure' })
     expect(yield* journal.eventsAfter(superseded.read)).toEqual([])
@@ -318,7 +318,7 @@ test('submitting the first review of a part started under an earlier contract wi
     const reviewing = ready.tasks.get(partKey)?.phase
     if (reviewing?._tag !== 'Reviewing') throw new Error('Expected the reported part in Reviewing')
     const assigned = (yield* startChild(journal, ready, partKey, session, 'Review')).state
-    const refused = yield* Effect.result(submitReview(journal, assigned, partKey, { outcomes: [], findings: [] }))
+    const refused = yield* Effect.result(submitReview(journal, assigned, partKey, { outcomes: [], notes: [] }))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(assigned.read)).toEqual([])
   })))))
@@ -362,8 +362,8 @@ const assignedReview = (journal: Journal, project: Project, key: typeof TaskKey.
   if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') return Effect.succeed(project)
   return Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
 }
-const submitReview = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
-  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(
+const submitReview = (journal: Journal, project: Project, key: typeof TaskKey.Type, findings: unknown) =>
+  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),
   )
 const finishSerialPart = (
@@ -377,12 +377,12 @@ const finishSerialPart = (
   const written = yield* reportFile(journal, working, key, result, current.attempt.number)
   const ready = yield* recordTaskCommands(journal, key, written.state.read, [])
   const reviewer = yield* assignedReview(journal, ready.state, key)
-  const facts = {
+  const findings = {
     outcomes: taskReviewCriteria(reviewer, reviewer.tasks.get(key)!).map((criterion) =>
       ({ _tag: 'Holds' as const, criterion, evidence: cited })),
-    findings: [],
+    notes: [],
   }
-  return yield* submitReview(journal, reviewer, key, facts)
+  return yield* submitReview(journal, reviewer, key, findings)
 })
 
 test('submitting a parent review over a collection with an untraced partial serial overlap is refused with InvalidEvidence without appending events', () =>
@@ -400,12 +400,12 @@ test('submitting a parent review over a collection with an untraced partial seri
     const reviewer = yield* assignedReview(journal, b.state, taskKey)
 
     const cited = { ...lineQuote(1, 'NEW'), source: { _tag: 'Part', task: serialSecond, doneIn: b.event.number } }
-    const facts = {
+    const findings = {
       outcomes: taskReviewCriteria(reviewer, reviewer.tasks.get(taskKey)!).map((criterion) =>
         ({ _tag: 'Holds' as const, criterion, evidence: cited })),
-      findings: [],
+      notes: [],
     }
-    const refused = yield* Effect.result(submitReview(journal, reviewer, taskKey, facts))
+    const refused = yield* Effect.result(submitReview(journal, reviewer, taskKey, findings))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
     expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
@@ -435,15 +435,15 @@ test('a leaf review whose prompt rule cites captured CommandOutput evidence from
     const ready = (yield* recordTaskCommands(journal, taskKey, written.state.read, [outcome])).state
     const reviewer = yield* assignedReview(journal, ready, taskKey)
     const directionValue = ready.tasks.get(taskKey)!.direction.value
-    const facts = {
+    const findings = {
       outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, brief: directionValue.brief },
           evidence: { ...lineQuote(1, '7', 'output') } },
         { _tag: 'Holds', criterion: promptRule, evidence: outcome.evidence },
       ],
-      findings: [],
+      notes: [],
     }
-    const done = yield* submitReview(journal, reviewer, taskKey, facts)
+    const done = yield* submitReview(journal, reviewer, taskKey, findings)
     expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))))
@@ -488,7 +488,7 @@ const handoffInReview = (journal: Journal, availability: 'Paused' | 'Ended') => 
   const breaks = {
     outcomes: taskReviewCriteria(observed, observed.tasks.get(handoffSecond)!).map((criterion) =>
       ({ _tag: 'Breaks' as const, criterion, evidence: lineQuote(1, 'B1') })),
-    findings: [],
+    notes: [],
   }
   return { state: observed, worker, breaks }
 })
@@ -564,7 +564,7 @@ const raiseBrokenPromises = (journal: Journal) => Effect.gen(function* () {
       criterion._tag === 'Contract'
         ? { _tag: 'Breaks' as const, criterion, evidence: criterion.text === broken ? brokenPromiseQuote : otherBrokenPromiseQuote }
         : { _tag: 'Holds' as const, criterion, evidence: brokenPromiseQuote }),
-    findings: [],
+    notes: [],
   })
   return { raised, broken }
 })
@@ -589,7 +589,7 @@ const acceptReplacementContract = (journal: Journal) => Effect.gen(function* () 
   const phase = review.state.proposals.get(line.key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
   const accepted = yield* cliProposal(journal, review.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })
   return { review, accepted, broken, replacement }
 })
@@ -684,7 +684,7 @@ const reuseFacts = (project: Project, key: Of<typeof TaskKey>, evidence: unknown
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) => ({
     _tag: verdict, criterion, evidence,
   })),
-  findings: [],
+  notes: [],
 })
 const finishReusePart = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, result: ReturnType<typeof wholeFile>,
@@ -978,7 +978,7 @@ const promptFactsFor = (project: Project, key: Of<typeof TaskKey>, cited: unknow
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => ({
     _tag: verdict, criterion, evidence: cited,
   })),
-  findings: [],
+  notes: [],
 })
 const recordedObservation = (project: Project, key: Of<typeof TaskKey>) => {
   const phase = project.tasks.get(key)?.phase
@@ -1008,7 +1008,7 @@ const hostedMarkerDirection: Direction = Schema.decodeUnknownSync(Direction)({
 })
 const reviewGroup = (
   journal: Journal, project: Project, head: Of<typeof TaskKey>, live: LiveSession,
-  members: readonly { task: Of<typeof TaskKey>; facts: unknown }[],
+  members: readonly { task: Of<typeof TaskKey>; findings: unknown }[],
 ) => {
   const phase = project.tasks.get(head)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected the group review')
@@ -1061,8 +1061,8 @@ test('a grouped review where one member cites another member’s recorded comman
     const { state, live, firstSeen, secondSeen } = yield* prepareGroupedCommandReview(journal)
     expect(firstSeen).not.toEqual(secondSeen)
     const copied = yield* Effect.result(reviewGroup(journal, state, groupFirst, live, [
-      { task: groupFirst, facts: promptFactsFor(state, groupFirst, secondSeen) },
-      { task: groupSecond, facts: promptFactsFor(state, groupSecond, secondSeen) },
+      { task: groupFirst, findings: promptFactsFor(state, groupFirst, secondSeen) },
+      { task: groupSecond, findings: promptFactsFor(state, groupSecond, secondSeen) },
     ]))
     expect(copied).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
@@ -1073,8 +1073,8 @@ test('a grouped review where each member cites its own recorded command observat
     const journal = yield* open(path)
     const { state, live, firstSeen, secondSeen } = yield* prepareGroupedCommandReview(journal)
     const done = yield* reviewGroup(journal, state, groupFirst, live, [
-      { task: groupFirst, facts: promptFactsFor(state, groupFirst, firstSeen) },
-      { task: groupSecond, facts: promptFactsFor(state, groupSecond, secondSeen) },
+      { task: groupFirst, findings: promptFactsFor(state, groupFirst, firstSeen) },
+      { task: groupSecond, findings: promptFactsFor(state, groupSecond, secondSeen) },
     ])
     expect(done.tasks.get(groupFirst)?.phase._tag).toBe('Done')
     expect(done.tasks.get(groupSecond)?.phase._tag).toBe('Done')

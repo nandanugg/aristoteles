@@ -32,7 +32,7 @@ reports one, and from the review's recorded command output when the criterion's 
 it; either way the evidence comes from this review's own observation, so report no file you do
 not need.
 
-A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
+A note carries `{ text, evidence }` and names a problem the criteria do not cover.
 
 ## A ticket over several artifacts (Shape C)
 
@@ -47,14 +47,14 @@ A run's parent collection contains the generated parts for changed items and the
 results of unchanged items. The review sees both sets; a quote may cite a carried result's file.
 A carried item keeps the review it already passed, so the parent cannot return it: a `Breaks`
 outcome that cites a carried result is refused. Cite a break in the changed work, or raise the
-run itself with a finding.
+run itself with a note.
 
 The result's operation list is part of the evidence. A `Failed` operation carries the evidence
 that failed, and a `Succeeded` one carries the handle of the effect that now stands. Judge the
 failure's evidence like any other claim; do not ask the worker to redo a succeeded operation.
 
 ```yaml
-# schema: TaskReviewFacts
+# schema: TaskReviewFindings
 outcomes:
   - _tag: Holds
     criterion:
@@ -72,18 +72,18 @@ outcomes:
     evidence:
       source: { _tag: Artifact, name: Site }
       observed: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order. }
-findings: []
+notes: []
 ```
 
-A group file wraps one facts set per member:
+A group file wraps one findings set per member:
 
 ```yaml
 # schema: ReviewSubmission
 members:
   - task: task:example
-    facts: { outcomes: [], findings: [] }
+    findings: { outcomes: [], notes: [] }
   - task: task:example-report
-    facts: { outcomes: [], findings: [] }
+    findings: { outcomes: [], notes: [] }
 ```
 
 Use `Breaks` for a broken criterion; the engine checks the evidence and derives the next move.
@@ -98,7 +98,7 @@ A fresh proposal review judges every reviewed proposal kind except a Settings ch
 outcome for each built-in rule printed by wait, including the F1 change-size rule, copy the
 complete `criterion` into each outcome, and quote the submitted `proposal.json` at the stated
 lines. A proposal review's quote is a plain Quote: unlike task evidence it carries no `source`
-field. The proposal review file carries `{ facts, risk }`, where `facts` is the fact set and
+field. The proposal review file carries `{ findings, risk }`, where `findings` is the review findings and
 `risk` is the fresh reviewer's change-size judgement: `{ _tag: Minor }` or
 `{ _tag: Major, why }`.
 
@@ -118,7 +118,7 @@ removed artifact).
 
 When the review holds a Minor proposal, that review accepts it: the proposal moves to
 `Accepted` with no owner step. When the review holds a Major proposal, it moves to
-`WaitingForOwner` with the review facts and the Major reason. The pipeline shows a proposal
+`WaitingForOwner` with the review findings and the Major reason. The pipeline shows a proposal
 waiting for the owner as its change diff only, with no accept, send-back or remove control. The
 owner decides
 in conversation with the host, which relays `Accept`, `SendBack` with their words, or `Remove`
@@ -140,10 +140,10 @@ recheck; an observation is a receipt of its moment and is never reused.
 
 Waiting reviews are grouped under their parent in the guidance tree, across tasks, and one
 group takes one fresh child. The child's assignment covers every member: wait prints every
-member's own facts and one review command, and the file carries `members` with one
-`{ task, facts }` per member. Each member's facts cite that member's own result, never a
-sibling's. A single task's `facts` is a group of one. A group report is all or nothing: every
-member's facts are required, so a file that names only some members is refused. A member with a
+member's own findings and one review command, and the file carries `members` with one
+`{ task, findings }` per member. Each member's findings cite that member's own result, never a
+sibling's. A single task's `findings` is a group of one. A group report is all or nothing: every
+member's findings are required, so a file that names only some members is refused. A member with a
 requested stop gets the stop command under the same group credential. Stopping a later member
 keeps the group's review for the rest; stopping the head ends the group's assignment, and the
 remaining members return to the queue together at the group's place for a fresh review.

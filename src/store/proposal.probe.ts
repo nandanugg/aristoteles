@@ -4,7 +4,7 @@ import { Authority, withStaffProbe, type AuthenticatedActor } from '../../core/a
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn, ApprovedFiles, hostRole, rolesOf,
-  Direction, Name, ProposalKey, ReviewFacts, Risk, RoleKey, Rationale, proposalReviewRules, settings,
+  Direction, Name, ProposalKey, ReviewFindings, Risk, RoleKey, Rationale, proposalReviewRules, settings,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -100,10 +100,10 @@ export const stageNameFor = (
 }
 export const evidence = (
   verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction',
-): ReviewFacts => Schema.decodeUnknownSync(ReviewFacts)({
+): ReviewFindings => Schema.decodeUnknownSync(ReviewFindings)({
   outcomes: proposalReviewRules(kind).map((criterion) => ({ _tag: verdict, criterion, evidence: {
     _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(kind),
-  } })), findings: [],
+  } })), notes: [],
 })
 export const minorRisk: Of<typeof Risk> = { _tag: 'Minor' }
 export const majorRisk = (why = 'This changes the workflow.'): Of<typeof Risk> =>
@@ -196,7 +196,7 @@ export const acceptStaffing = (journal: Journal, project: Project, plan: Staffin
   if (live?._tag !== 'Live') throw new Error('Missing onboarding session')
   const assigned = yield* assignProposalReview(journal, proposal, live, started.read)
   const reviewed = yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Staffing'), risk: majorRisk('The staffing plan changes.') },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Staffing'), risk: majorRisk('The staffing plan changes.') },
   }, {
     _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn,
   })

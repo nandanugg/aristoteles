@@ -589,25 +589,25 @@ const applyProposalMoveRaw = (
         return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor, queuedIn: phase.assignment.queuedIn } })
     }
-    const { queuedIn, facts, risk } = event.input
+    const { queuedIn, findings, risk } = event.input
     if (phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== session.key || phase.assignment.queuedIn !== queuedIn)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the proposal’s fresh child.')))
     const draft = proposalReviewText(stage.subject)
-    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag), facts.outcomes) !== 'Complete')
+    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag), findings.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
-    if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
+    if ([...findings.outcomes, ...findings.notes].some(({ evidence }) =>
         evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
-      return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and finding.')))
+      return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and note.')))
     if (stage.returnedAfterMajor._tag === 'Present' && risk._tag === 'Minor')
       return Result.fail(refuse('InvalidInput', Rationale.make(
         'Judge this change Major: the owner sent back a Major change, so its next review must be Major.')))
     const forced = proposalChangeMajor(project, history.guidance, stage)
     if (forced !== undefined && risk._tag === 'Minor')
       return Result.fail(refuse('InvalidInput', Rationale.make(`Judge this change Major: ${forced}`)))
-    if (reviewOutcome(facts) === 'Holds') {
+    if (reviewOutcome(findings) === 'Holds') {
       if (event.move !== 'next') return wrongMove()
       if (risk._tag === 'Major')
-        return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts, risk } })
+        return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', findings, risk } })
       if (stage.subject.value._tag === 'Contract') {
         if (stage.subject._tag !== 'Contract') return wrongMove()
         const parent = project.tasks.get(stage.subject.parent)
@@ -631,7 +631,7 @@ const applyProposalMoveRaw = (
     if (event.move !== 'sendBack') return wrongMove()
     const retries = stage.retryCount + 1
     if (!Schema.is(RetryCount)(retries)) return wrongMove()
-    return move({ _tag: 'Drafting', feedback: { _tag: 'Review', facts, risk } }, { retryCount: retries })
+    return move({ _tag: 'Drafting', feedback: { _tag: 'Review', findings, risk } }, { retryCount: retries })
   }
   if (actor._tag !== 'Human') return wrongActor()
   if (event.from !== 'WaitingForOwner') return wrongMove()

@@ -179,7 +179,7 @@ const factsFor = (project: Project, key: Of<typeof TaskKey>) => {
         : criterion._tag === 'Standard'
           ? { _tag: 'Holds' as const, criterion, evidence }
           : { _tag: 'Holds' as const, criterion, evidence }),
-    findings: [],
+    notes: [],
   }
 }
 
@@ -200,7 +200,7 @@ const filedFactsFrom = (events: readonly StoredEvent[]): Readonly<Record<number,
     const memberId = idByKey.get(event.key)
     if (memberId === undefined) throw new Error('Unexpected reviewed task key: ' + event.key)
     const citedIds = new Set<number>()
-    for (const outcome of event.input.facts.outcomes) {
+    for (const outcome of event.input.findings.outcomes) {
       if (outcome.evidence.observed._tag !== 'Quote')
         throw new Error('Expected quote evidence on filed fact for ' + event.key)
       const cited = idByFile.get(outcome.evidence.observed.file)
@@ -257,7 +257,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal
 
     const trace = fixture(kind)
     let reporting = false
-    let pendingMembers: readonly { readonly task: Of<typeof TaskKey>; readonly facts: ReturnType<typeof factsFor> }[] | null = null
+    let pendingMembers: readonly { readonly task: Of<typeof TaskKey>; readonly findings: ReturnType<typeof factsFor> }[] | null = null
     let mutantDriftCaught = false
 
     const observe = (project: Project): Effect.Effect<ModelState, unknown> =>
@@ -304,8 +304,8 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal
           // The child prepares the group's one report through the CLI member decoder;
           // nothing is appended to the journal yet.
           const members = [
-            { task: firstKey, facts: factsFor(current, firstKey) },
-            { task: secondKey, facts: factsFor(current, secondKey) },
+            { task: firstKey, findings: factsFor(current, firstKey) },
+            { task: secondKey, findings: factsFor(current, secondKey) },
           ] as const
           const decoded = yield* reviewMembers(firstKey, { members })
           expect(decoded.map(({ task }) => task)).toEqual([firstKey, secondKey])

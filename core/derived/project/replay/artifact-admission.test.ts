@@ -53,14 +53,14 @@ const openAndFinish = (journal: Journal, project: Project, id: number) => Effect
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Expected an assigned review')
-  const facts = {
+  const findings = {
     outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
       _tag: 'Holds' as const, criterion, evidence: citingQuote(named),
     })),
-    findings: [],
+    notes: [],
   }
   const reviewed = (yield* submit(journal, { read: assigned.read, line: 'Task', key, move: 'review',
-    input: { facts } }).pipe(Effect.provideService(Authority, {
+    input: { findings } }).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Review', line: 'Task', key, session: live,
       queuedIn: phase.assignment.queuedIn } as const),
   }))).state
@@ -237,14 +237,14 @@ const settleRecheckVerdict = (
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Expected an assigned recheck review')
-  const facts = {
+  const findings = {
     outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
       _tag: verdict, criterion, evidence: artifactQuote,
     })),
-    findings: [],
+    notes: [],
   }
   return (yield* submit(journal, { read: assigned.read, line: 'Task', key, move: 'review',
-    input: { facts } }).pipe(Effect.provideService(Authority, {
+    input: { findings } }).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Review', line: 'Task', key, session: live,
       queuedIn: phase.assignment.queuedIn } as const),
   }))).state

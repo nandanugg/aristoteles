@@ -99,7 +99,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
     const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     return (yield* submit(journal, {
-      ...line(key), read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line(key), read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line(key))) }))).state
   })
 
@@ -445,13 +445,13 @@ test('a dropped returned part is already settled for its successor', () => withJ
     state = (yield* startChild(journal, opened, first, reviewer, 'Review')).state
     state = (yield* observeSession(journal, state, session.key, 'Ended')).state
     const prompts = taskPromptCriteria(state, state.tasks.get(first)!)
-    const facts = {
+    const findings = {
       outcomes: prompts.map((criterion) => criterion._tag === 'Rule'
         ? { _tag: 'Breaks' as const, criterion, evidence: artifactQuote }
         : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
-      findings: [],
+      notes: [],
     }
-    const reported = yield* submit(journal, { read: state.read, ...line(first), move: 'review', input: { facts } })
+    const reported = yield* submit(journal, { read: state.read, ...line(first), move: 'review', input: { findings } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(state, line(first), reviewer)) }))
     state = reported.state
     // The sender drops the returned part without a finding: its retained result is the
@@ -796,7 +796,7 @@ test('projectTaskWords renders a sent task’s pinned responsibility', () => wit
     if (reviewing?.phase._tag !== 'Reviewing' || reviewing.phase.assignment._tag !== 'Assigned')
       throw new Error('Missing assigned responsibility review')
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...proposalLine, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: minorRisk },
+      ...proposalLine, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: minorRisk },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: reviewing.phase.assignment.queuedIn })
     const accepted = reviewed.state.proposals.get(proposalKey)?.phase._tag === 'Accepted'
       ? reviewed.state

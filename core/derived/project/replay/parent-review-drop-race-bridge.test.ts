@@ -133,7 +133,7 @@ const facts = (project: Project, key: Of<typeof TaskKey>, file: string) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) => ({
     _tag: 'Holds' as const, criterion, evidence: quote(file),
   })),
-  findings: [],
+  notes: [],
 })
 
 const dropInput = (project: Project, key: Of<typeof TaskKey>) => ({
@@ -172,7 +172,7 @@ const setupAssignedParentReview = (journal: Journal) => Effect.gen(function* () 
   const directReviewer = (yield* startChild(journal, ready, direct, session, 'Review')).state
   const directDone = (yield* submit(journal, {
     ...taskLine(direct), read: directReviewer.read, move: 'review',
-    input: { facts: facts(directReviewer, direct, 'first.txt') },
+    input: { findings: facts(directReviewer, direct, 'first.txt') },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(directReviewer, taskLine(direct))) }))).state
   const collected = (yield* staffInput(journal, dropInput(directDone, handoff))).state
   return (yield* startChild(journal, collected, taskKey, session, 'Review')).state
@@ -239,7 +239,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () =>
         }
         case 'review': {
           const outcome = yield* Effect.result(submit(journal, {
-            ...taskLine(taskKey), read: assignment.read, move: 'review', input: { facts: reviewed },
+            ...taskLine(taskKey), read: assignment.read, move: 'review', input: { findings: reviewed },
           }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))
           if (Result.isSuccess(outcome)) {
             current = outcome.success.state

@@ -88,7 +88,7 @@ const acceptContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
@@ -106,7 +106,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed(reviewAs(reviewer.state, line)),
     }))).state
@@ -129,10 +129,10 @@ const raiseContractWrong = (journal: Journal) => Effect.gen(function* () {
   } as const
   return (yield* submit(journal, {
     ...line, read: assigned.state.read, move: 'review', input: {
-      facts: {
+      findings: {
         outcomes: taskPromptCriteria(assigned.state, assigned.state.tasks.get(firstPart)!).map((criterion, index) =>
           ({ _tag: index === 0 ? 'Breaks' as const : 'Holds' as const, criterion, evidence: quote })),
-        findings: [],
+        notes: [],
       },
     },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
@@ -187,7 +187,7 @@ test('accepting a replacement Contract proposal whose promises no longer name th
     const phase = review.state.proposals.get(proposalLine.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
     const accepted = yield* cliProposal(journal, review.state, {
-      ...proposalLine, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+      ...proposalLine, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session, ...proposalLine, queuedIn: phase.assignment.queuedIn })
 
     expect(accepted.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Accepted')

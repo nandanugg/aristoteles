@@ -78,7 +78,7 @@ const acceptContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
@@ -96,7 +96,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed(reviewAs(reviewer.state, line)),
     }))).state
@@ -117,9 +117,9 @@ const completeRecheck = (journal: Journal, project: Project, key: Of<typeof Task
     return (yield* submit(journal, {
       ...line, read: assigned.state.read, move: 'review',
       input: {
-        facts: {
+        findings: {
           outcomes: contractFacts(taskReviewCriteria(assigned.state, assigned.state.tasks.get(key)!), file),
-          findings: [],
+          notes: [],
         },
       },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
@@ -283,7 +283,7 @@ const latestAcceptedDirection = (project: Project): Of<typeof DirectionVersion> 
 const promptFacts = (project: Project, key: Of<typeof TaskKey>) => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: 'Holds' as const, criterion, evidence: artifactQuote })),
-  findings: [],
+  notes: [],
 })
 const recheckChangedFacts = (project: Project, key: Of<typeof TaskKey>) => {
   const phase = project.tasks.get(key)?.phase
@@ -291,15 +291,15 @@ const recheckChangedFacts = (project: Project, key: Of<typeof TaskKey>) => {
   return {
     outcomes: promptCriteriaIn(taskPromptCriteria(project, project.tasks.get(key)!), phase.basis.changed)
       .map((criterion) => ({ _tag: 'Holds' as const, criterion, evidence: artifactQuote })),
-    findings: [],
+    notes: [],
   }
 }
-const submitReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) => {
+const submitReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>, findings: unknown) => {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
   const live = project.sessions.get(phase.assignment.actor.key)
   if (live?._tag !== 'Live') throw new Error('Expected the live review session')
-  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { facts } }).pipe(
+  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, { line: 'Task', key }, live)) }),
   )
 }
@@ -372,7 +372,7 @@ const promptFactsWith = (
 ) => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: verdict, criterion, evidence: ev })),
-  findings: [],
+  notes: [],
 })
 const recheckChangedFactsWith = (
   project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks' = 'Holds', ev: unknown = artifactQuote,
@@ -382,7 +382,7 @@ const recheckChangedFactsWith = (
   return {
     outcomes: promptCriteriaIn(taskPromptCriteria(project, project.tasks.get(key)!), phase.basis.changed)
       .map((criterion) => ({ _tag: verdict, criterion, evidence: ev })),
-    findings: [],
+    notes: [],
   }
 }
 const completePromptTask = (journal: Journal, value: Direction = promptDirection) => Effect.gen(function* () {
@@ -503,7 +503,7 @@ test('completing a rule-removal recheck drops the removed rule outcome from Done
     const done = yield* completePromptTask(journal)
     const accepted = yield* acceptDirection(journal, done.state, noRuleDirection, latestAcceptedDirection(done.state))
     const child = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
-    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], findings: [] })).state
+    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], notes: [] })).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Done', outcomes: [{ criterion: { _tag: 'Direction' } }],
     })
@@ -515,7 +515,7 @@ test('accepting the same rule-free direction again leaves the completed task in 
     const done = yield* completePromptTask(journal)
     const accepted = yield* acceptDirection(journal, done.state, noRuleDirection, latestAcceptedDirection(done.state))
     const child = (yield* startChild(journal, accepted, taskKey, session, 'Review')).state
-    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], findings: [] })).state
+    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], notes: [] })).state
     const repeated = yield* acceptDirection(journal, final, noRuleDirection, final.tasks.get(taskKey)!.direction)
     expect(repeated.tasks.get(taskKey)?.phase._tag).toBe('Done')
   })))))
@@ -719,7 +719,7 @@ test('completing a restored-direction recheck with empty review facts keeps the 
     const restored = yield* acceptDirection(journal, accepted, promptDirection, latestAcceptedDirection(accepted))
     const ready = (yield* recordTaskCommands(journal, taskKey, restored.read, [])).state
     const child = (yield* startChild(journal, ready, taskKey, session, 'Review')).state
-    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], findings: [] })).state
+    const final = (yield* submitReview(journal, child, taskKey, { outcomes: [], notes: [] })).state
     expect(final.tasks.get(taskKey)?.phase._tag).toBe('Done')
     expect(doneOutcomesOf(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.brief === promptRule.brief)).toBe(true)
   })))))

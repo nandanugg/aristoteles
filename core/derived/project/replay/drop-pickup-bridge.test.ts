@@ -130,7 +130,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reviewer = (yield* startChild(journal, ready, key, live, 'Review')).state
     const actor = reviewAs(reviewer, { line: 'Task', key }, live)
     return (yield* submit(journal, {
-      line: 'Task', key, read: reviewer.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      line: 'Task', key, read: reviewer.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
   })
 
@@ -351,7 +351,7 @@ for (const kind of kinds) test('dropPickup witness — ' + kind, () =>
                 ? yield* Effect.result(staffInput(journal, { ...resultInput(readForConfirm), key: taskKey }, liveCurrent))
                 : yield* Effect.result(submitAs(journal, actor, {
                     line: 'Task', key: taskKey, read: readForConfirm, move: 'review',
-                    input: { facts: { outcomes: [], findings: [] } },
+                    input: { findings: { outcomes: [], notes: [] } },
                   }))
               expect(reportOutcome).toMatchObject({
                 _tag: 'Failure',

@@ -152,7 +152,7 @@ const acceptContract = (
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
     throw new Error('Missing contract review assignment')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 

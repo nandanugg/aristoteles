@@ -61,7 +61,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           if (!proposal) throw new Error('Missing role proposal')
           const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
           const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-            input: { facts: evidence('Holds', 'Role'), risk: majorRisk() } },
+            input: { findings: evidence('Holds', 'Role'), risk: majorRisk() } },
             { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
           const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
           expect(roleOf(accepted.state.roles, roleKey)).toMatchObject({ name: 'Writer' })

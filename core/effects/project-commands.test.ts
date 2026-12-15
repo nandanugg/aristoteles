@@ -32,7 +32,7 @@ const reviewFacts = (
   verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
 ) => ({
   outcomes: criteria.map((criterion) => ({ _tag: verdict, criterion, evidence })),
-  findings: [],
+  notes: [],
 })
 
 const currentFacts = (
@@ -47,12 +47,12 @@ const changedFacts = (
   return reviewFacts(promptCriteriaIn(taskPromptCriteria(project, project.tasks.get(key)!), phase.basis.changed), verdict, evidence)
 }
 
-const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) => {
+const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, findings: unknown) => {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
   const live = project.sessions.get(phase.assignment.actor.key)
   if (live?._tag !== 'Live') throw new Error('Expected the live review session')
-  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { facts } }).pipe(
+  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, { line: 'Task', key }, live)) }),
   )
 }
@@ -307,7 +307,7 @@ const mockPassingCommands: TaskCommands = {
 }
 const readyDepth3Parent = (journal: Journal) => Effect.gen(function* () {
   const leafReviewer = yield* assignedDepth4Leaf(journal)
-  const completed = (yield* reviewed(journal, leafReviewer, depth4Key, { outcomes: [], findings: [] })).state
+  const completed = (yield* reviewed(journal, leafReviewer, depth4Key, { outcomes: [], notes: [] })).state
   const parent = completed.tasks.get(depth3Key)
   if (parent?.phase._tag !== 'ReadyToReview') throw new Error('Expected depth-3 parent in ReadyToReview')
   const parentRules = taskCommandRules(completed, parent)
@@ -319,7 +319,7 @@ test('completing the last child of a depth-3 parent under an Everywhere command 
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const leafReviewer = yield* assignedDepth4Leaf(journal)
-    const completed = yield* reviewed(journal, leafReviewer, depth4Key, { outcomes: [], findings: [] })
+    const completed = yield* reviewed(journal, leafReviewer, depth4Key, { outcomes: [], notes: [] })
     expect(completed.state.tasks.get(depth4Key)?.phase._tag).toBe('Done')
     expect(completed.following.map(({ line: eventLine, from, move }) => [eventLine, from, move])).toEqual([
       ['Task', 'Split', 'next'],
@@ -346,7 +346,7 @@ test('reviewing a depth-3 parent after its Everywhere command rule is observed m
     yield* readyDepth3Parent(journal)
     const observed = (yield* runTaskCommands(journal, depth3Key, mockPassingCommands)).state
     const parentReviewer = yield* assigned(journal, observed, depth3Key)
-    const parentDone = yield* reviewed(journal, parentReviewer, depth3Key, { outcomes: [], findings: [] })
+    const parentDone = yield* reviewed(journal, parentReviewer, depth3Key, { outcomes: [], notes: [] })
     expect(parentDone.state.tasks.get(depth3Key)?.phase._tag).toBe('Done')
   })))))
 

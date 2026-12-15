@@ -124,7 +124,7 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
     expect(launched[0]?.session.staff).toBe(staff.key)
     expect(launched).toHaveLength(1)
     const run = launched[0]!
-    const report = { ...first, move: 'review', input: { facts: evidence('Holds'), risk: majorRisk() } }
+    const report = { ...first, move: 'review', input: { findings: evidence('Holds'), risk: majorRisk() } }
     expect(yield* Effect.result(cliProposal(journal, assignment.state, report, staffAuthorityOf()))).toMatchObject(missing('WrongActor'))
     const reviewed = yield* cliProposal(journal, assignment.state, report, run)
     expect(ownerProposals(reviewed.state).map(({ key }) => key)).toEqual([first.key])
@@ -153,8 +153,8 @@ test('proposal findings have evidence from the pending draft', () => withJournal
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing fresh child')
     const actor = { _tag: 'Review', session, ...first, queuedIn: phase.assignment.queuedIn } as const
     const report = (evidence: unknown) => cliProposal(journal, child.state, {
-      ...first, move: 'review', input: { facts: {
-        ...evidenceForDraft, findings: [{ text: 'Explain this direction.', evidence }],
+      ...first, move: 'review', input: { findings: {
+        ...evidenceForDraft, notes: [{ text: 'Explain this direction.', evidence }],
       }, risk: majorRisk() },
     }, actor)
     const evidenceForDraft = evidence('Holds')
@@ -164,7 +164,7 @@ test('proposal findings have evidence from the pending draft', () => withJournal
     const [firstOutcome, ...otherOutcomes] = evidenceForDraft.outcomes
     if (!firstOutcome) throw new Error('Direction has built-in rules')
     const reportOutcomes = (outcomes: readonly object[]) => cliProposal(journal, child.state, {
-      ...first, move: 'review', input: { facts: { outcomes, findings: [] }, risk: majorRisk() },
+      ...first, move: 'review', input: { findings: { outcomes, notes: [] }, risk: majorRisk() },
     }, actor)
     expect(yield* Effect.result(reportOutcomes(otherOutcomes))).toMatchObject(missing('InvalidEvidence'))
     const withoutPlacement = evidenceForDraft.outcomes.filter(({ criterion }) => criterion.name !== 'D10 Guidance placement')
@@ -178,7 +178,7 @@ test('proposal findings have evidence from the pending draft', () => withJournal
     expect(yield* journal.eventsAfter(child.state.read)).toEqual([])
     const returned = yield* report(quote)
     expect(returned.state.proposals.get(first.key)?.phase).toMatchObject({ _tag: 'Drafting', feedback: {
-      _tag: 'Review', facts: { findings: [{ evidence: quote }] },
+      _tag: 'Review', findings: { notes: [{ evidence: quote }] },
     } })
     expect(submitted.event.move).toBe('submit')
   }))),
@@ -211,10 +211,10 @@ test('departure retires the old child and releases the first proposal back into 
     // The released review keeps its original queue entry; the new session is a different actor.
     expect(run.queuedIn).toBe(oldRun.queuedIn)
     expect(run.session.key).not.toBe(oldRun.session.key)
-    const facts = { ...first, move: 'review', input: { facts: evidence('Holds'), risk: majorRisk() } }
-    expect(yield* Effect.result(cliProposal(journal, replacement.state, facts, oldRun)))
+    const report = { ...first, move: 'review', input: { findings: evidence('Holds'), risk: majorRisk() } }
+    expect(yield* Effect.result(cliProposal(journal, replacement.state, report, oldRun)))
       .toMatchObject(missing('RetiredSession'))
-    const returned = yield* cliProposal(journal, replacement.state, { ...facts, input: { facts: evidence('Breaks'), risk: majorRisk() } },
+    const returned = yield* cliProposal(journal, replacement.state, { ...report, input: { findings: evidence('Breaks'), risk: majorRisk() } },
       run)
     expect(returned.state.proposals.get(first.key)?.phase._tag).toBe('Drafting')
     const revised = { ...direction, summary: Summary.make({ lead: Words.make('Show the revised evidence'), points: [Words.make('Each result cites its evidence.')] }) }
@@ -239,7 +239,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     if (!child) throw new Error('Missing review')
     const proposal = child.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned') throw new Error('No assigned child')
-    const reviewed = yield* cliProposal(journal, child.state, { ...first, move: 'review', input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
+    const reviewed = yield* cliProposal(journal, child.state, { ...first, move: 'review', input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
     expect(responsibilityOf(reviewed.state, hostRole(reviewed.state).key)).toEqual(previous)
     const accepted = yield* cliProposal(journal, reviewed.state, choose())
@@ -324,7 +324,7 @@ test('the page receives the committed review assignment dispatched by a submissi
     const proposal = assigned?.proposals.get(first.key)
     if (!assigned || proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned') throw new Error('Missing assignment')
     const reportStart = performance.now()
-    const reviewed = yield* cliProposal(journal, assigned, { ...first, move: 'review', input: { facts: evidence('Holds'), risk: majorRisk() } },
+    const reviewed = yield* cliProposal(journal, assigned, { ...first, move: 'review', input: { findings: evidence('Holds'), risk: majorRisk() } },
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
     yield* seen(reportStart)
     const acceptStart = performance.now()
@@ -452,7 +452,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
       const assigned = yield* launch
       const phase = assigned?.state.proposals.get(first.key)?.phase
       if (!assigned || phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
-      return yield* cliProposal(journal, assigned.state, { ...first, move: 'review', input: { facts: evidence('Holds', 'Staffing'), risk: majorRisk() } },
+      return yield* cliProposal(journal, assigned.state, { ...first, move: 'review', input: { findings: evidence('Holds', 'Staffing'), risk: majorRisk() } },
         { _tag: 'Review', session, ...first, queuedIn: phase.assignment.queuedIn })
     })
     const reviewed = yield* review(draft.state)
@@ -566,7 +566,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
       if (!proposal) return yield* Effect.die('missing direction proposal')
       const assigned = yield* assignProposalReview(journal, proposal, session, state.read)
       return yield* cliProposal(journal, assigned.state, { ...line(key), move: 'review',
-        input: { facts: evidence(verdict, 'Direction'), risk: majorRisk() } },
+        input: { findings: evidence(verdict, 'Direction'), risk: majorRisk() } },
         { _tag: 'Review', session, ...line(key), queuedIn: proposal.changedIn })
     })
     const firstValue = value('First direction')
@@ -713,7 +713,7 @@ const acceptParentContract = (
   const phase = assigned.state.proposals.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 
@@ -733,7 +733,7 @@ const finishContractPart = (journal: Journal, project: Project, key: Of<typeof T
     const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
-      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(auth(reviewAs(reviewer.state, line)))).state
   })
 
@@ -829,7 +829,7 @@ test('a parent review omitting contract promise outcomes is refused with Invalid
     const reviewer = yield* startChild(journal, project, contractParentKey, session, 'Review')
     const parentLine = { line: 'Task', key: contractParentKey } as const
     const refused = yield* Effect.result(submit(journal, {
-      ...parentLine, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...parentLine, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(auth(reviewAs(reviewer.state, parentLine))))
     expect(refused).toMatchObject(missing('InvalidEvidence'))
     expect(reviewer.state.tasks.get(contractParentKey)?.phase._tag).toBe('Reviewing')
@@ -847,10 +847,10 @@ test('a parent review reporting Holds for every contract promise moves the paren
     }
     const closed = yield* submit(journal, {
       ...parentLine, read: reviewer.state.read, move: 'review', input: {
-        facts: {
+        findings: {
           outcomes: taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(contractParentKey)!).map((criterion) =>
             ({ _tag: 'Holds' as const, criterion, evidence: quote })),
-          findings: [],
+          notes: [],
         },
       },
     }).pipe(auth(reviewAs(reviewer.state, parentLine)))

@@ -71,7 +71,7 @@ const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') =
   const observed = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } } as const
   return {
     outcomes: taskReviewCriteria(project, task).map((criterion) => ({ _tag: 'Holds' as const, criterion, evidence: observed })),
-    findings: [],
+    notes: [],
   }
 }
 
@@ -130,7 +130,7 @@ const interleavedWaitingGroup = (path: string) => Effect.gen(function* () {
 
 const groupReview = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession,
-  members: readonly { task: Of<typeof TaskKey>; facts: unknown }[],
+  members: readonly { task: Of<typeof TaskKey>; findings: unknown }[],
 ) => Effect.gen(function* () {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group assignment')
@@ -228,7 +228,7 @@ test('a grouped review report lands a break only on the breaking member while co
       outcomes: facts(state, ra2).outcomes.map((outcome) => ({ ...outcome, _tag: 'Breaks' as const })),
     }
     state = yield* groupReview(journal, state, ra1, live, [
-      { task: ra1, facts: facts(state, ra1) }, { task: ra2, facts: broken },
+      { task: ra1, findings: facts(state, ra1) }, { task: ra2, findings: broken },
     ])
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(state.tasks.get(ra2)?.phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review' } } })
@@ -285,8 +285,8 @@ test('projectSubmission accepts a grouped review report to complete every member
     const phase = state.tasks.get(ra1)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group head')
     const members = [
-      { task: ra1, facts: facts(state, ra1) },
-      { task: ra2, facts: facts(state, ra2) },
+      { task: ra1, findings: facts(state, ra1) },
+      { task: ra2, findings: facts(state, ra2) },
     ]
     const actor = { _tag: 'Review' as const, session: live, line: 'Task' as const, key: ra1, queuedIn: phase.assignment.queuedIn }
     const response = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
@@ -427,7 +427,7 @@ test('a later task review becomes assignable once the earlier contract review co
     const phase = assigned.state.proposals.get(contract.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
     const reviewed = yield* cliProposal(journal, assigned.state, {
-      ...contract, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+      ...contract, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
     }, { _tag: 'Review', session: live, ...contract, queuedIn: phase.assignment.queuedIn })
     const taskAssigned = yield* assignTaskReview(journal, reviewed.state, task, live)
     expect(taskAssigned.state.tasks.get(task)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
@@ -507,7 +507,7 @@ const stoppingNonHeadGroup = (path: string) => Effect.gen(function* () {
   state = yield* queued(journal, state, childB, live)
   state = (yield* startChild(journal, state, childA, live, 'Review')).state
   state = yield* groupReview(journal, state, childA, live, [
-    { task: childA, facts: facts(state, childA) }, { task: childB, facts: facts(state, childB) },
+    { task: childA, findings: facts(state, childA) }, { task: childB, findings: facts(state, childB) },
   ])
   state = (yield* startChild(journal, state, a, live, 'Review')).state
   const head = state.tasks.get(a)?.phase
@@ -527,7 +527,7 @@ test('a group review report that still names a stopping non-head member is refus
     expect(state.tasks.get(b)?.phase).toMatchObject({ _tag: 'Requested' })
     const refused = yield* submitHttp({
       ...line(a), read: state.read, move: 'review',
-      input: { members: [{ task: a, facts: facts(state, a, childA + '.txt') }, { task: b, facts: facts(state, b, childB + '.txt') }] },
+      input: { members: [{ task: a, findings: facts(state, a, childA + '.txt') }, { task: b, findings: facts(state, b, childB + '.txt') }] },
     })
     expect(refused.status).toBe(409)
     expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain('Confirm the stop')
@@ -556,7 +556,7 @@ test('reporting the remaining head member after a non-head group member confirms
     const afterStop = yield* readOpenProject(journal)
     const rest = yield* submitHttp({
       ...line(a), read: afterStop.read, move: 'review',
-      input: { members: [{ task: a, facts: facts(afterStop, a, childA + '.txt') }] },
+      input: { members: [{ task: a, findings: facts(afterStop, a, childA + '.txt') }] },
     })
     expect(rest.status).toBe(200)
     const done = yield* readOpenProject(journal)

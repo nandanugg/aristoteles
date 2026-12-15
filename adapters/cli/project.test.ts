@@ -136,7 +136,7 @@ const approve = (journal: Journal, project: Project, key: string) => Effect.gen(
     throw new Error('Expected the contract review')
   return (yield* cliProposal(journal, assigned, {
     read: assigned.read, line: 'Proposal', key: proposal, move: 'review',
-    input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })).state
 })
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
@@ -155,7 +155,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   state = (yield* recordTaskCommands(journal, key, state.read, [])).state
   const child = yield* startChild(journal, state, key, session, 'Review')
   return (yield* submit(journal, {
-    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    line: 'Task', key, read: child.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })) }))).state
 })
 const queuedReplacementRecheck = (journal: Journal) => Effect.gen(function* () {
@@ -282,7 +282,7 @@ const queueGroupTask = (journal: Journal, project: Project, key: Of<typeof TaskK
     return (yield* recordTaskCommands(journal, key, state.read, [])).state
   })
 
-const groupFacts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
+const groupFindings = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
   const task = project.tasks.get(key)
   if (!task) throw new Error('Missing reviewed task')
   const evidence = {
@@ -294,7 +294,7 @@ const groupFacts = (project: Project, key: Of<typeof TaskKey>, file = key + '.tx
       ? { _tag: 'Holds', criterion, evidence }
       : criterion._tag === 'Standard' ? { _tag: 'Holds', criterion, evidence }
         : { _tag: 'Holds', criterion, evidence }),
-    findings: [],
+    notes: [],
   }
 }
 
@@ -317,7 +317,7 @@ const groupPartition = (parts: readonly Of<typeof TaskKey>[], project: Project, 
 
 const submitGroupReview = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession,
-  members: readonly { task: Of<typeof TaskKey>; facts: unknown }[],
+  members: readonly { task: Of<typeof TaskKey>; findings: unknown }[],
 ) => Effect.gen(function* () {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group assignment')
@@ -355,7 +355,7 @@ const stoppingGroupHead = (path: string) => Effect.gen(function* () {
   state = yield* queueGroupTask(journal, state, childB, live)
   state = (yield* startChild(journal, state, childA, live, 'Review')).state
   state = yield* submitGroupReview(journal, state, childA, live, [
-    { task: childA, facts: groupFacts(state, childA) }, { task: childB, facts: groupFacts(state, childB) },
+    { task: childA, findings: groupFindings(state, childA) }, { task: childB, findings: groupFindings(state, childB) },
   ])
   state = (yield* startChild(journal, state, a, live, 'Review')).state
   const head = state.tasks.get(a)?.phase
@@ -400,17 +400,17 @@ test('work wait with a group review credential lists every member of the assigne
     } finally { kill() }
   })))), 60_000)
 
-test('work review refuses a head-only facts file for an assigned review group', () => withJournal((path) =>
+test('work review refuses a head-only findings file for an assigned review group', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const dir = dirname(dirname(path))
     const { journal, live, state, ra1, token } = yield* assignedReviewGroup(path)
-    writeFileSync(join(dir, 'head-only.yaml'), Bun.YAML.stringify(groupFacts(state, ra1)))
+    writeFileSync(join(dir, 'head-only.yaml'), Bun.YAML.stringify(groupFindings(state, ra1)))
     const { reviewToken, kill } = mountReviewRun(dir, live, ra1, token)
     try {
       const partial = yield* Effect.promise(() =>
         runCli(dir, reviewToken, ['review', ra1, '--on=' + state.read, '--file=head-only.yaml']))
       expect(partial.status).toBe(1)
-      expect(partial.err).toContain('one fact set for every member')
+      expect(partial.err).toContain('one set of findings for every member')
       expect(yield* journal.eventsAfter(state.read)).toEqual([])
     } finally { kill() }
   })))), 60_000)
@@ -420,7 +420,7 @@ test('work review with a full group file completes every member in one append', 
     const dir = dirname(dirname(path))
     const { journal, live, state, ra1, ra2, token } = yield* assignedReviewGroup(path)
     writeFileSync(join(dir, 'full.yaml'), Bun.YAML.stringify({ members: [
-      { task: ra1, facts: groupFacts(state, ra1) }, { task: ra2, facts: groupFacts(state, ra2) },
+      { task: ra1, findings: groupFindings(state, ra1) }, { task: ra2, findings: groupFindings(state, ra2) },
     ] }))
     const { reviewToken, kill } = mountReviewRun(dir, live, ra1, token)
     try {
@@ -444,15 +444,15 @@ test('reviewMembers decodes a multi-member group payload in member order', () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { state, ra1, ra2 } = yield* assignedReviewGroup(path)
     const decoded = yield* reviewMembers(ra1, {
-      members: [{ task: ra1, facts: groupFacts(state, ra1) }, { task: ra2, facts: groupFacts(state, ra2) }],
+      members: [{ task: ra1, findings: groupFindings(state, ra1) }, { task: ra2, findings: groupFindings(state, ra2) }],
     })
     expect(decoded.map(({ task }) => task)).toEqual([ra1, ra2])
   })))))
 
-test('reviewMembers normalises a single fact set into a one-member list for the head task', () => withJournal((path) =>
+test('reviewMembers normalises a single set of findings into a one-member list for the head task', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { state, ra1 } = yield* assignedReviewGroup(path)
-    expect(yield* reviewMembers(ra1, groupFacts(state, ra1))).toMatchObject([{ task: ra1 }])
+    expect(yield* reviewMembers(ra1, groupFindings(state, ra1))).toMatchObject([{ task: ra1 }])
   })))))
 
 test('taskReviewWaitText prints each member section for an assigned review group', () => withJournal((path) =>
@@ -549,7 +549,7 @@ const acceptHistoryContract = (
   const phase = assigned.state.proposals.get(proposal)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
   return (yield* cliProposal(journal, assigned.state, {
-    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...line, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
 })
 const finishHistoryPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
@@ -569,7 +569,7 @@ const finishHistoryPart = (journal: Journal, project: Project, key: Of<typeof Ta
     const line = { line: 'Task', key } as const
     return (yield* submit(journal, {
       ...line, read: reviewer.state.read, move: 'review',
-      input: { facts: { outcomes: quotedContractOutcomes(taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(key)!), file), findings: [] } },
+      input: { findings: { outcomes: quotedContractOutcomes(taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(key)!), file), notes: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
   })
 const reviewedParentWaitText = (journal: Journal) => Effect.gen(function* () {
@@ -603,9 +603,9 @@ const reviewedParentWaitText = (journal: Journal) => Effect.gen(function* () {
   state = (yield* submit(journal, {
     ...line, read: assigned.state.read, move: 'review',
     input: {
-      facts: {
+      findings: {
         outcomes: quotedContractOutcomes(taskReviewCriteria(assigned.state, assigned.state.tasks.get(firstPart)!), 'first.txt'),
-        findings: [],
+        notes: [],
       },
     },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state

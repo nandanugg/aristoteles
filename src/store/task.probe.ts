@@ -37,7 +37,7 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   if (proposal.phase._tag === 'Reviewing') {
     const reviewing = yield* assignProposalReview(journal, proposal, active, submitted.state.read)
     const reviewed = yield* cliProposal(journal, reviewing.state, {
-      ...line, move: 'review', input: { facts: evidence('Holds'), risk: { _tag: 'Major', why: Rationale.make('The direction changes.') } },
+      ...line, move: 'review', input: { findings: evidence('Holds'), risk: { _tag: 'Major', why: Rationale.make('The direction changes.') } },
     }, { _tag: 'Review', session: active, ...line, queuedIn: proposal.changedIn })
     available = reviewed.state
   }
@@ -180,10 +180,10 @@ export const reportReview = (
   const direction = project.tasks.get(line.key)!.direction.value
   const rules = direction.standards.flatMap((standard) => standard.rules)
     .filter((rule) => rule.verification._tag === 'Prompt')
-  return submit(journal, { read: project.read, ...line, move: 'review', input: { facts: {
+  return submit(journal, { read: project.read, ...line, move: 'review', input: { findings: {
     outcomes: [directionOutcome(direction),
       ...rules.map((rule, index) => ({ _tag: index === brokenIndex ? holds : 'Holds' as const, criterion: rule, evidence: artifactQuote }))],
-    findings: [],
+    notes: [],
   } } }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
 }
 

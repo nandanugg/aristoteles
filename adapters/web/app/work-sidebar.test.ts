@@ -114,7 +114,7 @@ const doneEvent = (key: string, number: number, at: number): StoredEvent =>
     at: new Date(at).toISOString(),
     line: 'Task', key,
     from: 'Reviewing', move: 'next',
-    input: { facts: { outcomes: [], findings: [] }, queuedIn: Math.max(1, number - 1) },
+    input: { findings: { outcomes: [], notes: [] }, queuedIn: Math.max(1, number - 1) },
   })
 
 const finishedFixture = (times: readonly number[]) => {

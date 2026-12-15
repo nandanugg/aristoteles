@@ -25,7 +25,7 @@ const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { a
 const refused = (code: string) => ({ _tag: 'Failure', failure: { code } })
 const rule = promptDirection.standards[0]!.rules[0]!
 const report = (tag: 'Holds' | 'Breaks' = 'Holds') => ({
-  outcomes: [directionOutcome(promptDirection), { _tag: tag, criterion: rule, evidence: artifactQuote }], findings: [],
+  outcomes: [directionOutcome(promptDirection), { _tag: tag, criterion: rule, evidence: artifactQuote }], notes: [],
 })
 const assigned = (journal: Parameters<typeof toWorking>[0], retryLimit = 1) => Effect.gen(function* () {
   const working = yield* toWorking(journal, promptDirection, retryLimit === 1 ? undefined : settingsValue(retryLimit))
@@ -131,11 +131,11 @@ for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the r
     const entered = yield* commandOutcomes(journal, result.state.read)
     const child = (yield* startChild(journal, entered.state, taskLine.key, session, 'Review')).state
     const broken = { _tag: 'Breaks', criterion: pinned, evidence: artifactQuote }
-    const facts = { outcomes: [directionOutcome(direction), broken], findings: [] }
-    const final = yield* projectReviewCommand(journal, taskKey, child.read, Bun.YAML.stringify(facts)).pipe(auth(reviewAs(child)))
+    const findings = { outcomes: [directionOutcome(direction), broken], notes: [] }
+    const final = yield* projectReviewCommand(journal, taskKey, child.read, Bun.YAML.stringify(findings)).pipe(auth(reviewAs(child)))
     const phase = final.state.tasks.get(taskKey)?.phase
     if (sample === 'known') {
-      expect(phase).toMatchObject({ _tag: 'Done', outcomes: facts.outcomes })
+      expect(phase).toMatchObject({ _tag: 'Done', outcomes: findings.outcomes })
       expect((yield* readOpenProject(journal)).tasks.get(taskKey)?.phase).toEqual(phase)
       expect(yield* projectBriefCommand(journal, taskKey).pipe(auth(ownerAuthority))).toContain(rule.name + ': Breaks')
     } else {
@@ -148,10 +148,10 @@ for (const reason of ['Tries', 'NoRule'] as const) test('review may raise ' + re
     const journal = yield* open(path)
     // A zero retry limit accepted before the attempt is the value that attempt keeps.
     const project = (yield* assigned(journal, 0)).state
-    const facts = { ...report('Breaks'),
-      findings: reason === 'NoRule' ? [{ text: 'The material is missing context.', evidence: artifactQuote }] : [],
+    const findings = { ...report('Breaks'),
+      notes: reason === 'NoRule' ? [{ text: 'The material is missing context.', evidence: artifactQuote }] : [],
     }
-    const result = yield* projectReviewCommand(journal, taskKey, project.read, Bun.YAML.stringify(facts))
+    const result = yield* projectReviewCommand(journal, taskKey, project.read, Bun.YAML.stringify(findings))
       .pipe(auth(reviewAs(project)))
     expect(result.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason, evidence: [artifactQuote] } })
   })))))
@@ -296,7 +296,7 @@ const acceptContractProposal = (journal: Journal, project: Project, proposal: Of
     throw new Error('Expected the contract review')
   return cliProposal(journal, project, {
     read: project.read, line: 'Proposal', key: proposal, move: 'review',
-    input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
 }
 const approveContract = (journal: Journal, project: Project, key: string, parent = recheckParent) => Effect.gen(function* () {
@@ -320,7 +320,7 @@ const finishContractPart = (journal: Journal, project: Project, key: Of<typeof T
   state = (yield* recordTaskCommands(journal, key, state.read, [])).state
   const child = yield* startChild(journal, state, key, live, 'Review')
   return (yield* submit(journal, {
-    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    line: 'Task', key, read: child.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(auth(reviewAs(child.state, { line: 'Task', key })))).state
 })
 const quoteReviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
@@ -335,7 +335,7 @@ const quoteReviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
         observed: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 } },
       },
     })),
-    findings: [],
+    notes: [],
   }
 }
 
@@ -355,7 +355,7 @@ test('submitting valid review facts for a dispatched replacement recheck complet
     state = (yield* startChild(journal, state, recheckFirst, session, 'Review')).state
     const done = yield* submit(journal, {
       read: state.read, line: 'Task', key: recheckFirst, move: 'review',
-      input: { facts: quoteReviewFacts(state, recheckFirst) },
+      input: { findings: quoteReviewFacts(state, recheckFirst) },
     }).pipe(auth(reviewAs(state, { line: 'Task', key: recheckFirst })))
     expect(done.state.tasks.get(recheckFirst)?.phase._tag).toBe('Done')
     expect((yield* readOpenProject(journal)).tasks.get(recheckFirst)?.phase._tag).toBe('Done')
@@ -472,7 +472,7 @@ const stopGroupFacts = (project: Project, key: Of<typeof TaskKey>, file = key + 
     outcomes: taskReviewCriteria(project, task).map((criterion) => ({
       _tag: 'Holds' as const, criterion, evidence,
     })),
-    findings: [],
+    notes: [],
   }
 }
 
@@ -503,7 +503,7 @@ const pendingGroupHeadStop = (path: string) => Effect.gen(function* () {
   if (childHead?._tag !== 'Reviewing' || childHead.assignment._tag !== 'Assigned') throw new Error('Missing child group assignment')
   state = (yield* submit(journal, {
     read: state.read, ...stopLine(childA), move: 'review',
-    input: { members: [{ task: childA, facts: stopGroupFacts(state, childA) }, { task: childB, facts: stopGroupFacts(state, childB) }] },
+    input: { members: [{ task: childA, findings: stopGroupFacts(state, childA) }, { task: childB, findings: stopGroupFacts(state, childB) }] },
   }).pipe(auth({ _tag: 'Review', session: live, ...stopLine(childA), queuedIn: childHead.assignment.queuedIn }))).state
   state = (yield* startChild(journal, state, a, live, 'Review')).state
   const head = state.tasks.get(a)?.phase
@@ -596,14 +596,14 @@ const serialAssigned = (journal: Journal, project: Project, key: Of<typeof TaskK
   if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') return Effect.succeed(project)
   return Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
 }
-const serialReviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) =>
-  submit(journal, { ...returnLine(key), read: project.read, move: 'review', input: { facts } })
+const serialReviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, findings: unknown) =>
+  submit(journal, { ...returnLine(key), read: project.read, move: 'review', input: { findings } })
     .pipe(auth(reviewAs(project, returnLine(key))))
 const serialFacts = (project: Project, key: Of<typeof TaskKey>, cited: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) => ({
     _tag: verdict, criterion, evidence: cited,
   })),
-  findings: [],
+  notes: [],
 })
 const finishSerialPart = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, result: ReturnType<typeof serialFile>, cited: unknown,
@@ -715,7 +715,7 @@ const finishBrokenPromisePart = (journal: Journal, project: Project, key: Of<typ
     state = (yield* recordTaskCommands(journal, key, state.read, [])).state
     const child = yield* startChild(journal, state, key, session, 'Review')
     return (yield* submit(journal, {
-      ...returnLine(key), read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+      ...returnLine(key), read: child.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
     }).pipe(auth(reviewAs(child.state, returnLine(key))))).state
   })
 const brokenPromiseParentReviewReady = (journal: Journal) => Effect.gen(function* () {
@@ -753,12 +753,12 @@ const raiseBrokenPromises = (journal: Journal) => Effect.gen(function* () {
   const raised = yield* submit(journal, {
     ...parentLine, read: state.read, move: 'review',
     input: {
-      facts: {
+      findings: {
         outcomes: taskReviewCriteria(state, state.tasks.get(brokenPromiseParentKey)!).map((criterion) =>
           criterion._tag === 'Contract'
             ? { _tag: 'Breaks' as const, criterion, evidence: brokenPromiseCite }
             : { _tag: 'Holds' as const, criterion, evidence: brokenPromiseCite }),
-        findings: [],
+        notes: [],
       },
     },
   }).pipe(auth(reviewAs(state, parentLine)))
@@ -788,7 +788,7 @@ const replacementContractReadyToAccept = (journal: Journal) => Effect.gen(functi
 const acceptReplacementContract = (journal: Journal) => Effect.gen(function* () {
   const { state, fixLine, queuedIn, firstPromise, secondPromise } = yield* replacementContractReadyToAccept(journal)
   const accepted = yield* cliProposal(journal, state, {
-    ...fixLine, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    ...fixLine, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review', session, ...fixLine, queuedIn })
   return { accepted, firstPromise, secondPromise }
 })

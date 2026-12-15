@@ -261,7 +261,7 @@ for (const kind of kinds) test(`${check} witness — ${kind}`, () => withJournal
           const before = project.read
           const outcome = yield* Effect.result(cliProposal(journal, project, {
             line: 'Proposal', key, move: 'review',
-            input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+            input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
           }, { _tag: 'Review', session, line: 'Proposal', key, queuedIn: current.phase.assignment.queuedIn }))
           if (modelEntry.tag === 'Accepted') {
             if (Result.isFailure(outcome)) {

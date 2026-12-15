@@ -69,10 +69,10 @@ const quote = (file: string) => ({ source: { _tag: 'None' as const }, observed: 
 const facts = (project: Project, key: typeof TaskKey.Type, file: string, outcome: 'Holds' | 'Breaks') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: outcome, criterion, evidence: quote(file) })),
-  findings: [],
+  notes: [],
 })
 const review = (journal: Journal, project: Project, key: typeof TaskKey.Type, value: unknown) =>
-  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts: value } }).pipe(
+  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { findings: value } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),
   )
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
@@ -166,7 +166,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
         const rules = reportsRule && !omitted ? [{
           ...evidenceFor('Rule', file, pinned), _tag: submitted === 'Complete' ? 'Holds' : 'Breaks',
         }] : []
-        const result = yield* Effect.result(review(journal, state, key, { outcomes: [...other, ...rules], findings: [] }))
+        const result = yield* Effect.result(review(journal, state, key, { outcomes: [...other, ...rules], notes: [] }))
         if (Result.isFailure(result)) {
           expect(result.failure.code).toBe('InvalidEvidence')
           expect(yield* journal.eventsAfter(state.read)).toEqual([])
@@ -571,8 +571,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
       })
       if (event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'back')
         throw new Error('Expected the initiating review')
-      if (!('facts' in event.input)) throw new Error('Expected the review facts')
-      const breaks = event.input.facts.outcomes.filter((outcome) => outcome._tag === 'Breaks')
+      if (!('findings' in event.input)) throw new Error('Expected the review findings')
+      const breaks = event.input.findings.outcomes.filter((outcome) => outcome._tag === 'Breaks')
       for (const [key, scoped] of [[otherPiece, breaks.slice(1)], [piece, breaks.slice(0, 1)]] as const) {
         const phase = returned.tasks.get(key)?.phase
         if (phase?._tag !== 'Sent' || phase.feedback._tag !== 'Review')

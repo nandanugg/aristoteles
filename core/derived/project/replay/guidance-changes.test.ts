@@ -35,7 +35,7 @@ const reviewFacts = (
   verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
 ) => ({
   outcomes: criteria.map((criterion) => ({ _tag: verdict, criterion, evidence })),
-  findings: [],
+  notes: [],
 })
 const currentFacts = (
   project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
@@ -49,12 +49,12 @@ const changedFacts = (
 }
 const assigned = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession = session): Effect.Effect<Project, Refusal> =>
   Effect.map(startChild(journal, project, key, live, 'Review'), (committed) => committed.state)
-const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, facts: unknown) => {
+const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, findings: unknown) => {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
   const live = project.sessions.get(phase.assignment.actor.key)
   if (live?._tag !== 'Live') throw new Error('Expected the live review session')
-  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { facts } }).pipe(
+  return submit(journal, { ...taskLine, key, read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, { line: 'Task', key }, live)) }),
   )
 }
@@ -156,7 +156,7 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
           if (!child) throw new Error('Expected the replaced child')
           const refused = yield* Effect.result(submit(journal, {
             ...taskLine, key: taskKey, read: state.read, move: 'review',
-            input: { facts: { outcomes: [], findings: [] } },
+            input: { findings: { outcomes: [], notes: [] } },
           }).pipe(Effect.provideService(Authority, {
             actor: Effect.succeed({ _tag: 'Review' as const, session: child.session, queuedIn: child.queuedIn, ...taskLine }),
           })))

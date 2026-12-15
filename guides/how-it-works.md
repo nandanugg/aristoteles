@@ -122,8 +122,8 @@ Draft with `work onboard submit` and `move: open` or `move: submit`. Outside onb
 submitted proposal gets a fresh child review, except a Settings change: after activation the
 owner tells the host, and the host relays a `Settings` act that opens and accepts the Settings
 draft in the same transaction. The child runs `work wait`, reads the exact draft, and submits
-`{ facts, risk }` under `work review` (or `work onboard submit` for a proposal response).
-Every built-in criterion including F1 change size gets one outcome, any finding names its
+`{ findings, risk }` under `work review` (or `work onboard submit` for a proposal response).
+Every built-in criterion including F1 change size gets one outcome, any note names its
 evidence, and `risk` is the reviewer's `{ _tag: Minor }` or `{ _tag: Major, why }` judgement.
 A held Minor proposal is accepted by that review with no owner step; a held Major proposal
 waits for the owner with its reason. A broken review sends the draft back to its proposer; a
@@ -141,7 +141,7 @@ are approved implicitly with it. An in-conversation request is their send back: 
 `SendBack` with their words, revises the same proposal, and resubmits it as the next version.
 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
-draft. The review records Holds/Breaks for the built-in rules, any finding, and the Minor/Major
+draft. The review records Holds/Breaks for the built-in rules, any note, and the Minor/Major
 change-size judgement; it never edits the draft. A Minor proposal is accepted by its review. A
 Major proposal waits for the owner: the pipeline shows its change (the diff) only, with no
 accept, send-back, or remove control. The owner decides in conversation with the host, which relays
@@ -175,14 +175,14 @@ button.
 A task review is assigned to a fresh child of the host's staff, or worked by the reviewer
 staff itself or its children: a role in that staff's `subagents.roles` is worked by children
 running `subagents.model`, bounded by `subagents.count`, and every other role by the staff
-itself. A grouped review puts every member in `members`, one `{ task, facts }` entry per task.
-One task's facts are a group of one. The group shares one credential and one queue position;
+itself. A grouped review puts every member in `members`, one `{ task, findings }` entry per task.
+One task's findings are a group of one. The group shares one credential and one queue position;
 every member gets its own outcome set.
 
 The host queue is the ordered set of reviews waiting for the host to open a child. The page
 shows the queue and the host's next step. A review command only observes: it never changes the
 reviewed artifact. A command that would write to the artifact is not a review command; report what
-it would change as a finding.
+it would change as a note.
 
 ## Tasks and attempts
 
@@ -274,7 +274,7 @@ count. Both take the full partition. A correction or split brief for the same pa
 Pyramid `summary` and the staff `brief`; the owner reads the summary and staff read the brief.
 
 Dependent parallel parts need an accepted **Contract** proposal. Each promise states what one
-part provides another, never how. A broken promise is a parent-review finding whose text is
+part provides another, never how. A broken promise is a parent-review note whose text is
 exactly one promise; the parent's return carries every broken promise with its evidence and
 raises `ContractWrong`. Fix it with a new Contract proposal through the same path. A partition
 change needs a new contract: the earlier accepted version no longer admits dependent starts.

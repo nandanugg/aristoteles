@@ -47,7 +47,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
   const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
   const line = { line: 'Task', key } as const
-  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
+  return (yield* submit(journal, { ...line, read: reviewer.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } } })
     .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line)) }))).state
 })
 const refused = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {

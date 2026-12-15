@@ -7,7 +7,7 @@ import {
 import {
   Rationale, acceptedContract, brokenPromise, promptOutcomes, refuse, artifactAdmissionProblem,
   reviewRetryLimit, sameObservation, taskPromptCriteria,
-  type BreakingOutcome, type Evidence, type Of, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
+  type BreakingOutcome, type Evidence, type Of, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFindings, type ReviewFeedback,
 } from '../schema/project.ts'
 import { latestApplicable, recheckUnaffected, supersedePlan } from './guidance-changes.ts'
 
@@ -25,17 +25,17 @@ const knownBreak = (outcome: BreakingOutcome, file: WholeFile | undefined) => {
 type ReviewedPhase = Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' | 'Split' | 'Sent' }>
 
 export const reviewTask = (
-  project: Project, task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, facts: TaskReviewFacts,
+  project: Project, task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, findings: TaskReviewFindings,
   history: History,
 ): Result.Result<ReviewedPhase, Refusal> => {
   const { result } = phase
   // The review uses the retry limit the work started under, never the project's current one.
   const limit = reviewRetryLimit(phase)
   const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
-  // A newer accepted version invalidates the old basis; late facts are never merged.
+  // A newer accepted version invalidates the old basis; late findings are never merged.
   if (latestApplicable(project, history.guidance, task))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
-  // A newer acceptance superseded this open recheck; its facts are stale, never merged.
+  // A newer acceptance superseded this open recheck; its findings are stale, never merged.
   if (recheck && supersedePlan(project, history.guidance, task, recheck))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
   // A parent may not review a collection whose direct result has left Done.
@@ -49,14 +49,14 @@ export const reviewTask = (
   const prompts = taskPromptCriteria(project, task)
   const carried = recheck ? promptOutcomes(recheckUnaffected(project, task, recheck)) : []
   // The recheck's unaffected outcomes are the proof for criteria that did not change; they may
-  // cover a required prompt or stand beyond it. Only the supplied facts must match the prompts.
+  // cover a required prompt or stand beyond it. Only the supplied findings must match the prompts.
   const required = [...prompts]
   for (const outcome of carried) {
     const index = required.findIndex((prompt) =>
       JSON.stringify(outcome.criterion) === JSON.stringify(prompt))
     if (index >= 0) required.splice(index, 1)
   }
-  const supplied = [...facts.outcomes]
+  const supplied = [...findings.outcomes]
   for (const prompt of required) {
     const index = supplied.findIndex((outcome) =>
       JSON.stringify(outcome.criterion) === JSON.stringify(prompt))
@@ -88,7 +88,7 @@ export const reviewTask = (
     if (observed._tag === 'Quote') return !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
     if (observed._tag !== 'CommandOutput') return false
     // A command observation is a receipt of its moment: only the capture this review took
-    // counts. A parent's break or finding names the part it returns, which routes the return;
+    // counts. A parent's break or note names the part it returns, which routes the return;
     // a claim that holds returns nothing, so it cites the parent's own capture without a name.
     // The bytes must be this review's own, never a part's older capture. A leaf cites the
     // observation its own review captured. The command text never proves bytes by itself.
@@ -97,8 +97,8 @@ export const reviewTask = (
         ? currentClaim || (evidence.source._tag === 'Part' && namedPart(collected.success, evidence) !== undefined)
         : evidence.source._tag !== 'Part')
   }
-  if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
-      facts.findings.some(({ evidence }) => !supported(evidence, false))) {
+  if (findings.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
+      findings.notes.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
   }
   const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
@@ -106,7 +106,7 @@ export const reviewTask = (
   // artifact must still be declared Write and approved under the newer direction, without
   // forcing command-only rechecks to re-cite Artifact evidence in prompt outcomes.
   const problem = artifactAdmissionProblem(task.direction.value, task.artifact, [
-    ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
+    ...findings.outcomes.map(({ evidence }) => evidence), ...findings.notes.map(({ evidence }) => evidence),
   ], approved, false)
   if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
   // A recheck opened because a newer direction removed the task's artifact lets the reviewer
@@ -128,7 +128,7 @@ export const reviewTask = (
       return Result.fail(refuse('InvalidInput', Rationale.make(`The owner has not approved artifact ${named.name}.`)))
   }
 
-  const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]
+  const outcomes = [...phase.outcomes, ...carried, ...findings.outcomes]
   const [first, ...rest] = outcomes.filter((outcome): outcome is BreakingOutcome =>
     outcome._tag === 'Breaks' && !knownBreak(outcome, outcome.evidence.observed._tag === 'Quote' ? quotedFile(outcome.evidence) : undefined))
   const retainedFeedback: Of<typeof ReviewFeedback> = first ? { _tag: 'Review', breaks: [first, ...rest] } : { _tag: 'None' }
@@ -149,7 +149,7 @@ export const reviewTask = (
     feedback: Of<typeof ReviewFeedback> = retainedFeedback,
   ) => Result.succeed(
     result._tag === 'Attempt' ? raised(result, reason, evidence, feedback) : raised(result, reason, evidence, feedback))
-  const contractBreaks = facts.outcomes.filter((outcome) =>
+  const contractBreaks = findings.outcomes.filter((outcome) =>
     outcome._tag === 'Breaks' && outcome.criterion._tag === 'Contract')
   const brokenPromises = contractBreaks.flatMap((outcome) =>
     outcome.criterion._tag === 'Contract'
@@ -159,17 +159,17 @@ export const reviewTask = (
   if (promiseBreak && promiseBreak.criterion._tag === 'Contract' && firstPromise)
     return raise('ContractWrong', contractBreaks.map(({ evidence }) => evidence),
       { _tag: 'BrokenPromise', promises: [firstPromise, ...otherPromises] })
-  const [finding, ...otherFindings] = facts.findings
-  if (finding) {
+  const [note, ...otherNotes] = findings.notes
+  if (note) {
     const contract = acceptedContract(project, task.key)
-    const promised = facts.findings.flatMap((item) => {
+    const promised = findings.notes.flatMap((item) => {
       const text = brokenPromise(contract, item.text)
       return text === undefined ? [] : [{ text, evidence: item.evidence }]
     })
     const [broken, ...otherPromised] = promised
-    if (broken) return raise('ContractWrong', [broken.evidence, ...otherFindings.map(({ evidence }) => evidence)],
+    if (broken) return raise('ContractWrong', [broken.evidence, ...otherNotes.map(({ evidence }) => evidence)],
       { _tag: 'BrokenPromise', promises: [broken, ...otherPromised] })
-    return raise('NoRule', [finding.evidence, ...otherFindings.map(({ evidence }) => evidence)])
+    return raise('NoRule', [note.evidence, ...otherNotes.map(({ evidence }) => evidence)])
   }
   if (!first) {
     const done = { _tag: 'Done', outcomes, accepted: { _tag: 'Reviewed' } } as const

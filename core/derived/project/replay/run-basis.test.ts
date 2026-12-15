@@ -98,7 +98,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
   })).state
   const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
   const assigned = (yield* startChild(journal, ready, key, session, 'Review')).state
-  return (yield* submit(journal, { ...line(key), read: assigned.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
+  return (yield* submit(journal, { ...line(key), read: assigned.read, move: 'review', input: { findings: { outcomes: [], notes: [] } } })
     .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, line(key))) }))).state
 })
 
@@ -113,7 +113,7 @@ const reviewParent = (journal: Journal, project: Project, key: Of<typeof TaskKey
     const evidence = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text } }
     const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
     return (yield* submit(journal, { ...line(key), read: assigned.read, move: 'review',
-      input: { facts: { outcomes: [{ _tag: 'Holds', criterion, evidence }], findings: [] } } })
+      input: { findings: { outcomes: [{ _tag: 'Holds', criterion, evidence }], notes: [] } } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, line(key))) }))).state
   })
 

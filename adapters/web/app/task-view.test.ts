@@ -281,7 +281,7 @@ const historyFixture = () => {
     event(1, '2026-12-15T10:02:00.000Z', { from: null, move: 'open', input: openInput }),
     event(5, '2026-12-15T10:20:00.000Z', {
       from: 'Reviewing', move: 'next',
-      input: { facts: { outcomes: [], findings: [] }, queuedIn: 3 },
+      input: { findings: { outcomes: [], notes: [] }, queuedIn: 3 },
     }),
     event(2, '2026-12-15T10:04:00.000Z', {
       from: 'Sent', move: 'next', input: { staffedIn: 2, where: 'Session' },

@@ -304,9 +304,9 @@ const quoteOf = (line: number, text: string) => ({
   source: { _tag: 'None' as const },
   observed: { _tag: 'Quote' as const, file: sharedFile, lines: { first: line, last: line }, text },
 })
-const partFacts = (evidence: ReturnType<typeof quoteOf>) => ({
+const partFindings = (evidence: ReturnType<typeof quoteOf>) => ({
   outcomes: partCriteria.map((criterion) => ({ _tag: 'Holds' as const, criterion, evidence })),
-  findings: [],
+  notes: [],
 })
 
 const firstDoneIn = EventNumber.make(15)
@@ -389,7 +389,7 @@ const repairEvents: readonly StoredEvent[] = [
   decodeEvent({
     number: 15, at, actor: sessionActor, read: 14,
     line: 'Task', key: first, from: 'Reviewing', move: 'next',
-    input: { facts: partFacts(quoteOf(3, 'C1')), queuedIn: 13 },
+    input: { findings: partFindings(quoteOf(3, 'C1')), queuedIn: 13 },
   }),
   decodeEvent({
     number: 16, at, actor: sessionActor, read: 15,
@@ -411,7 +411,7 @@ const repairEvents: readonly StoredEvent[] = [
   decodeEvent({
     number: 20, at, actor: sessionActor, read: 19,
     line: 'Task', key: second, from: 'Reviewing', move: 'next',
-    input: { facts: partFacts(quoteOf(2, 'FACT')), queuedIn: 18 },
+    input: { findings: partFindings(quoteOf(2, 'FACT')), queuedIn: 18 },
   }),
   decodeEvent({
     number: 21, at, actor: humanActor, read: 20,
@@ -429,7 +429,7 @@ const repairEvents: readonly StoredEvent[] = [
   decodeEvent({
     number: 24, at, actor: sessionActor, read: 23,
     line: 'Task', key: root, from: 'Reviewing', move: 'back',
-    input: { _tag: 'Review', facts: { outcomes: rootBreakingOutcomes, findings: [] }, queuedIn: 22 },
+    input: { _tag: 'Review', findings: { outcomes: rootBreakingOutcomes, notes: [] }, queuedIn: 22 },
   }),
   decodeEvent({
     number: 25, at, actor: humanActor, read: 24,
@@ -456,7 +456,7 @@ const repairEvents: readonly StoredEvent[] = [
   decodeEvent({
     number: 30, at, actor: sessionActor, read: 29,
     line: 'Task', key: first, from: 'Reviewing', move: 'next',
-    input: { facts: partFacts(quoteOf(1, 'B1')), queuedIn: 28 },
+    input: { findings: partFindings(quoteOf(1, 'B1')), queuedIn: 28 },
   }),
   decodeEvent({
     number: 31, at, actor: humanActor, read: 30,

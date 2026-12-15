@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 import {
   Answer, AnswerKind, Assessment, Found, Markdown, PartitionDraft,
   ProposalSubmission, QuestionKey, QuestionOwner, ReviewGroup, RelayedActDraft,
-  TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, projectLine, taskLine,
+  TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFindings, projectLine, taskLine,
 } from '../core/schema/project.ts'
 
 export const LONG_GUIDES = {
@@ -17,7 +17,7 @@ export const LONG_GUIDES = {
   task: { about: 'make, send, begin and report a task for a deliverable and its artifacts', files: ['task.md'] },
   split: { about: 'partition work by meaning and deliverable, order, join, redistribute, and corrections', files: ['split.md'] },
   contract: { about: 'promises about deliverables and artifacts between dependent parts and their rechecks', files: ['contract.md'] },
-  review: { about: 'fresh review facts for deliverables and artifacts, groups, outcomes and findings', files: ['review.md'] },
+  review: { about: 'fresh review findings for deliverables and artifacts, groups, outcomes and notes', files: ['review.md'] },
   raised: { about: 'assess, fix, retry, take as is, drop and settle raised work', files: ['raised.md'] },
   'live-work': { about: 'wait, read positions, sessions, questions, answers, usage, stops and characteristics notes', files: ['live-work.md'] },
   roles: { about: 'role responsibilities over deliverables and artifacts, and role proposals', files: ['roles.md'] },
@@ -50,9 +50,9 @@ const SendInput = Schema.Union([
 ]).annotate({ identifier: 'TaskDraft | TaskDraftWithPartition' })
 const operation = taskLine.Working.moves.track.submission.input.annotate({ identifier: 'Operation' })
 const correction = taskLine.Raised.moves.back.input.annotate({ identifier: 'Correction' })
-const reviewFactsInput = TaskReviewFacts.annotate({ identifier: 'facts' })
+const reviewFindingsInput = TaskReviewFindings.annotate({ identifier: 'findings' })
 const membersInput = Schema.Struct({ members: ReviewGroup })
-  .annotate({ identifier: 'members [ { task, facts } ]' })
+  .annotate({ identifier: 'members [ { task, findings } ]' })
 const proposalInput = ProposalSubmission.annotate({ identifier: 'ProposalSubmission' })
 const partitionInput = PartitionDraft.annotate({ identifier: 'PartitionDraft' })
 const assessmentInput = Assessment.annotate({ identifier: 'Assessment' })
@@ -150,9 +150,9 @@ export const COMMANDS: readonly {
   { path: ['track'], usage: 'work track <token> <task> --on=<read> --file=operation.yaml',
     summary: 'Record one operation status change on the working attempt: NotStarted, Running, Succeeded, or Failed with evidence. A retry names the failed operation it replaces in `previous`.',
     input: [{ schema: operation }], guides: ['task', 'live-work'], surface: 'work', dispatch: 'cli' },
-  { path: ['review'], usage: 'work review <token> <task|proposal> --on=<read> --file=facts.yaml',
-    summary: 'Report the outcomes, findings, and for a proposal the Minor or Major change-size judgement, of a fresh review.',
-    input: [{ schema: reviewFactsInput }, { schema: membersInput }],
+  { path: ['review'], usage: 'work review <token> <task|proposal> --on=<read> --file=findings.yaml',
+    summary: 'Report the outcomes, notes, and for a proposal the Minor or Major change-size judgement, of a fresh review.',
+    input: [{ schema: reviewFindingsInput }, { schema: membersInput }],
     guides: ['review'], surface: 'work', dispatch: 'cli' },
   { path: ['split'], usage: 'work split [<token>] <task> --on=<read> --file=split.yaml',
     summary: 'Split a task by meaning and deliverable into ordered parts.',

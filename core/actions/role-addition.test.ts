@@ -34,7 +34,7 @@ const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Projec
   if (!proposal) throw new Error('Missing role proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+    input: { findings: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
@@ -254,7 +254,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     if (!proposal) throw new Error('Missing responsibility proposal')
     const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
+      input: { findings: evidence('Holds', 'Responsibility'), risk: majorRisk() } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)

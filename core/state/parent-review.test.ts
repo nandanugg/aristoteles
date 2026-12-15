@@ -103,20 +103,20 @@ const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) 
   if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') return Effect.succeed(project)
   return Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
 }
-const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
-  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(
+const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, findings: unknown) =>
+  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { findings } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),
   )
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: 'Holds' as const, criterion, evidence })),
-  findings: [],
+  notes: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) =>
     ({ _tag: verdict, criterion, evidence })),
-  findings: [],
+  notes: [],
 })
 
 const finish = (
@@ -360,7 +360,7 @@ const commandOutcome = (stdout: string, exit = 0) => Schema.decodeUnknownSync(Co
 const promptFacts = (project: Project, key: typeof TaskKey.Type, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: verdict, criterion, evidence })),
-  findings: [],
+  notes: [],
 })
 const recordedOutcome = (project: Project, key: typeof TaskKey.Type) => {
   const phase = project.tasks.get(key)?.phase
@@ -549,7 +549,7 @@ test('a parent review with no command criterion refuses a Breaks outcome citing 
     })
     const queued = (yield* recordTaskCommands(journal, t3, reported.read, [outcome])).state
     const leafReviewer = yield* assigned(journal, queued, t3)
-    const leafDone = (yield* reviewed(journal, leafReviewer, t3, { outcomes: [], findings: [] })).state
+    const leafDone = (yield* reviewed(journal, leafReviewer, t3, { outcomes: [], notes: [] })).state
     if (leafDone.tasks.get(t3)?.phase._tag !== 'Done') throw new Error('Expected the deepest leaf to be Done')
     const named = { ...outcome.evidence, source: { _tag: 'Part' as const, task: t3, doneIn: leafDone.tasks.get(t3)!.changedIn } }
     const parent = leafDone.tasks.get(t2)!
@@ -560,7 +560,7 @@ test('a parent review with no command criterion refuses a Breaks outcome citing 
       outcomes: taskPromptCriteria(parentReviewer, parent).map((criterion) => ({
         _tag: 'Breaks' as const, criterion, evidence: named,
       })),
-      findings: [],
+      notes: [],
     }))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(parentReviewer.read)).toEqual([])
@@ -592,7 +592,7 @@ const findingRaisedParent = (journal: Journal) => Effect.gen(function* () {
   const { root, state, pinned } = yield* assignedFixParent(journal)
   const reported = yield* reviewed(journal, state, root, {
     outcomes: [{ _tag: 'Holds', criterion: { _tag: 'Direction', name: pinned.name, brief: pinned.brief }, evidence: pieceQuote }],
-    findings: [{ text: Rationale.make('The direction does not cover this result.'), evidence: pieceQuote }],
+    notes: [{ text: Rationale.make('The direction does not cover this result.'), evidence: pieceQuote }],
   })
   return { root, state: reported.state }
 })
@@ -610,7 +610,7 @@ const reviewedFixProposal = (journal: Journal) => Effect.gen(function* () {
   const assignedReview = (yield* assignProposalReview(journal, draft, session, submitted.read)).state
   const proposalReviewed = (yield* cliProposal(journal, assignedReview, {
     ...fixProposalLine, move: 'review',
-    input: { facts: evidence('Holds', 'Direction'), risk: majorRisk('The change is Major.') },
+    input: { findings: evidence('Holds', 'Direction'), risk: majorRisk('The change is Major.') },
   }, { _tag: 'Review', session, ...fixProposalLine, queuedIn: draft.changedIn })).state
   return { root, reviewed: proposalReviewed }
 })
@@ -627,7 +627,7 @@ test('a parent review reporting a finding raises NoRule retaining CollectedResul
     const { root, state, pinned } = yield* assignedFixParent(journal)
     const reported = yield* reviewed(journal, state, root, {
       outcomes: [{ _tag: 'Holds', criterion: { _tag: 'Direction', name: pinned.name, brief: pinned.brief }, evidence: pieceQuote }],
-      findings: [{ text: Rationale.make('The direction does not cover this result.'), evidence: pieceQuote }],
+      notes: [{ text: Rationale.make('The direction does not cover this result.'), evidence: pieceQuote }],
     })
     const raised = reported.state.tasks.get(root)
     expect(raised?.phase).toMatchObject({
@@ -694,7 +694,7 @@ test('a breaking review on a fixed parent returns the parent to Split with the c
         _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, brief: criterion.brief },
         evidence: pieceQuote,
       }],
-      findings: [],
+      notes: [],
     })
     expect(returned.state.tasks.get(root)?.phase._tag).toBe('Split')
     const resumed = returned.state.tasks.get(fixPiece)
@@ -756,7 +756,7 @@ const simpleQuote = (path: string) => quote(1, '7', path)
 const unevenFacts = (project: Project, key: typeof TaskKey.Type, path: string, verdict: 'Holds' | 'Breaks') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: verdict, criterion, evidence: simpleQuote(path) })),
-  findings: [],
+  notes: [],
 })
 
 const unevenEvidenceFor = (tier: 'Direction' | 'Standard' | 'Rule', path: string) => {
@@ -890,7 +890,7 @@ test('a direct part review omitting its Standard criterion is refused with Inval
     const reviewer = yield* assigned(journal, queued, direct)
     const rule = unevenDirection.standards[0]!.rules[0]!
     expect(yield* Effect.result(reviewed(journal, reviewer, direct, {
-      outcomes: [{ _tag: 'Holds', criterion: rule, evidence: simpleQuote('direct.txt') }], findings: [],
+      outcomes: [{ _tag: 'Holds', criterion: rule, evidence: simpleQuote('direct.txt') }], notes: [],
     }))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
   })))))
 
@@ -1067,7 +1067,7 @@ for (const tier of ['Direction', 'Standard'] as const) {
       const journal = yield* open(path)
       const { key, sent, ready, higher } = yield* prepareDirectTierReview(journal, tier)
       expect(taskReviewCriteria(sent, sent.tasks.get(key)!).map(({ _tag }) => _tag)).toEqual([tier, 'Rule'])
-      expect(yield* Effect.result(reviewed(journal, ready, key, { outcomes: [higher], findings: [] })))
+      expect(yield* Effect.result(reviewed(journal, ready, key, { outcomes: [higher], notes: [] })))
         .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
       expect(yield* journal.eventsAfter(ready.read)).toEqual([])
     })))))
@@ -1077,7 +1077,7 @@ for (const tier of ['Direction', 'Standard'] as const) {
       const journal = yield* open(path)
       const { key, ready, higher, rule } = yield* prepareDirectTierReview(journal, tier)
       const breakingRule = { ...rule, _tag: 'Breaks' as const }
-      const returned = yield* reviewed(journal, ready, key, { outcomes: [higher, breakingRule], findings: [] })
+      const returned = yield* reviewed(journal, ready, key, { outcomes: [higher, breakingRule], notes: [] })
       expect(returned.state.tasks.get(key)?.phase).toMatchObject({
         _tag: 'Working', attempt: { feedback: { _tag: 'Review', breaks: [breakingRule] } },
       })
@@ -1088,11 +1088,11 @@ for (const tier of ['Direction', 'Standard'] as const) {
       const journal = yield* open(path)
       const { key, ready, higher, rule } = yield* prepareDirectTierReview(journal, tier)
       const breakingRule = { ...rule, _tag: 'Breaks' as const }
-      const returned = yield* reviewed(journal, ready, key, { outcomes: [higher, breakingRule], findings: [] })
+      const returned = yield* reviewed(journal, ready, key, { outcomes: [higher, breakingRule], notes: [] })
       const repaired = (yield* reportFiles(journal, returned.state, key, ['direct.txt'], 1)).state
       const queued = (yield* recordTaskCommands(journal, key, repaired.read, [])).state
       const retry = yield* assigned(journal, queued, key)
-      const completed = yield* reviewed(journal, retry, key, { outcomes: [higher, rule], findings: [] })
+      const completed = yield* reviewed(journal, retry, key, { outcomes: [higher, rule], notes: [] })
       expect(completed.state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Done', outcomes: [higher, rule] })
       expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(completed.state)
     })))))

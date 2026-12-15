@@ -26,7 +26,7 @@ says to tell the host; the owner decides in conversation and the host relays the
 (`Answer`, `Accept`, `SendBack`, `Remove`, `Start`, `Settings`, `Back`, `TakeAsIs`, `TryAgain`,
 `Drop`, `AddBudget`, `Split`), which applies at once. Onboarding keeps the page's **Accept and
 activate** button, and the host may relay `Start` for the same acceptance and activation. The
-review file for a proposal carries `{ facts, risk }`, where `risk` is `{ _tag: Minor }` or
+review file for a proposal carries `{ findings, risk }`, where `risk` is `{ _tag: Minor }` or
 `{ _tag: Major, why }` under the Major rule in `work guide review`.
 
 The five staff checks are `Started`, `Answered`, `Watched`, `Stopped`, and `Metered`;

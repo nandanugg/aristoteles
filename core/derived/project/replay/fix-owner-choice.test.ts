@@ -58,7 +58,7 @@ const reviewFix = (journal: Journal, project: Project) => Effect.gen(function* (
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix review duty')
   const { state } = yield* assignProposalReview(journal, draft, live, project.read)
   return (yield* cliProposal(journal, state, { ...proposalLine, move: 'review', input: {
-    facts: evidence('Holds', draft.subject.value._tag),
+    findings: evidence('Holds', draft.subject.value._tag),
     risk: majorRisk('The change is Major.'),
   } },
     { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })).state

@@ -5,7 +5,7 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 
 import { proposalActions } from '../../core/derived/project/review.ts'
 import {
-  ProposalKey, ReviewFacts, StaffingPlan, projectStaffing, type Project,
+  ProposalKey, ReviewFindings, StaffingPlan, projectStaffing, type Project,
 } from '../../core/schema/project.ts'
 import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, evidence, minorRisk } from '../../src/store/proposal.probe.ts'
@@ -32,14 +32,14 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
   const changed = submitted.state.proposals.get(key)
   if (!changed) return yield* Effect.die('no staffing draft')
   const assigned = yield* assignProposalReview(journal, changed, session, submitted.state.read)
-  const facts = Schema.decodeUnknownSync(ReviewFacts)({
+  const findings = Schema.decodeUnknownSync(ReviewFindings)({
     ...evidence('Holds', 'Staffing'),
-    findings: [{
+    notes: [{
       text: 'Two staff share one subscription.',
       evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify('Staffing') },
     }],
   })
-  yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { facts, risk: minorRisk } },
+  yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { findings, risk: minorRisk } },
     { _tag: 'Review', session, ...line, queuedIn: changed.changedIn })
   return yield* readOpenProject(journal)
 })))
@@ -52,8 +52,8 @@ test('a broken staffing review leaves the owner draft on the onboarding screen',
   const draft = shown[0]!
   expect(draft.phase._tag).toBe('Drafting')
   if (draft.phase._tag !== 'Drafting' || draft.phase.feedback._tag !== 'Review')
-    throw new Error('the draft must keep the host review facts')
-  expect(draft.phase.feedback.facts.findings.map(({ text }) => String(text)))
+    throw new Error('the draft must keep the host review findings')
+  expect(draft.phase.feedback.findings.notes.map(({ text }) => String(text)))
     .toEqual(['Two staff share one subscription.'])
   // The owner proposed the change, so the card can offer the line's own submit move.
   expect(draft.proposer._tag).toBe('Human')

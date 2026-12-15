@@ -113,7 +113,7 @@ const addRole = (journal: Journal, project: Project) => Effect.gen(function* () 
   if (!proposal) throw new Error('Missing role proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
+    input: { findings: evidence('Holds', 'Role'), risk: majorRisk('A role is added.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
   expect(roleOf(accepted.state.roles, makerKey)).toMatchObject({ name: 'Maker' })
@@ -144,7 +144,7 @@ const removeRole = (journal: Journal, project: Project) => Effect.gen(function* 
   if (!proposal) throw new Error('Missing removal proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Removed'), risk: majorRisk('A role is removed.') } },
+    input: { findings: evidence('Holds', 'Removed'), risk: majorRisk('A role is removed.') } },
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
@@ -390,7 +390,7 @@ test('removed role no send success witness — staff serves the removed role unt
       if (!dropProposal) throw new Error('Missing staffing drop proposal')
       const dropAssigned = yield* assignProposalReview(journal, dropProposal, session, dropSubmitted.state.read)
       const dropReviewed = yield* cliProposal(journal, dropAssigned.state, { ...dropLine, move: 'review',
-        input: { facts: evidence('Holds', 'Staffing'), risk: majorRisk('The staffing plan changes.') } },
+        input: { findings: evidence('Holds', 'Staffing'), risk: majorRisk('The staffing plan changes.') } },
       { _tag: 'Review', session, ...dropLine, queuedIn: dropProposal.changedIn })
       const dropEnded = yield* observeSession(journal, dropReviewed.state, session.key, 'Ended')
       const dropped = yield* cliProposal(journal, dropEnded.state, { ...dropLine, move: 'accept', input: {} })

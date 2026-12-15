@@ -13,7 +13,7 @@ import { raisedWaiter } from '../../core/derived/project/raises.ts'
 import { recheckChange } from '../../core/derived/project/work-layout.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, TaskKey, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, fixDuty, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, proposalText, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type PartitionDraft, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskEvent, type TaskReviewFacts, type TaskPhase, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type Timestamp, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, TaskKey, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, fixDuty, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, proposalText, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Direction, type Evidence, type PreviousResult, type PartitionDraft, type ProposalValue, type RelayedAct, type ReviewCriterion, type Risk, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFindings, type Runner, type StaffSession, type StaffingPlan, type Subscription, type TaskEvent, type TaskReviewFindings, type TaskPhase, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type Timestamp, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
@@ -486,9 +486,9 @@ export const projectIntroductionWords = (
   ].join('\n'))
 }
 
-const reviewFactsWords = (facts: ReviewFacts | TaskReviewFacts) => [
-  ...facts.outcomes.map((outcome) => `${criterionWords(outcome.criterion)} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
-  ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
+const reviewFindingsWords = (findings: ReviewFindings | TaskReviewFindings) => [
+  ...findings.outcomes.map((outcome) => `${criterionWords(outcome.criterion)} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+  ...findings.notes.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
 // The one T3 Code thread link.
@@ -610,7 +610,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           }
         }
         if (event.move === 'sendBack')
-          return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFactsWords(event.input.facts).join('\n') : event.input.why}`
+          return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFindingsWords(event.input.findings).join('\n') : event.input.why}`
         if (event.from === 'Drafting' && event.move === 'submit') {
           const proposal = project.proposals.get(event.key)
           return proposal?.phase._tag === 'WaitingForOwner' && proposal.phase.review._tag === 'None'
@@ -700,10 +700,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         }
         if (event.move === 'release') return `Task ${event.key} returned to the review queue.`
         if (event.from === 'Reviewing' && event.move !== 'assign') {
-          if (!('facts' in event.input)) return `Task ${event.key} review replaced by newer guidance.`
+          if (!('findings' in event.input)) return `Task ${event.key} review replaced by newer guidance.`
           const changes = event.move === 'back' ? 'returned'
             : event.move === 'raise' ? 'raised · ' + ('reason' in event.input ? event.input.reason : '') : 'accepted'
-          return [`Task ${event.key} ${changes}`, ...reviewFactsWords(event.input.facts)].join('\n')
+          return [`Task ${event.key} ${changes}`, ...reviewFindingsWords(event.input.findings)].join('\n')
         }
         if (event.move === 'raise') {
           const input = event.input

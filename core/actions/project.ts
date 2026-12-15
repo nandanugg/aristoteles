@@ -647,17 +647,17 @@ const moveFor = (
         if (pending) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
       }
       // The cohort is derived from the state before the report, never from the submitted
-      // order: a group report is all or nothing, and every member's facts are required.
+      // order: a group report is all or nothing, and every member's findings are required.
       const cohort = reviewCohort(project, head.key)
       if (cohort[0]?.key !== head.key)
         return Result.fail(refuse('WrongMove', Rationale.make('Start a group report at the group’s head.')))
       if (cohort.length !== group.length || cohort.some((task) =>
         !group.some(({ task: key }) => key === task.key)))
         return Result.fail(refuse('InvalidEvidence', Rationale.make(
-          'Report one fact set for every member of this review group.')))
+          'Report one set of findings for every member of this review group.')))
       const moves: MoveInput[] = []
       for (const task of cohort) {
-        const facts = group.find(({ task: key }) => key === task.key)!.facts
+        const findings = group.find(({ task: key }) => key === task.key)!.findings
         const stopping = taskDropRequest(task)
         if (stopping) return Result.fail(refuse('WrongMove', Rationale.make(
           'The sender requested a stop. Confirm the stop before dropping the task.')))
@@ -665,8 +665,8 @@ const moveFor = (
         if (reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||
             reviewing.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-        const report = { queuedIn: authenticated.queuedIn, facts }
-        const reviewed = reviewTask(project, task, reviewing, facts, history)
+        const report = { queuedIn: authenticated.queuedIn, findings }
+        const reviewed = reviewTask(project, task, reviewing, findings, history)
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {
           case 'Raised': {
@@ -762,28 +762,28 @@ const moveFor = (
     }
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
     case 'review': {
-      const { line, key, input: { facts, risk } } = request
+      const { line, key, input: { findings, risk } } = request
       const phase = project.proposals.get(key)?.phase
       if (!current || authenticated._tag !== 'Review' || phase?._tag !== 'Reviewing' ||
           authenticated.line !== line || authenticated.key !== key ||
           phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== current.key ||
           phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-      const input = { queuedIn: authenticated.queuedIn, facts, risk }
-      return reviewOutcome(facts) === 'Holds'
+      const input = { queuedIn: authenticated.queuedIn, findings, risk }
+      return reviewOutcome(findings) === 'Holds'
         ? moved({ line, key, from: 'Reviewing', move: 'next', input })
         : moved({ line, key, from: 'Reviewing', move: 'sendBack', input })
     }
   }
 }
-// The submission input carries `members`; a single review's facts are a group of one.
+// The submission input carries `members`; a single review's findings are a group of one.
 const normalizeReview = (input: unknown): unknown => {
   if (typeof input !== 'object' || input === null) return input
   const record = input as Record<string, unknown>
   if (record.line !== 'Task' || record.move !== 'review') return input
   const value = record.input
   if (typeof value !== 'object' || value === null || 'members' in value) return input
-  if (!('facts' in value)) return input
-  return { ...record, input: { members: [{ task: record.key, facts: value.facts }] } }
+  if (!('findings' in value)) return input
+  return { ...record, input: { members: [{ task: record.key, findings: value.findings }] } }
 }
 
 export const submit = (

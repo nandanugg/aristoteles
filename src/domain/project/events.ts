@@ -7,7 +7,7 @@ import { Direction } from './direction.ts'
 import {
   FixKind, OnboardingKind, ProposalBasis, ProjectProposal, ProposalValue, roleProposal, roleRemoval, settings,
 } from './proposal.ts'
-import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
+import { ReviewFindings, TaskReviewFindings, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
@@ -133,8 +133,8 @@ const reviewRelease = Schema.Union([
   Schema.TaggedStruct('SessionEnded', session.fields),
   Schema.TaggedStruct('ReviewStopped', { queuedIn: EventNumber }),
 ])
-// The fresh reviewer reports its facts and its change-size judgement together.
-const proposalReviewInput = Schema.Struct({ facts: ReviewFacts, risk: Risk })
+// The fresh reviewer reports its findings and its change-size judgement together.
+const proposalReviewInput = Schema.Struct({ findings: ReviewFindings, risk: Risk })
 const proposalReviewReport = Schema.Struct({ ...proposalReviewInput.fields, queuedIn: EventNumber })
 // A raise after an unsettled attempt carries the finding and its observation evidence
 // beside the ordinary evidence for the problem. The engine's Budget raise is its own tag:
@@ -151,7 +151,7 @@ const stopped = Schema.Union([
   Schema.TaggedStruct('Review', { queuedIn: EventNumber, found: FoundField }),
 ])
 const taskReviewReport = Schema.Struct({
-  facts: TaskReviewFacts, queuedIn: EventNumber,
+  findings: TaskReviewFindings, queuedIn: EventNumber,
 })
 const recheck = Schema.TaggedStruct('Recheck', {})
 const reviewReport = Schema.TaggedStruct('Review', taskReviewReport.fields)
@@ -220,7 +220,7 @@ export const taskLine = line({
     drop: { to: ['Requested', 'Dropped'], input: taskDrop, owes: 'Sender' },
     next: { to: ['Done'], input: taskReviewReport,
       submission: { move: 'review', input: ReviewSubmission } },
-    // The reviewer's own return keeps the review facts; a newer basis is the engine's
+    // The reviewer's own return keeps the review findings; a newer basis is the engine's
     // recheck, the same move ReadyToReview takes.
     back: { to: ['Working', 'Split', 'Sent'], input: reviewReport },
     recheck: { to: ['Split', 'ReadyToReview'], input: recheck, owes: 'Engine' },

@@ -499,7 +499,7 @@ const reviewContract = (journal: Journal, project: Project, proposal: Of<typeof 
     throw new Error('Expected the contract review')
   return cliProposal(journal, project, {
     read: project.read, line: 'Proposal', key: proposal, move: 'review',
-    input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
 }
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
@@ -518,7 +518,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   state = (yield* recordTaskCommands(journal, key, state.read, [])).state
   const child = yield* startChild(journal, state, key, session, 'Review')
   return (yield* submit(journal, {
-    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    line: 'Task', key, read: child.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })),
   }))).state
@@ -563,7 +563,7 @@ test('accepting a superseding contract through projectRuns.commitSubmission stop
       const before = state.read
       const accepted = yield* submit(journal, {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
-        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+        input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
       }).pipe(
         Effect.provideService(Authority, {
           actor: Effect.succeed({
@@ -697,7 +697,7 @@ test('a superseding contract acceptance whose append fails restores a fresh live
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       const failed = yield* Effect.result(submit(journal, {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
-        input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+        input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
       }).pipe(
         Effect.provideService(Authority, {
           actor: Effect.succeed({

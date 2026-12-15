@@ -520,22 +520,22 @@ test('projectSubmission refuses a head-only group review report', () => withJour
       source: { _tag: 'None' as const },
       observed: { _tag: 'Quote' as const, file: ra1 + '.txt', lines: { first: 1, last: 1 }, text: '7' },
     }
-    const headFacts = {
+    const headFindings = {
       outcomes: taskReviewCriteria(state, state.tasks.get(ra1)!).map((criterion) => ({
         _tag: 'Holds' as const, criterion, evidence,
       })),
-      findings: [],
+      notes: [],
     }
     const actor = { _tag: 'Review' as const, session: live, line: 'Task' as const, key: ra1, queuedIn: phase.assignment.queuedIn }
     const partial = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
       method: 'POST',
       body: JSON.stringify({
         read: state.read, line: 'Task', key: ra1, move: 'review',
-        input: { members: [{ task: ra1, facts: headFacts }] },
+        input: { members: [{ task: ra1, findings: headFindings }] },
       }),
     })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
     expect(partial.status).toBe(400)
-    expect(JSON.stringify(yield* Effect.promise(() => partial.json()))).toContain('one fact set for every member')
+    expect(JSON.stringify(yield* Effect.promise(() => partial.json()))).toContain('one set of findings for every member')
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
   }))),
 ))
@@ -565,11 +565,11 @@ const routePart = (task: Of<typeof TaskKey>) => ({
 const routeSplit = (...parts: ReturnType<typeof routePart>[]) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
 })
-const routePromptFacts = (project: Project, key: Of<typeof TaskKey>, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
+const routePromptFindings = (project: Project, key: Of<typeof TaskKey>, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => ({
     _tag: verdict, criterion, evidence,
   })),
-  findings: [],
+  notes: [],
 })
 const finishRoutePart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, marker: string) => Effect.gen(function* () {
   const started = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
@@ -591,7 +591,7 @@ const finishRoutePart = (journal: Journal, project: Project, key: Of<typeof Task
   const seen = observedPhase.outcomes[0].evidence
   const reviewer = (yield* startChild(journal, observed, key, session, 'Review')).state
   const line = { line: 'Task', key } as const
-  const done = (yield* submit(journal, { ...line, read: reviewer.read, move: 'review', input: { facts: routePromptFacts(reviewer, key, seen) } })
+  const done = (yield* submit(journal, { ...line, read: reviewer.read, move: 'review', input: { findings: routePromptFindings(reviewer, key, seen) } })
     .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer, line)) }))).state
   return { state: done, seen }
 })
@@ -639,10 +639,10 @@ const postServedParentReview = async (
     return {
       read: root.read, queuedIn: phase.assignment.queuedIn, firstSeen, seen,
       cases: {
-        unnamed: routePromptFacts(root, routeParent, seen, 'Breaks'),
-        older: routePromptFacts(root, routeParent, { ...secondSeen, source }, 'Breaks'),
-        forged: routePromptFacts(root, routeParent, { ...seen, source, observed: { ...seen.observed, stdout: '9' } }, 'Breaks'),
-        exact: routePromptFacts(root, routeParent, { ...seen, source }, 'Breaks'),
+        unnamed: routePromptFindings(root, routeParent, seen, 'Breaks'),
+        older: routePromptFindings(root, routeParent, { ...secondSeen, source }, 'Breaks'),
+        forged: routePromptFindings(root, routeParent, { ...seen, source, observed: { ...seen.observed, stdout: '9' } }, 'Breaks'),
+        exact: routePromptFindings(root, routeParent, { ...seen, source }, 'Breaks'),
       },
     }
   })))
@@ -662,7 +662,7 @@ const postServedParentReview = async (
       method: 'POST',
       headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
       body: JSON.stringify({
-        read: prepared.read, line: 'Task', key: routeParent, move: 'review', input: { facts: pick(prepared.cases) },
+        read: prepared.read, line: 'Task', key: routeParent, move: 'review', input: { findings: pick(prepared.cases) },
       }),
     })
     const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))

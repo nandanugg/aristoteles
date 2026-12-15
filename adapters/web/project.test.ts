@@ -81,7 +81,7 @@ const reviewContract = (journal: Journal, project: Project, proposal: Of<typeof 
     throw new Error('Expected the contract review')
   return cliProposal(journal, project, {
     read: project.read, line: 'Proposal', key: proposal, move: 'review',
-    input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+    input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
   }, { _tag: 'Review' as const, session, line: 'Proposal', key: proposal, queuedIn: phase.assignment.queuedIn })
 }
 const approve = (journal: Journal, project: Project, key: string) => Effect.gen(function* () {
@@ -105,7 +105,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
   state = (yield* recordTaskCommands(journal, key, state.read, [])).state
   const child = yield* startChild(journal, state, key, session, 'Review')
   return (yield* submit(journal, {
-    line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    line: 'Task', key, read: child.state.read, move: 'review', input: { findings: { outcomes: [], notes: [] } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })) }))).state
 })
 
@@ -138,7 +138,7 @@ const acceptThroughHttp = (
   body: JSON.stringify(body),
 })
 const acceptanceInput = (read: number, proposal: Of<typeof ProposalKey>) => ({
-  read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract'), risk: minorRisk },
+  read, line: 'Proposal', key: proposal, move: 'review', input: { findings: evidence('Holds', 'Contract'), risk: minorRisk },
 })
 const until = (journal: Journal, pick: (project: Project) => boolean) => Effect.gen(function* () {
   for (let index = 0; index < 80; index++) {

@@ -502,9 +502,9 @@ const sameStoredEvent = Schema.toEquivalence(StoredEvent)
 const taskKeyOf = (event: StoredEvent): Of<typeof TaskKey> | undefined =>
   event.line === 'Task' ? event.key : undefined
 
-// A report carries each member's facts. A recheck return is a different act on the same edge.
+// A report carries each member's findings. A recheck return is a different act on the same edge.
 const isReport = (event: StoredEvent): boolean =>
-  event.line === 'Task' && event.from === 'Reviewing' && 'facts' in event.input
+  event.line === 'Task' && event.from === 'Reviewing' && 'findings' in event.input
 
 export type Folded = Readonly<{ state: Projection; history: History }>
 

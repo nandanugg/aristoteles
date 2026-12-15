@@ -137,20 +137,20 @@ itself, and Completion relations impose no completion count. When the deliverabl
 region, this is Shape A: `Read`/`Write` artifacts, a confirmation stage, a chosen reviewer, and
 a publish `Operation` tracked with `work track`.
 
-The reviewer reports ordinary task review facts (work guide review): one outcome for each
+The reviewer reports ordinary task review findings (work guide review): one outcome for each
 pinned criterion, with the evidence it rests on. `Holds` moves the task to Done; `Breaks`
 returns it with that break as feedback. A pass is Done and a fix is `back` with feedback; no
 fix relation is stored. The owner reviews guidance proposals, never Task results; a Minor
 proposal is accepted by its fresh review and a Major proposal waits for the owner. The owner's
 coordination choices (a Major proposal decision, take a raised result as is, drop, add budget)
-go through the host's relayed acts and stay separate from the reviewer's facts.
+go through the host's relayed acts and stay separate from the reviewer's findings.
 
 ## Observation-only review commands
 
 A review command observes; it never changes the artifact. The app guarantees the boundary (for
 example read-only credentials for reviewers); the runner does not try to detect a change. If a
 command would write to the reviewed artifact, it is not a review command: leave it out, and
-report what it would change as a finding. Every Command criterion is re-observed for each
+report what it would change as a note. Every Command criterion is re-observed for each
 review and recheck; an observation is a receipt of its moment and is never reused
 (work guide review).
 

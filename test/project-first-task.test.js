@@ -381,11 +381,11 @@ fi
       const child = await fresh(before)
       expect(await ok(['wait'], { token: child.token })).toContain('Clear wording')
       const { name: directionName, brief } = acceptedValue
-      put('facts.yaml', { outcomes: [
+      put('findings.yaml', { outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, brief }, evidence: taskEvidence(result) },
         { _tag: outcome, criterion: prompt, evidence: taskEvidence(result) },
-      ], findings: [] })
-      await apply(['review', key, await basis(), '--file=facts.yaml'], child.token, 'task review')
+      ], notes: [] })
+      await apply(['review', key, await basis(), '--file=findings.yaml'], child.token, 'task review')
       if (outcome === 'Breaks' && expectingReturn) {
         const stale = await call(['report', key, '--on=' + resultReport.number, '--file=report.yaml'], live)
         expect(stale.code).toBe(1)

@@ -77,7 +77,7 @@ declined act.
   submitted. Onboarding drafts wait for the owner behind one acceptance: the page's one control,
   **Accept and activate**, or a host-relayed `Start {}` recording the owner's words, accepts
   every waiting onboarding draft and activates in one transaction, with artifacts and
-  instruction files approved implicitly. After activation a fresh reviewer reports facts and a
+  instruction files approved implicitly. After activation a fresh reviewer reports findings and a
   Minor or Major change-size judgement for every reviewed proposal, except a Settings change,
   which is the owner's own `accept` of its draft through a relayed `Settings` with no submit or
   review. A held Minor proposal is accepted on its review; a held Major proposal waits for the

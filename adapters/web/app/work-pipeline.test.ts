@@ -110,7 +110,7 @@ const liveSession = Schema.decodeUnknownSync(LiveSession)( {
   address: { _tag: 'Pane', id: '%1' },
 })
 
-const emptyFacts = { outcomes: [], findings: [] }
+const emptyFindings = { outcomes: [], notes: [] }
 
 const drafting = (feedback: unknown = { _tag: 'None' }) => ({ _tag: 'Drafting', feedback })
 const reviewing = () => ({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: 1 } })
@@ -254,16 +254,16 @@ describe('pipeline cards', () => {
   test('shows stored risk where it exists and structural Major where the helper indicates it', () => {
     const storedMajor = proposal({
       key: 'proposal:major', value: directionWith('Major direction'),
-      phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'Stored reason.' } }),
+      phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Major', why: 'Stored reason.' } }),
       changedIn: 1,
     })
     const storedMinor = proposal({
       key: 'proposal:minor', value: responsibilityValue(),
-      phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Minor' } }), changedIn: 2,
+      phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Minor' } }), changedIn: 2,
     })
     const draftMinor = proposal({
       key: 'proposal:draft-minor', value: responsibilityValue(),
-      phase: drafting({ _tag: 'Review', facts: emptyFacts, risk: { _tag: 'Minor' } }), changedIn: 3,
+      phase: drafting({ _tag: 'Review', findings: emptyFindings, risk: { _tag: 'Minor' } }), changedIn: 3,
     })
     const draftOwner = proposal({
       key: 'proposal:draft-owner', value: responsibilityValue(),
@@ -587,13 +587,13 @@ const renderPipelineFixture = () => project([
   proposal({ key: 'proposal:staffing', value: staffing(), phase: reviewing(), changedIn: 4 }),
   proposal({
     key: 'proposal:major', value: guideDirection,
-    phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'The direction purpose changes' } }),
+    phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Major', why: 'The direction purpose changes' } }),
     basis: { _tag: 'Version', version: { kind: 'Direction', name: baseDirection.name, number: 1 } },
     changedIn: 5,
   }),
   proposal({
     key: 'proposal:resp-wait', value: responsibilityValue(),
-    phase: waiting({ _tag: 'Reviewed', facts: emptyFacts, risk: { _tag: 'Major', why: 'The role responsibility changes' } }),
+    phase: waiting({ _tag: 'Reviewed', findings: emptyFindings, risk: { _tag: 'Major', why: 'The role responsibility changes' } }),
     changedIn: 6,
   }),
   proposal({ key: 'proposal:settings', value: settingsValue(), phase: waiting(), changedIn: 7 }),
