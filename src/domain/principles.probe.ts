@@ -237,6 +237,18 @@ export const recordPrincipleViolations = (program: ts.Program, root: string): st
       const brands = brandNames(checker, key).filter((name) => name.endsWith('Key'))
       const brand = brands[0]
       const canonicalKey = brand && keys.get(brand)
+      // The checks map is keyed by staff like the staffing maps, but holds the staff's
+      // recorded check facts rather than a copy of the staff record.
+      if (brand === 'StaffKey' && brands.length === 1 && canonicalKey && sameType(key, canonicalKey) &&
+          path === '$.checks') {
+        const checks = recordTypes.get('StaffChecks')
+        if (!checks || !sameType(value, checks))
+          violations.add('Project map ' + checker.typeToString(key) + ' must use its exact Key and record type')
+        const owners = paired.get(brand) ?? new Set<string>()
+        owners.add('$.checks')
+        paired.set(brand, owners)
+        return
+      }
       const record = brand && recordTypes.get(brand.slice(0, -3))
       if (!brand || brands.length !== 1 || !canonicalKey || !record ||
           !sameType(key, canonicalKey) || !sameType(value, record)) {
@@ -251,7 +263,9 @@ export const recordPrincipleViolations = (program: ts.Program, root: string): st
   for (const name of keys.keys()) {
     const owners = paired.get(name)
     if (!owners) violations.add(name + ' has no matching Project map')
-    else if (owners.size !== 1) violations.add(name + ' has multiple Project maps: ' + [...owners].sort().join(', '))
+    else if (owners.size !== 1 && !(name === 'StaffKey' && owners.size === 2 &&
+        owners.has('$.checks') && owners.has('$.staffing.staff')))
+      violations.add(name + ' has multiple Project maps: ' + [...owners].sort().join(', '))
   }
   return [...violations].sort()
 }

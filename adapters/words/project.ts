@@ -10,6 +10,7 @@ import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitRe
 import { hostReviewQueue } from '../../core/state/host-review.ts'
 import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
+import { staffCheckFacts } from '../../core/derived/project/staff-rows.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -500,10 +501,13 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       }
       case 'Session': {
         const observed = 'observed' in event.input ? event.input.observed : undefined
-        const reported = 'usage' in event.input ? event.input.usage : undefined
+        const reported = event.move === 'report' && event.input._tag === 'Reported' ? event.input.tokens : undefined
+        const check = event.move === 'report' && event.input._tag !== 'Reported' ? event.input._tag : undefined
         const phase = observed?._tag ?? (event.from === 'Starting' ? 'Live' : event.from ?? 'Live')
-        const usage = reported ?? (observed && observed._tag !== 'Live' ? observed.usage : undefined)
-        return `Session ${event.key} · ${phase}${usage?._tag === 'Reported' ? ` · ${usage.tokens} tokens` : ''}.`
+        const usage = reported ?? (observed && observed._tag !== 'Live' && observed.usage._tag === 'Reported'
+          ? observed.usage.tokens : undefined)
+        return `Session ${event.key} · ${phase}${usage === undefined ? '' : ` · ${usage} tokens`}` +
+          `${check === undefined ? '' : ` · check ${check}`}.`
       }
       case 'Act': {
         const act = project.acts.get(event.key)
@@ -858,4 +862,11 @@ export const staffWaitingWords = (
   const own = staffWaitReason(project, staff)
   return [...rows, ...queue, ...(own._tag === 'Ready' ? [] : [`This session · ${own._tag} · ${staffReasonWords(project, staff, own)}`])]
     .map((line) => Markdown.make(line))
+}
+
+// One staff member's check status: Ready when all five facts are recorded, otherwise the
+// recorded count ("n of 5 checks"), the yellow state before all facts land.
+export const staffCheckStatusWords = (project: Project, staff: Staff): Of<typeof Markdown> => {
+  const count = staffCheckFacts(project, staff.key).length
+  return Markdown.make(count === 5 ? 'Ready' : `${count} of 5 checks`)
 }

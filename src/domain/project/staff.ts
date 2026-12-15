@@ -57,6 +57,12 @@ export const Staff = Schema.TaggedStruct('Staff', {
   staff.subagents.roles.every((role) => staff.roles.includes(role))))
 export type Staff = Of<typeof Staff>
 export type Subscription = Of<typeof Subscription>
+
+// The model that actually works one of the staff member's roles: the subagent model when
+// the role is in its subagents, otherwise the staff's own model.
+export const staffModelForRole = (staff: Staff, role: Of<typeof RoleKey>): Of<typeof ModelName> =>
+  staff.subagents._tag === 'Present' && staff.subagents.roles.includes(role)
+    ? staff.subagents.model : staff.model
 // One runner variant: a tagged schema plus the resolver that turns its own fields into the
 // checked Address.Runner. The resolver is code beside the journal data, never serialized.
 const runner = <const Tag extends string, Fields extends Schema.Struct.Fields>(
@@ -109,6 +115,24 @@ export const StaffingPlan = Schema.Struct({
   subscriptions: recordsByKey(Subscription, SubscriptionKey).check(Schema.makeFilter((subscriptions) => subscriptions.size > 0)),
 })
 export type StaffingPlan = Of<typeof StaffingPlan>
+
+// The five recorded facts a staff capability check leaves on the project: started, answered,
+// watched, stopped and counted. A fact is recorded once per staff member; the journal event
+// that reports it is a Session report check arm.
+export const StaffCheck = Schema.Union([
+  Schema.TaggedStruct('Started', {}),
+  Schema.TaggedStruct('Answered', {}),
+  Schema.TaggedStruct('Watched', {}),
+  Schema.TaggedStruct('Stopped', {}),
+  Schema.TaggedStruct('Counted', {}),
+])
+export type StaffCheck = Of<typeof StaffCheck>
+export const StaffChecks = Schema.Struct({
+  key: StaffKey,
+  facts: Schema.NonEmptyArray(StaffCheck).check(Schema.makeFilter((facts) =>
+    new Set(facts.map(({ _tag }) => _tag)).size === facts.length)),
+})
+export type StaffChecks = Of<typeof StaffChecks>
 
 // The shared guidance snapshot and adoption instants that produced a folded projection.
 // They are context for the projection (the same values the fold read), never a copy of the

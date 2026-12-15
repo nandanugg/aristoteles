@@ -14,6 +14,19 @@ const rolesUnchanged = (before: Project['roles'], after: Project['roles']): bool
   before.host === after.host && before.pipeline === after.pipeline &&
   entriesUnchanged(before.work, after.work)
 
+const checkChange = (before: Project, after: Project, event: StoredEvent): boolean => {
+  const addressed = event.line === 'Session' && event.move === 'report' && event.input._tag !== 'Reported'
+    ? before.sessions.get(event.key)?.staff : undefined
+  if (!entriesUnchanged(before.checks, after.checks, addressed)) return false
+  if (event.line !== 'Session' || event.move !== 'report' || event.input._tag === 'Reported' || !addressed)
+    return addressed === undefined
+  const prior = before.checks.get(addressed)?.facts.map(({ _tag }) => _tag) ?? []
+  const expected = prior.includes(event.input._tag) ? prior : [...prior, event.input._tag]
+  const facts = after.checks.get(addressed)?.facts.map(({ _tag }) => _tag)
+  return facts !== undefined && facts.length === expected.length &&
+    facts.every((tag, index) => tag === expected[index])
+}
+
 const questionChange = (before: Project, after: Project, event: QuestionEvent): boolean => {
   const { owner, key, from, move, number } = event
   let previous = before.questions
@@ -38,7 +51,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
   const { from, number } = event
   if (!before) return event.line === 'Project' && from === null && after.changedIn === number &&
     after.tasks.size === 0 && after.proposals.size === 0 && after.sessions.size === 0 && after.questions.size === 0 &&
-    after.acts.size === 0 &&
+    after.acts.size === 0 && after.checks.size === 0 &&
     edge(projectLine, 'null', 'open', after.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
 
   const questionOwner = event.line === 'Question' ? event.owner : undefined
@@ -53,7 +66,8 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
 
   if (event.line !== 'Project' && (before.phase !== after.phase || before.changedIn !== after.changedIn ||
       !rolesUnchanged(before.roles, after.roles) ||
-      before.owner !== after.owner || before.openedIn !== after.openedIn)) return 'Blocked'
+      before.owner !== after.owner || before.openedIn !== after.openedIn ||
+      !checkChange(before, after, event))) return 'Blocked'
 
   switch (event.line) {
     case 'Project':

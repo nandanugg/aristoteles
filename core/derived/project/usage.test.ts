@@ -152,7 +152,7 @@ describe('the staffing view’s usage derivation', () => {
       // of the commit and nothing else.
       expect(events.length).toBe(beforeEvents.length + 2 + recorded.following.length)
       expect(recorded.event).toMatchObject({ line: 'Session', key: session.key, from: 'Ended', move: 'report',
-        input: { usage: { _tag: 'Reported', tokens: 1200 } } })
+        input: { _tag: 'Reported', tokens: 1200 } })
       expect(recorded.following).toEqual([])
       const [row] = usageOf(view, events)
       expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(1200) }])

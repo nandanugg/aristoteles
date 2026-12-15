@@ -16,7 +16,7 @@ import { Version, versionOf } from './version.ts'
 import { actLine } from './act.ts'
 import { Owner, Responsibility, Runner, Staff, Subscription, Usage } from './staff.ts'
 import {
-  Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, recordsByKey,
+  Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, TokenCount, recordsByKey,
   RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
@@ -75,9 +75,17 @@ const resumption = Schema.Struct({
     Schema.TaggedStruct('Ended', { usage: Usage }),
   ]),
 })
-// A manual report corrects the measured usage of a paused or ended session; it never moves
-// the session and never stops its process.
-const reported = Schema.Struct({ usage: Usage })
+// A report records either a measured usage total on a paused or ended session or a staff
+// check fact on any live or ended session. Neither moves the session or stops its process.
+// The check arms are the five ruled staff facts; Reported reuses the usage tag.
+const reported = Schema.Union([
+  Schema.TaggedStruct('Reported', { tokens: TokenCount }),
+  Schema.TaggedStruct('Started', {}),
+  Schema.TaggedStruct('Answered', {}),
+  Schema.TaggedStruct('Watched', {}),
+  Schema.TaggedStruct('Stopped', {}),
+  Schema.TaggedStruct('Counted', {}),
+])
 const acceptedProposal = Schema.Union([
   Schema.TaggedStruct('Proposal', { proposal: ProposalKey }),
   Schema.TaggedStruct('Version', { version: Version }),
@@ -255,6 +263,7 @@ export const sessionLine = line({
   } },
   Live: { from: Schema.Literal('Live'), owes: 'Engine', moves: {
     next: { to: ['Paused', 'Ended'], input: observation },
+    report: { to: ['Live'], input: reported, owes: 'Owner' },
   } },
   Paused: { from: Schema.Literal('Paused'), owes: 'Engine', moves: {
     next: { to: ['Live', 'Ended'], input: resumption },
@@ -401,6 +410,7 @@ export const SessionEvent = Schema.Union([
   sessionProtocol.event('Starting', 'next'),
   sessionProtocol.event('Starting', 'cancel'),
   sessionProtocol.event('Live', 'next'),
+  sessionProtocol.event('Live', 'report'),
   sessionProtocol.event('Paused', 'next'),
   sessionProtocol.event('Paused', 'report'),
   sessionProtocol.event('Ended', 'report'),

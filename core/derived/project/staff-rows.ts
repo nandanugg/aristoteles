@@ -1,6 +1,7 @@
 import {
   capacity, latestSession, projectStaff, projectStaffing, rolesOf, staffOf, subscriptionOf,
-  type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Subscription,
+  type Of, type Project, type Role, type Staff, type StaffCheck, type StaffKey, type StaffSession,
+  type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
 import { usageOf } from './usage.ts'
 
@@ -56,3 +57,21 @@ export const subscriptionsInUse = (project: Project): readonly Subscription[] =>
     const subscription = subscriptionOf(project, staff)
     return subscription === undefined ? [] : [[subscription.key, subscription] as const]
   })).values()]
+
+// The five staff checks in their ruled order. A staff member is ready only when all five
+// facts are recorded; a partial staff shows the recorded count, never a zero state.
+const checkOrder: readonly Of<typeof StaffCheck>[] = [
+  { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Counted' },
+]
+export const staffCheckFacts = (
+  project: Project, staff: Of<typeof StaffKey>,
+): readonly Of<typeof StaffCheck>[] => {
+  const recorded = new Set((project.checks.get(staff)?.facts ?? []).map(({ _tag }) => _tag))
+  return checkOrder.filter(({ _tag }) => recorded.has(_tag))
+}
+export const staffCheckOpen = (
+  project: Project, staff: Of<typeof StaffKey>,
+): readonly Of<typeof StaffCheck>[] => {
+  const recorded = new Set((project.checks.get(staff)?.facts ?? []).map(({ _tag }) => _tag))
+  return checkOrder.filter(({ _tag }) => !recorded.has(_tag))
+}

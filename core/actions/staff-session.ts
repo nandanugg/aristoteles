@@ -2,7 +2,7 @@ import { Effect, Result } from 'effect'
 import {
   staffOf,
   Rationale, ReadPosition, refuse, liveSession, staffedIn, taskReviewer, TokenCount, type LiveSession, type Of, type Runner, type Project, type Refusal, type Staff,
-  type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
+  type StaffCheck, type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
 } from '../schema/project.ts'
 import { journalGuidance, type Committed, type Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
@@ -89,7 +89,23 @@ export const reportSessionUsage = (
     Rationale.make('Pause or end the session before reporting its measured usage.')))
   return recordObserved(journal, { _tag: 'Human' }, project.read, {
     line: 'Session', key, from: session._tag, move: 'report',
-    input: { usage: { _tag: 'Reported', tokens } },
+    input: { _tag: 'Reported', tokens },
+  })
+}
+
+// Record one of the five staff checks as a fact about the session's staff. A fact already
+// recorded is not appended again; a Starting session cannot report a check yet.
+export const recordStaffCheck = (
+  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, check: Of<typeof StaffCheck>,
+): Effect.Effect<Committed | null, Refusal> => {
+  const session = project.sessions.get(key)
+  if (!session) return Effect.fail(refuse('WrongMove', Rationale.make('That staff session is unavailable.')))
+  const facts = project.checks.get(session.staff)?.facts ?? []
+  if (facts.some(({ _tag }) => _tag === check._tag)) return Effect.succeed(null)
+  if (session._tag === 'Starting') return Effect.fail(refuse('WrongMove',
+    Rationale.make('Start the session before recording its check.')))
+  return recordObserved(journal, { _tag: 'Human' }, project.read, {
+    line: 'Session', key, from: session._tag, move: 'report', input: check,
   })
 }
 
