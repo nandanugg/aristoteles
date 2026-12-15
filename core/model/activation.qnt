@@ -72,9 +72,9 @@ module activation {
       val stopped = { ...record, reserved: 0, alive: Set(), acked: Set() }
       move(stopped, ActivationBack, Onboarding)
     } else record
-  pure def rebind(record: Record, launch: int): Record =
+  pure def rebind(record: Record, launch: int, checkDead: bool): Record =
     if (record.phase == Started and record.pending == 0 and
-        launch > record.binding and not(record.alive.contains(record.binding)))
+        launch > record.binding and (not(checkDead) or not(record.alive.contains(record.binding))))
       { ...record, pending: launch }
     else record
   pure def commitBinding(record: Record): Record =

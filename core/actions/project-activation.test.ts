@@ -13,7 +13,7 @@ import { agree, approvedText, hostKey, newerText, readyActivation, readyProject 
 import { create, open, ownerInput, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
-import { ApprovedFiles, Direction, LaunchText, ProposalKey, ProposalValue, Rationale, ReadPosition, hostSession } from '../schema/project.ts'
+import { ApprovedFiles, Direction, LaunchText, ProposalKey, ProposalValue, Rationale, ReadPosition, boundHostSession, hostSession } from '../schema/project.ts'
 import { HostCredential, LaunchNonce } from '../services/project.ts'
 import { applyEvent } from '../state/project.ts'
 import { Authority } from './project.ts'
@@ -274,6 +274,60 @@ test('activation opens a real marked tmux host and retires credential delivery o
       expect(body.includes(nonce)).toBe(false)
       expect(body.includes(verifier)).toBe(false)
       expect(body.includes('"verifier":')).toBe(false)
+    }
+  }))),
+))
+
+test('a Started project refuses a replacement while its bound host is live', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const f = yield* readyActivation(path)
+    const old = hostKey(1)
+    const replacement = hostKey(2)
+    yield* agree(f.journal, f.project, f.files)
+    yield* f.operations.mark
+    yield* f.operations.reserve(old)
+    yield* f.operations.spawn
+    yield* f.operations.acknowledge(old, f.nonces.get(old)!)
+    const before = yield* readOpenProject(f.journal)
+    expect(before.phase._tag).toBe('Started')
+    expect(hostSession(before)).toMatchObject({ _tag: 'Live', key: old })
+    expect(boundHostSession(before)).toMatchObject({ _tag: 'Live', key: old })
+    expect(yield* Effect.result(f.operations.reserve(replacement))).toMatchObject(refused('WrongMove'))
+    expect(yield* readOpenProject(f.journal)).toEqual(before)
+    expect(boundHostSession(before)?.key).toBe(old)
+  }))),
+))
+
+test('a dead bound host is replaced in Started and the old launch is refused', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const f = yield* readyActivation(path)
+    const old = hostKey(1)
+    const replacement = hostKey(2)
+    yield* agree(f.journal, f.project, f.files)
+    yield* f.operations.mark
+    yield* f.operations.reserve(old)
+    yield* f.operations.spawn
+    yield* f.operations.acknowledge(old, f.nonces.get(old)!)
+    const savedPane = process.env.TMUX_PANE
+    process.env.TMUX_PANE = '%' + Number.parseInt(old.slice(8), 16)
+    try {
+      const credential = yield* f.credentials.collect(old, f.nonces.get(old)!)
+      f.running.delete(old)
+      yield* f.operations.reserve(replacement)
+      yield* f.operations.spawn
+      const committed = yield* f.operations.acknowledge(replacement, f.nonces.get(replacement)!)
+      expect(committed.state.phase._tag).toBe('Started')
+      expect(committed.state.sessions.get(old)?._tag).toBe('Ended')
+      expect(committed.state.sessions.get(replacement)?._tag).toBe('Live')
+      expect(hostSession(committed.state)).toMatchObject({ _tag: 'Live', key: replacement })
+      expect(boundHostSession(committed.state)).toMatchObject({ _tag: 'Live', key: replacement })
+      expect(yield* Effect.result(f.credentials.authenticate(old, credential)))
+        .toMatchObject(refused('RetiredSession'))
+      expect(yield* Effect.result(f.credentials.collect(old, f.nonces.get(old)!)))
+        .toMatchObject(refused('RetiredSession'))
+    } finally {
+      if (savedPane === undefined) delete process.env.TMUX_PANE
+      else process.env.TMUX_PANE = savedPane
     }
   }))),
 ))
