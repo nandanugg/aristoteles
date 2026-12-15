@@ -394,13 +394,10 @@ button.review-card:hover { border-color: var(--focus); background: var(--surface
 .onboarding-next .why { margin: 0; color: var(--muted); font-size: 14.5px; }
 .onboarding-next .state {
   margin: 0; flex: none; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center;
-  font: 600 13.5px var(--sans); letter-spacing: normal; padding: 4px 12px 4px 8px; border-radius: 999px; cursor: help;
+  font: 600 13.5px var(--sans); letter-spacing: normal; padding: 4px 12px; border-radius: 999px; cursor: help;
 }
-.onboarding-next .state i { width: 10px; height: 10px; border-radius: 50%; }
 .onboarding-next .state.ready { background: var(--accept-tint); color: var(--accept); }
-.onboarding-next .state.ready i { background: var(--accept); }
-.onboarding-next .state.part { background: var(--amber-tint); color: var(--amber); }
-.onboarding-next .state.part i { background: var(--amber); }
+.onboarding-next .state.partial { background: var(--amber-tint); color: var(--amber); }
 .onboarding-next .sf {
   display: grid; gap: 4px; align-content: start; font-size: 14px;
   border-top: 1px dashed var(--line); padding-top: 10px;

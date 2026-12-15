@@ -1,5 +1,5 @@
 import {
-  capacity, latestSession, projectStaff, projectStaffing, rolesOf, staffByKey, staffOf, subscriptionOf,
+  capacity, latestSession, projectStaff, projectStaffing, rolesOf, staffByKey, staffCheckOrder, staffOf, subscriptionOf,
   type Of, type Project, type Role, type Staff, type StaffCheck, type StaffKey, type StaffSession,
   type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
@@ -58,13 +58,10 @@ export const subscriptionsInUse = (project: Project): readonly Subscription[] =>
     return subscription === undefined ? [] : [[subscription.key, subscription] as const]
   })).values()]
 
-// The five staff checks in their ruled order. A staff member is ready only when all five
-// facts are recorded; a partial staff shows the recorded count, never a zero state. The facts
-// are the staff's stored trial/opening checks unioned with the journal's Session check events
-// on that staff's sessions.
-const checkOrder: readonly Of<typeof StaffCheck>[] = [
-  { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
-]
+// The staff checks in the domain's derived order. A staff member is ready only when every
+// StaffCheck member is recorded; a partial staff shows the recorded count, never a zero
+// state. The facts are the staff's stored trial/opening checks unioned with the journal's
+// Session check events on that staff's sessions.
 const recordedChecks = (
   project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey> | Staff,
 ): ReadonlySet<Of<typeof StaffCheck>['_tag']> => {
@@ -82,11 +79,11 @@ export const staffCheckFacts = (
   project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey> | Staff,
 ): readonly Of<typeof StaffCheck>[] => {
   const recorded = recordedChecks(project, events, staff)
-  return checkOrder.filter(({ _tag }) => recorded.has(_tag))
+  return staffCheckOrder.filter(({ _tag }) => recorded.has(_tag))
 }
 export const staffCheckOpen = (
   project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey> | Staff,
 ): readonly Of<typeof StaffCheck>[] => {
   const recorded = recordedChecks(project, events, staff)
-  return checkOrder.filter(({ _tag }) => !recorded.has(_tag))
+  return staffCheckOrder.filter(({ _tag }) => !recorded.has(_tag))
 }

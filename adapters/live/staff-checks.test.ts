@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
-import { Address, Rationale, ReadPosition, StaffSessionKey, TokenCount, staffedIn, type StaffCheck, type Of, type StaffKey } from '../../core/schema/project.ts'
+import { Address, Rationale, ReadPosition, StaffSessionKey, TokenCount, staffCheckOrder, staffedIn, type StaffCheck, type Of, type StaffKey } from '../../core/schema/project.ts'
 import { readOpenProject, recordStaffCheck } from '../../core/actions/staff-session.ts'
 import { create, open, ownerInput, session, staff, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
@@ -72,7 +72,7 @@ const bootedShell = (dir: string) => {
   throw new Error('The pane never printed its shell prompt')
 }
 
-test('stored checks union session check events and the status derives Ready only at five', () => withJournal((path) =>
+test('stored checks union session check events and the status derives Ready only when every check is recorded', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -82,8 +82,12 @@ test('stored checks union session check events and the status derives Ready only
     })
     let state = live.state
     let events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const total = staffCheckOrder.length
     expect(staffCheckFacts(state, events, staff.key).map(({ _tag }) => _tag)).toEqual(['Started', 'Watched'])
-    expect(String(staffCheckStatusWords(state, events, staff))).toBe('2 of 5 checks')
+    const opening = staffCheckStatusWords(state, events, staff)
+    expect(String(opening?.label)).toBe('2 of ' + total + ' checks')
+    expect(String(opening?.title)).toBe('Open checks: Answered, Stopped, Metered')
+    expect(opening?.state).toBe('partial')
     // Starts/Watched come from the stored host checks, so reporting them again is a no-op.
     expect(yield* recordStaffCheck(journal, state, session.key, { _tag: 'Started' })).toBeNull()
     expect(yield* recordStaffCheck(journal, state, session.key, { _tag: 'Watched' })).toBeNull()
@@ -97,8 +101,12 @@ test('stored checks union session check events and the status derives Ready only
       const facts: StaffCheck['_tag'][] = ['Started', 'Watched', ...missing.slice(0, index + 1)]
       const shown = expected.filter((candidate) => facts.includes(candidate))
       expect(staffCheckFacts(state, events, staff.key).map(({ _tag }) => _tag)).toEqual(shown)
-      expect(String(staffCheckStatusWords(state, events, staff)))
-        .toBe(shown.length === 5 ? 'Ready' : `${shown.length} of 5 checks`)
+      const status = staffCheckStatusWords(state, events, staff)
+      expect(String(status?.label)).toBe(shown.length === total ? 'Ready' : `${shown.length} of ${total} checks`)
+      expect(status?.state).toBe(shown.length === total ? 'ready' : 'partial')
+      expect(String(status?.title)).toBe(shown.length === total
+        ? `All ${total} checks recorded`
+        : `Open checks: ${expected.filter((candidate) => !facts.includes(candidate)).join(', ')}`)
     }
     expect(staffCheckOpen(state, events, staff.key)).toEqual([])
     const stored = yield* readOpenProject(journal)

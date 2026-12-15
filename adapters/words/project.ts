@@ -8,9 +8,9 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, ModelName, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffCheckOrder, staffModelForRole, staffOf, staffOfSession, taskReviewStaff, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
-import { staffCheckFacts } from '../../core/derived/project/staff-rows.ts'
+import { staffCheckFacts, staffCheckOpen } from '../../core/derived/project/staff-rows.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -904,11 +904,29 @@ export const staffWaitingWords = (
     .map((line) => Markdown.make(line))
 }
 
-// One staff member's check status: Ready when all five facts are recorded, otherwise the
-// recorded count ("n of 5 checks"), the yellow state before all facts land.
+// One staff member's check status: no pill when no check fact is recorded, Ready when every
+// StaffCheck member is present, otherwise the recorded count of the derived total ("n of N
+// checks"). The title names the total when ready or the open checks in derived order. The
+// onboarding staff step and the project staff view render these same words in one component.
 export const staffCheckStatusWords = (
   project: Project, events: readonly StoredEvent[], staff: Staff,
-): Of<typeof Markdown> => {
-  const count = staffCheckFacts(project, events, staff.key).length
-  return Markdown.make(count === 5 ? 'Ready' : `${count} of 5 checks`)
+): {
+  readonly label: Of<typeof Markdown>
+  readonly title: Of<typeof Words>
+  readonly state: 'ready' | 'partial'
+} | null => {
+  const facts = staffCheckFacts(project, events, staff)
+  if (facts.length === 0) return null
+  const total = staffCheckOrder.length
+  if (facts.length === total) return {
+    label: Markdown.make('Ready'),
+    title: Words.make(`All ${total} checks recorded`),
+    state: 'ready',
+  }
+  const open = staffCheckOpen(project, events, staff)
+  return {
+    label: Markdown.make(`${facts.length} of ${total} checks`),
+    title: Words.make(`Open checks: ${open.map(({ _tag }) => _tag).join(', ')}`),
+    state: 'partial',
+  }
 }

@@ -1,5 +1,5 @@
 import { html } from 'htm/preact'
-import { staffCheckOpen, staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
+import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { addressWords, capacityWords, roleKindWords, roleModel, rowRoleWords, sessionStatusClass, subagentsWords, threadHref } from './model.ts'
@@ -21,22 +21,20 @@ function SessionStatus({ session }: {
 export const sessionStatus = (props: Parameters<typeof SessionStatus>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${SessionStatus} ...${props} key=${key} />`
 
-// A staff member's check status as a pill: green Ready only when all five check facts are
-// recorded, yellow with the recorded count otherwise. The facts are the stored trial/opening
-// checks unioned with the staff's Session check events; staff always have at least one check,
-// so there is no zero state. The open checks are named on hover; there is no red state.
+// A staff member's check status as a pill: green Ready only when every StaffCheck member
+// is recorded, yellow with the recorded count otherwise. The facts are the stored
+// trial/opening checks unioned with the staff's Session check events. No check fact renders
+// no pill at all; the open checks are named on hover. There is no red state. The onboarding
+// staff step and the project staff view share this one component.
 function StaffCheckPill({ project, events, staff }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
   readonly staff: Staff
 }) {
-  const open = staffCheckOpen(project, events, staff.key)
-  const ready = open.length === 0
-  const title = ready
-    ? 'All five checks recorded'
-    : `Open checks: ${open.map(({ _tag }) => _tag).join(', ')}`
-  return html`<span class=${`chip staff-check ${ready ? 'ready' : 'partial'}`} title=${title}>
-    ${String(staffCheckStatusWords(project, events, staff))}</span>`
+  const words = staffCheckStatusWords(project, events, staff)
+  if (words === null) return null
+  return html`<span class=${`chip staff-check state ${words.state}`} title=${String(words.title)}>
+    ${String(words.label)}</span>`
 }
 export const staffCheckPill = (props: Parameters<typeof StaffCheckPill>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${StaffCheckPill} ...${props} key=${key} />`
