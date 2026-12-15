@@ -2,21 +2,22 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
-import { Authority } from '../../core/actions/project.ts'
+import { Authority, submit } from '../../core/actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
 import {
-  Direction, Name, Projection, ProposalValue, ReadPosition, Staff, StoredEvents, TaskKey, taskReviewCriteria,
-  type LiveSession, type Of, type Project, type StoredEvent,
+  Direction, Name, Projection, ProposalValue, ReadPosition, Staff, StoredEvents, TaskKey, taskPromptCriteria,
+  taskReviewCriteria, type LiveSession, type Of, type Project, type StoredEvent,
 } from '../../core/schema/project.ts'
 import { digest, journalGuidance, type Journal } from '../../core/services/project.ts'
 import { fold, foldWithHistory } from '../../core/state/project.ts'
 import { create, host, open, openingStaff, owner, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
-import { activateTasks, artifactQuote, draftFor, promptDirection, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runProjectCli } from '../cli/project.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
@@ -538,3 +539,180 @@ test('projectSubmission refuses a head-only group review report', () => withJour
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
   }))),
 ))
+
+const routeStandard = TaskKey.make('task:route-nested-standard')
+const routeParent = TaskKey.make('task:route-nested-parent')
+const routeFirst = TaskKey.make('task:route-first')
+const routeSecond = TaskKey.make('task:route-second')
+
+const routeMarkerRule = {
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
+  verification: { _tag: 'Command' as const, text: 'cat marker' },
+  knownBreaks: [],
+  examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+}
+const routeMarkerDirection: Direction = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard, rules: [{ ...standard.rules[0]! }, routeMarkerRule],
+  })),
+})
+const routePart = (task: Of<typeof TaskKey>) => ({
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: 'Complete the part.', stage: 'Write', order: { _tag: 'Independent' as const },
+  reviewer: 'role:pipeline', labels: [], artifact: { _tag: 'None' as const }, why: 'This part fits one attempt.',
+})
+const routeSplit = (...parts: ReturnType<typeof routePart>[]) => ({
+  why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
+})
+const routePromptFacts = (project: Project, key: Of<typeof TaskKey>, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
+  outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => ({
+    _tag: verdict, criterion, evidence,
+  })),
+  findings: [],
+})
+const finishRoutePart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, marker: string) => Effect.gen(function* () {
+  const started = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
+  const phase = started.tasks.get(key)?.phase
+  if (phase?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const directory = fileURLToPath(journal.directory)
+  writeFileSync(join(directory, `${key}.txt`), '7')
+  writeFileSync(join(directory, 'marker'), marker)
+  yield* staffInput(journal, {
+    line: 'Task', key, read: started.read, move: 'next',
+    input: {
+      attempt: Number(phase.attempt.number), answer: 'Observed the artifact',
+      files: [{ path: `${key}.txt`, image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    },
+  })
+  const observed = (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
+  const observedPhase = observed.tasks.get(key)?.phase
+  if (observedPhase?._tag !== 'Reviewing' || !observedPhase.outcomes[0]) throw new Error('Expected captured command outcome')
+  const seen = observedPhase.outcomes[0].evidence
+  const reviewer = (yield* startChild(journal, observed, key, session, 'Review')).state
+  const line = { line: 'Task', key } as const
+  const done = (yield* submit(journal, { ...line, read: reviewer.read, move: 'review', input: { facts: routePromptFacts(reviewer, key, seen) } })
+    .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer, line)) }))).state
+  return { state: done, seen }
+})
+
+const prepareReadyRouteParent = (journal: Journal) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, routeMarkerDirection)
+  const { key, ...draft } = draftFor(active)
+  let state = (yield* ownerInput(journal, {
+    line: 'Task', key, read: active.read, move: 'open',
+    input: { ...draft, _tag: 'Partition', partition: routeSplit(routePart(routeStandard)) },
+  })).state
+  state = (yield* staffInput(journal, {
+    line: 'Task', key: routeStandard, read: state.read, move: 'split', input: routeSplit(routePart(routeParent)),
+  })).state
+  state = (yield* staffInput(journal, {
+    line: 'Task', key: routeParent, read: state.read, move: 'split',
+    input: routeSplit(routePart(routeFirst), routePart(routeSecond)),
+  })).state
+  const firstDone = yield* finishRoutePart(journal, state, routeFirst, '3')
+  const secondDone = yield* finishRoutePart(journal, firstDone.state, routeSecond, '5')
+  return { state: secondDone.state, firstSeen: firstDone.seen, secondSeen: secondDone.seen }
+})
+
+const postServedParentReview = async (
+  path: string,
+  pick: (cases: {
+    readonly unnamed: unknown
+    readonly older: unknown
+    readonly forged: unknown
+    readonly exact: unknown
+  }) => unknown,
+) => {
+  const dir = dirname(dirname(path))
+  const prepared = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { firstSeen, secondSeen } = yield* prepareReadyRouteParent(journal)
+    writeFileSync(join(dir, 'marker'), '3')
+    const observed = (yield* runTaskCommands(journal, routeParent, liveTaskCommands(dir))).state
+    const root = (yield* startChild(journal, observed, routeParent, session, 'Review')).state
+    const phase = root.tasks.get(routeParent)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' || !phase.outcomes[0])
+      throw new Error('Expected the assigned parent review')
+    const seen = phase.outcomes[0].evidence
+    const source = { _tag: 'Part' as const, task: routeFirst, doneIn: root.tasks.get(routeFirst)!.changedIn }
+    return {
+      read: root.read, queuedIn: phase.assignment.queuedIn, firstSeen, seen,
+      cases: {
+        unnamed: routePromptFacts(root, routeParent, seen, 'Breaks'),
+        older: routePromptFacts(root, routeParent, { ...secondSeen, source }, 'Breaks'),
+        forged: routePromptFacts(root, routeParent, { ...seen, source, observed: { ...seen.observed, stdout: '9' } }, 'Breaks'),
+        exact: routePromptFacts(root, routeParent, { ...seen, source }, 'Breaks'),
+      },
+    }
+  })))
+  const runKey = session.key.slice('session:'.length)
+  const token = 'run.' + runKey + '.' + '3'.repeat(64)
+  const area = join(dir, '.work', 'test', 'project-runs')
+  mkdirSync(area, { recursive: true })
+  writeFileSync(join(area, runKey + '.json'), JSON.stringify({
+    _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token),
+    queuedIn: prepared.queuedIn, line: { _tag: 'Task', key: routeParent },
+  }))
+  const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+  expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
+  const server = await startTestServer(path, {}, 0)
+  try {
+    const response = await fetch(new URL('api/project/submissions', server.url), {
+      method: 'POST',
+      headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        read: prepared.read, line: 'Task', key: routeParent, move: 'review', input: { facts: pick(prepared.cases) },
+      }),
+    })
+    const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+    return { status: response.status, beforeRead: prepared.read, after }
+  } finally {
+    server.stop()
+    mux('kill-server')
+  }
+}
+
+test('work wait observes a ReadyToReview parent’s command rule into Reviewing', () => withJournal(async (path) => {
+  const dir = dirname(dirname(path))
+  const { firstSeen } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const prepared = yield* prepareReadyRouteParent(journal)
+    expect(prepared.state.tasks.get(routeParent)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
+    return prepared
+  })))
+  writeFileSync(join(dir, 'marker'), '3')
+  const status = await runProjectCli(['wait', '--noguide'], {
+    cwd: dir, isTTY: true, env: { ...process.env }, out: () => {}, err: () => {},
+  })
+  expect(status).toBe(0)
+  const waiting = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+  const phase = waiting.tasks.get(routeParent)?.phase
+  expect(phase).toMatchObject({ _tag: 'Reviewing' })
+  if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected parent review command capture')
+  expect(phase.outcomes[0].evidence).toEqual(firstSeen)
+}), 30_000)
+
+test('the review submission route refuses an unnamed parent command capture with 400', () => withJournal(async (path) => {
+  const { status, beforeRead, after } = await postServedParentReview(path, (cases) => cases.unnamed)
+  expect(status).toBe(400)
+  expect(after.read).toBe(beforeRead)
+}), 30_000)
+
+test('the review submission route refuses a sibling’s older command capture on a parent break with 400', () => withJournal(async (path) => {
+  const { status, beforeRead, after } = await postServedParentReview(path, (cases) => cases.older)
+  expect(status).toBe(400)
+  expect(after.read).toBe(beforeRead)
+}), 30_000)
+
+test('the review submission route refuses forged command output bytes on a parent break with 400', () => withJournal(async (path) => {
+  const { status, beforeRead, after } = await postServedParentReview(path, (cases) => cases.forged)
+  expect(status).toBe(400)
+  expect(after.read).toBe(beforeRead)
+}), 30_000)
+
+test('the review submission route accepts the parent review’s own capture naming the matching part with 200', () => withJournal(async (path) => {
+  const { status, after } = await postServedParentReview(path, (cases) => cases.exact)
+  expect(status).toBe(200)
+  expect(after.tasks.get(routeFirst)?.phase._tag).not.toBe('Done')
+}), 30_000)

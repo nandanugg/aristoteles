@@ -1,11 +1,16 @@
 import { expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { waitOnProject } from '../../adapters/cli/commands/project.ts'
+import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { projectTaskWords } from '../../adapters/words/project.ts'
 import { Authority, recordObserved, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import { observeSession, startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
+import { runTaskCommands } from '../effects/project-commands.ts'
 import {
   CommandOutcome, Direction, EventNumber, PartResult, ProposalKey, Rationale, ReadPosition, StaffSessionKey,
   StoredEvent, TaskKey, fixDuty, parentOf, staffOfSession, subagentCapacity, taskCommandRules, taskMembership,
@@ -1180,3 +1185,187 @@ test('a drop request over a stale parent collection is refused', () =>
       _tag: 'Failure', failure: { code: 'WrongMove' },
     })
   })))))
+
+const liveStandard = TaskKey.make('task:live-cmd-standard')
+const liveParent = TaskKey.make('task:live-cmd-parent')
+const liveFirst = TaskKey.make('task:live-cmd-first')
+const liveSecond = TaskKey.make('task:live-cmd-second')
+
+const doneRecordedOutcome = (project: Project, key: typeof TaskKey.Type) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Done' || !phase.outcomes[0]) throw new Error('Expected a recorded outcome in Done')
+  return phase.outcomes[0]
+}
+
+const workLiveCommandPart = (
+  journal: Journal, project: Project, key: typeof TaskKey.Type, marker: string, fileless = false,
+) => Effect.gen(function* () {
+  const working = project.tasks.get(key)?.phase._tag === 'Working' ? project : (yield* begin(journal, project, key)).state
+  const phase = working.tasks.get(key)?.phase
+  if (phase?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const directory = fileURLToPath(journal.directory)
+  writeFileSync(join(directory, 'marker'), marker)
+  if (fileless) {
+    yield* staffInput(journal, {
+      ...taskLine(key), read: working.read, move: 'next',
+      input: { attempt: Number(phase.attempt.number), answer: 'Observed the artifact' },
+    })
+  } else {
+    writeFileSync(join(directory, `${key}.txt`), '7')
+    yield* report(journal, working, key, file('7', 1, `${key}.txt`), Number(phase.attempt.number))
+  }
+  const observed = (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
+  const own = recordedOutcome(observed, key).evidence
+  const reviewer = yield* assigned(journal, observed, key)
+  return (yield* reviewed(journal, reviewer, key, promptFacts(reviewer, key, own))).state
+})
+
+const prepareLiveCommandParent = (
+  journal: Journal, firstMarker: string, secondMarker: string, parentMarker: string, fileless = false,
+) => Effect.gen(function* () {
+  const active = yield* activateTasks(journal, (yield* create(journal)).state, commandDirection)
+  const { key, ...draft } = draftFor(active)
+  let state = (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: { ...draft, _tag: 'Partition', partition: split(part(liveStandard, [], 'Write')) },
+  })).state
+  state = (yield* staffInput(journal, {
+    ...taskLine(liveStandard), read: state.read, move: 'split', input: split(part(liveParent, [], 'Write')),
+  })).state
+  state = (yield* staffInput(journal, {
+    ...taskLine(liveParent), read: state.read, move: 'split',
+    input: split(part(liveFirst, [], 'Write'), part(liveSecond, [], 'Write')),
+  })).state
+  state = yield* workLiveCommandPart(journal, state, liveFirst, firstMarker, fileless)
+  state = yield* workLiveCommandPart(journal, state, liveSecond, secondMarker, fileless)
+  const directory = fileURLToPath(journal.directory)
+  writeFileSync(join(directory, 'marker'), parentMarker)
+  const observed = (yield* runTaskCommands(journal, liveParent, liveTaskCommands(directory))).state
+  const reviewer = yield* assigned(journal, observed, liveParent)
+  return {
+    state: reviewer,
+    own: recordedOutcome(reviewer, liveParent).evidence,
+    firstSeen: doneRecordedOutcome(reviewer, liveFirst).evidence,
+    secondSeen: doneRecordedOutcome(reviewer, liveSecond).evidence,
+  }
+})
+
+const inventedCommandEvidence = {
+  source: { _tag: 'None' as const },
+  observed: {
+    _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '',
+  },
+}
+
+test('a parent review reporting Breaks citing an invented command output is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state } = yield* prepareLiveCommandParent(journal, '3', '5', '5')
+    const refused = yield* Effect.result(reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, inventedCommandEvidence, 'Breaks'),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a parent review reporting Breaks citing a sibling’s command capture under another part’s Done reference is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, firstSeen } = yield* prepareLiveCommandParent(journal, '3', '5', '5')
+    const source = { _tag: 'Part' as const, task: liveSecond, doneIn: state.tasks.get(liveSecond)!.changedIn }
+    const refused = yield* Effect.result(reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, { ...firstSeen, source }, 'Breaks'),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a parent review reporting Breaks citing forged command bytes under a part’s Done reference is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, own } = yield* prepareLiveCommandParent(journal, '3', '5', '3')
+    const source = { _tag: 'Part' as const, task: liveFirst, doneIn: state.tasks.get(liveFirst)!.changedIn }
+    const forged = { ...own, source, observed: { ...own.observed, stdout: '9' } }
+    const refused = yield* Effect.result(reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, forged, 'Breaks'),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a parent review reporting Breaks citing its own live command observation with the matching part’s Done reference emits Done.back for that part only', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, own } = yield* prepareLiveCommandParent(journal, '3', '5', '5')
+    const source = { _tag: 'Part' as const, task: liveSecond, doneIn: state.tasks.get(liveSecond)!.changedIn }
+    const returned = yield* reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, { ...own, source }, 'Breaks'),
+    )
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[liveSecond, 'Done', 'back']])
+    expect(returned.state.tasks.get(liveFirst)?.phase._tag).toBe('Done')
+    expect(returned.state.tasks.get(liveSecond)?.phase._tag).not.toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())))
+      .toEqual(returned.state)
+  })))), 30_000)
+
+test('a parent review reporting Breaks with an unsourced shared command output equal to both parts’ captures is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, own, firstSeen, secondSeen } = yield* prepareLiveCommandParent(journal, '3', '3', '3')
+    expect(firstSeen).toEqual(own)
+    expect(secondSeen).toEqual(own)
+    const refused = yield* Effect.result(reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, own, 'Breaks'),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a parent review reporting Breaks naming one part behind a shared command output emits Done.back for that part only', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, own } = yield* prepareLiveCommandParent(journal, '3', '3', '3')
+    const source = { _tag: 'Part' as const, task: liveFirst, doneIn: state.tasks.get(liveFirst)!.changedIn }
+    const returned = yield* reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, { ...own, source }, 'Breaks'),
+    )
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[liveFirst, 'Done', 'back']])
+    expect(returned.state.tasks.get(liveSecond)?.phase._tag).toBe('Done')
+  })))), 30_000)
+
+test('a parent review of fileless parts reporting Breaks citing an invented command output is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state } = yield* prepareLiveCommandParent(journal, '3', '5', '3', true)
+    const refused = yield* Effect.result(reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, inventedCommandEvidence, 'Breaks'),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a parent review of fileless parts reporting Breaks citing a sibling’s command capture under the named part’s Done reference is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, secondSeen } = yield* prepareLiveCommandParent(journal, '3', '5', '3', true)
+    const source = { _tag: 'Part' as const, task: liveFirst, doneIn: state.tasks.get(liveFirst)!.changedIn }
+    const refused = yield* Effect.result(reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, { ...secondSeen, source }, 'Breaks'),
+    ))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a parent review of fileless parts reporting Breaks citing its own command observation with the matching part’s Done reference emits Done.back for that part only', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, own } = yield* prepareLiveCommandParent(journal, '3', '5', '3', true)
+    const source = { _tag: 'Part' as const, task: liveFirst, doneIn: state.tasks.get(liveFirst)!.changedIn }
+    const returned = yield* reviewed(
+      journal, state, liveParent, promptFacts(state, liveParent, { ...own, source }, 'Breaks'),
+    )
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[liveFirst, 'Done', 'back']])
+  })))), 30_000)

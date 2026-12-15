@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { Authority } from '../../../core/actions/project.ts'
 import { observeSession, readOpenProject } from '../../../core/actions/staff-session.ts'
-import { AttemptNumber, Rationale, StaffSessionKey, staffedIn, unsettledAttempt } from '../../../core/schema/project.ts'
+import { AttemptNumber, Direction, Rationale, StaffSessionKey, staffedIn, unsettledAttempt } from '../../../core/schema/project.ts'
 import type { Journal } from '../../../core/services/project.ts'
 import { open, ownerInput, session, staffInput, startSession, withJournal } from '../../../src/store/project.probe.ts'
 import { settingsValue } from '../../../src/store/proposal.probe.ts'
 import { artifactQuote, promptDirection, taskKey, toWorking } from '../../../src/store/task.probe.ts'
+import { liveTaskCommands } from '../../live/task-commands.ts'
 import { projectReportCommand } from './project.ts'
 import { runProjectCli } from '../project.ts'
 
@@ -122,3 +123,36 @@ test('the CLI drop command with --file on a started ReadyToReview task commits D
     })
   }))),
 ))
+
+const markerDirection: Direction = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard,
+    rules: [
+      { ...standard.rules[0]! },
+      {
+        _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
+        verification: { _tag: 'Command' as const, text: 'cat marker' },
+        knownBreaks: [],
+        examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+      },
+    ],
+  })),
+})
+
+test('projectReportCommand without a files field runs the task’s command rules into Reviewing', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection)
+    yield* projectReportCommand(
+      journal, String(taskKey), working.state.read,
+      'attempt: 1\nanswer: VM a has 3 cores.\n', liveTaskCommands(directory),
+    ).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff', session } as const) }))
+    const after = yield* readOpenProject(journal)
+    const phase = after.tasks.get(taskKey)?.phase
+    if (phase?._tag !== 'Reviewing') throw new Error('Expected the report’s commands to open the review')
+    expect(phase.outcomes[0]?.evidence).toMatchObject({ observed: { _tag: 'CommandOutput', stdout: '3' } })
+  }))),
+), 30_000)

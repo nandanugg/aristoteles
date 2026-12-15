@@ -2,17 +2,18 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { dirname, join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../actions/project.ts'
 import { readOpenProject, startChild } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
+import { recheckUnaffected } from '../derived/project/guidance-changes.ts'
 import {
-  CommandOutcome, CommandOutput, Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, acceptedVersion, refuse,
-  promptCriteriaIn, taskCommandRules, taskPromptCriteria,
+  CommandOutcome, CommandOutput, Direction, DirectionVersion, OptionIndex, Rationale, ReadPosition, TaskKey, acceptedVersion,
+  refuse, promptCriteriaIn, taskCommandRules, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../schema/project.ts'
-import type { Journal } from '../services/project.ts'
-import { readCommandCapture } from '../services/project.ts'
+import { journalGuidance, readCommandCapture, type Journal } from '../services/project.ts'
+import { fold } from '../state/project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { direction } from '../../src/store/proposal.probe.ts'
 import {
@@ -348,3 +349,178 @@ test('reviewing a depth-3 parent after its Everywhere command rule is observed m
     const parentDone = yield* reviewed(journal, parentReviewer, depth3Key, { outcomes: [], findings: [] })
     expect(parentDone.state.tasks.get(depth3Key)?.phase._tag).toBe('Done')
   })))))
+
+const markerObservedRule = {
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
+  verification: { _tag: 'Command' as const, text: 'cat marker' },
+  knownBreaks: [],
+  examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+}
+const markerDirection = (text = 'Use clear wording.'): Direction => Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard, rules: [{ ...standard.rules[0]!, brief: text }, markerObservedRule],
+  })),
+})
+const recordedObservation = (project: Project, key: Of<typeof TaskKey>) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected a captured command outcome')
+  return phase.outcomes[0]
+}
+const outcomeText = (outcome: { criterion: { readonly _tag: string; readonly text?: string; readonly brief?: string } }) =>
+  String(outcome.criterion._tag === 'Contract' ? outcome.criterion.text : outcome.criterion.brief)
+
+const prepareDriftedReceiptReview = (journal: Journal, directory: string) => Effect.gen(function* () {
+  writeFileSync(join(directory, 'output'), '7')
+  writeFileSync(join(directory, 'marker'), '3')
+  const working = yield* toWorking(journal, markerDirection())
+  yield* staffInput(journal, resultInput(working.state.read))
+  const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+  const observed = recordedObservation(ready, taskKey).evidence
+  writeFileSync(join(directory, 'marker'), '1')
+  const reviewer = yield* assigned(journal, ready, taskKey)
+  return { reviewer, observed }
+})
+
+test('submitting a review citing a changed live command output instead of the recorded receipt is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { reviewer, observed } = yield* prepareDriftedReceiptReview(journal, directory)
+    const fresh = { ...observed, observed: { ...observed.observed, stdout: '1' } }
+    const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, currentFacts(reviewer, taskKey, 'Holds', fresh)))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
+  })))), 30_000)
+
+test('submitting a review citing the recorded command receipt completes the task to Done after the live file changes', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { reviewer, observed } = yield* prepareDriftedReceiptReview(journal, directory)
+    const done = yield* reviewed(journal, reviewer, taskKey, currentFacts(reviewer, taskKey, 'Holds', observed))
+    const phase = done.state.tasks.get(taskKey)?.phase
+    expect(phase).toMatchObject({ _tag: 'Done' })
+    if (phase?._tag !== 'Done') throw new Error('Expected Done')
+    expect(phase.outcomes[0]?.evidence).toEqual(observed)
+    expect(readFileSync(join(directory, 'marker'), 'utf8')).toBe('1')
+  })))), 30_000)
+
+const preparePromptRuleRecheck = (journal: Journal, directory: string) => Effect.gen(function* () {
+  writeFileSync(join(directory, 'output'), '7')
+  writeFileSync(join(directory, 'marker'), '3')
+  const working = yield* toWorking(journal, markerDirection())
+  yield* staffInput(journal, resultInput(working.state.read))
+  const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+  const reviewer = yield* assigned(journal, ready, taskKey)
+  const done = yield* reviewed(journal, reviewer, taskKey, currentFacts(reviewer, taskKey, 'Holds', artifactQuote))
+  const accepted = yield* accept(journal, done.state, markerDirection('Use clearer wording.'))
+  const phase = accepted.tasks.get(taskKey)?.phase
+  if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected a recheck plan')
+  return { accepted, basis: phase.basis }
+})
+
+test('accepting a changed prompt rule moves a Done task with command outcomes into ReadyToReview with a Recheck basis listing the changed rule', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { basis } = yield* preparePromptRuleRecheck(journal, directory)
+    expect(basis.changed.some((criterion) =>
+      criterion._tag === 'Rule' && criterion.brief === 'Use clearer wording.')).toBe(true)
+  })))), 30_000)
+
+test('recheckUnaffected retains prior Quote outcomes on a recheck', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { accepted, basis } = yield* preparePromptRuleRecheck(journal, directory)
+    const unaffected = recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, basis)
+    expect(unaffected.some((outcome) => outcome.evidence.observed._tag === 'Quote')).toBe(true)
+  })))), 30_000)
+
+test('recheckUnaffected excludes prior CommandOutput outcomes so command rules are re-observed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    const journal = yield* open(path)
+    const { accepted, basis } = yield* preparePromptRuleRecheck(journal, directory)
+    const unaffected = recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, basis)
+    expect(unaffected.some((outcome) => outcome.evidence.observed._tag === 'CommandOutput')).toBe(false)
+    expect(unaffected.map(outcomeText)).not.toContain('Observe the live artifact.')
+  })))), 30_000)
+
+test('reporting a task without a files field moves it to ReadyToReview with an empty files list', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    const reported = yield* staffInput(journal, {
+      ...taskLine, read: working.state.read, move: 'next',
+      input: { attempt: 1, answer: 'VM a has 3 cores.' },
+    })
+    expect(reported.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', result: { _tag: 'Attempt', files: [], answer: 'VM a has 3 cores.' },
+    })
+  })))), 30_000)
+
+test('runTaskCommands observes command rules on a fileless ReadyToReview result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    yield* staffInput(journal, {
+      ...taskLine, read: working.state.read, move: 'next',
+      input: { attempt: 1, answer: 'VM a has 3 cores.' },
+    })
+    const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+    expect(recordedObservation(ready, taskKey).evidence.observed).toMatchObject({
+      _tag: 'CommandOutput', stdout: '3',
+    })
+  })))), 30_000)
+
+test('reviewing a fileless task citing its recorded command observation moves the task to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    yield* staffInput(journal, {
+      ...taskLine, read: working.state.read, move: 'next',
+      input: { attempt: 1, answer: 'VM a has 3 cores.' },
+    })
+    const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+    const seen = recordedObservation(ready, taskKey).evidence
+    const reviewer = yield* assigned(journal, ready, taskKey)
+    const done = yield* reviewed(journal, reviewer, taskKey, currentFacts(reviewer, taskKey, 'Holds', seen))
+    expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())))
+      .toEqual(done.state)
+  })))), 30_000)
+
+test('runTaskCommands refuses a saved command capture with Stale when a reported workspace file changed', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(dirname(path))
+    writeFileSync(join(directory, 'marker'), '3')
+    writeFileSync(join(directory, 'plan.txt'), '7\n8')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    const commands = liveTaskCommands(directory)
+    const reported = (yield* staffInput(journal, {
+      ...taskLine, read: working.state.read, move: 'next',
+      input: {
+        attempt: 1, answer: 'Checked the artifact',
+        files: [{ path: 'plan.txt', image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    })).state
+    const db = new Database(join(path, 'journal.db'))
+    try {
+      db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
+      expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+      db.exec('DROP TRIGGER interrupted')
+      expect(yield* journal.eventsAfter(reported.read)).toEqual([])
+      writeFileSync(join(directory, 'plan.txt'), 'different')
+      expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
+      expect(yield* journal.eventsAfter(reported.read)).toEqual([])
+    } finally { db.close() }
+  })))), 30_000)

@@ -1,20 +1,26 @@
 import { expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
+import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { observeSession, startChild } from '../actions/staff-session.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
+import { runTaskCommands } from '../effects/project-commands.ts'
 import {
-  CommandOutcome, ContractText, Direction, LiveSession, ProposalKey, ReadPosition, StaffKey, StaffSessionKey, TaskKey,
-  acceptedContract, applicableContract, staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Task,
+  CommandOutcome, ContractText, Direction, LiveSession, ProposalKey, ReadPosition, Staff, StaffKey, StaffSessionKey,
+  SubagentCount, TaskKey, acceptedContract, applicableContract, staffedIn, taskPromptCriteria, taskReviewCriteria,
+  type Of, type Project, type StaffingPlan, type Task,
 } from '../schema/project.ts'
 import { journalGuidance, type Journal } from '../services/project.ts'
 import { applyEvent, fold, historyOf } from './project.ts'
 import { reusable } from './parent-review.ts'
 import {
-  create, host, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
-import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { acceptStaffing, minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 
@@ -955,3 +961,206 @@ test('completing a resumed attempt after a Done Break records attempt 2 in the D
     expect(Number(phase.result.attempt.number)).toBe(2)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(continued.state)
   })))))
+
+const markerObservedRule = {
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
+  verification: { _tag: 'Command' as const, text: 'cat marker' },
+  knownBreaks: [],
+  examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+}
+const markerDirection: Direction = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard, rules: [{ ...standard.rules[0]! }, markerObservedRule],
+  })),
+})
+const promptFactsFor = (project: Project, key: Of<typeof TaskKey>, cited: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
+  outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => ({
+    _tag: verdict, criterion, evidence: cited,
+  })),
+  findings: [],
+})
+const recordedObservation = (project: Project, key: Of<typeof TaskKey>) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected a captured command outcome')
+  return phase.outcomes[0]
+}
+
+const groupFirst = TaskKey.make('task:group-cmd-first')
+const groupSecond = TaskKey.make('task:group-cmd-second')
+const hostedHostStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, roles: [host.key], subagents: { _tag: 'Present', count: SubagentCount.make(2), model: staff.model, roles: [host.key] },
+})
+const hostedQueueReviewer = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
+})
+const hostedPipelineStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+  subagents: { _tag: 'Present', count: SubagentCount.make(1), model: staff.model, roles: [pipeline.key] },
+})
+const hostedPlan: StaffingPlan = {
+  staff: new Map([[hostedHostStaff.key, hostedHostStaff], [hostedQueueReviewer.key, hostedQueueReviewer], [hostedPipelineStaff.key, hostedPipelineStaff]]),
+  subscriptions: new Map([[subscription.key, subscription]]),
+}
+const hostedMarkerDirection: Direction = Schema.decodeUnknownSync(Direction)({
+  ...markerDirection,
+  ...stagesAndRelations(markerDirection, [1, 2, 3].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key }))),
+})
+const reviewGroup = (
+  journal: Journal, project: Project, head: Of<typeof TaskKey>, live: LiveSession,
+  members: readonly { task: Of<typeof TaskKey>; facts: unknown }[],
+) => {
+  const phase = project.tasks.get(head)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected the group review')
+  const actor = { _tag: 'Review', session: live, ...taskLine(head), queuedIn: phase.assignment.queuedIn } as const
+  return Effect.map(submit(journal, { read: project.read, ...taskLine(head), move: 'review', input: { members } }).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed(actor) })), (committed) => committed.state)
+}
+const workMarkerPart = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, marker: string, live: LiveSession = session,
+) => Effect.gen(function* () {
+  const started = project.tasks.get(key)?.phase._tag === 'Working' ? project
+    : (yield* staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} }, live)).state
+  const phase = started.tasks.get(key)?.phase
+  if (phase?._tag !== 'Working') throw new Error('Expected the work to be running')
+  const directory = fileURLToPath(journal.directory)
+  writeFileSync(join(directory, `${key}.txt`), '7')
+  writeFileSync(join(directory, 'marker'), marker)
+  yield* staffInput(journal, {
+    ...taskLine(key), read: started.read, move: 'next',
+    input: { attempt: Number(phase.attempt.number), answer: 'Observed the artifact', files: [wholeFile('7', 1, `${key}.txt`)] },
+  }, live)
+  return (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
+})
+const prepareGroupedCommandReview = (journal: Journal) => Effect.gen(function* () {
+  const created = yield* create(journal, [maker], hostedHostStaff)
+  const staffed = yield* acceptStaffing(journal, created.state, hostedPlan)
+  const active = yield* activateTasks(journal, staffed, hostedMarkerDirection)
+  const live = active.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Expected the bound host session')
+  const { key, ...draft } = draftFor(active, undefined, host, maker)
+  const withReviewer = (item: ReturnType<typeof serialPart>) => ({ ...item, reviewer: maker.key })
+  let state = (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: {
+      ...draft, _tag: 'Partition',
+      partition: serialSplit(withReviewer(serialPart(groupFirst, [], 'Stage 1')), withReviewer(serialPart(groupSecond, [], 'Stage 1'))),
+    },
+  })).state
+  state = yield* workMarkerPart(journal, state, groupFirst, '3', live)
+  state = yield* workMarkerPart(journal, state, groupSecond, '5', live)
+  const firstSeen = recordedObservation(state, groupFirst).evidence
+  const secondSeen = recordedObservation(state, groupSecond).evidence
+  state = (yield* startChild(journal, state, groupFirst, live, 'Review')).state
+  return { state, live, firstSeen, secondSeen }
+})
+
+test('a grouped review where one member cites another member’s recorded command observation is refused with InvalidEvidence', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, live, firstSeen, secondSeen } = yield* prepareGroupedCommandReview(journal)
+    expect(firstSeen).not.toEqual(secondSeen)
+    const copied = yield* Effect.result(reviewGroup(journal, state, groupFirst, live, [
+      { task: groupFirst, facts: promptFactsFor(state, groupFirst, secondSeen) },
+      { task: groupSecond, facts: promptFactsFor(state, groupSecond, secondSeen) },
+    ]))
+    expect(copied).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))), 30_000)
+
+test('a grouped review where each member cites its own recorded command observation moves every member to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, live, firstSeen, secondSeen } = yield* prepareGroupedCommandReview(journal)
+    const done = yield* reviewGroup(journal, state, groupFirst, live, [
+      { task: groupFirst, facts: promptFactsFor(state, groupFirst, firstSeen) },
+      { task: groupSecond, facts: promptFactsFor(state, groupSecond, secondSeen) },
+    ])
+    expect(done.tasks.get(groupFirst)?.phase._tag).toBe('Done')
+    expect(done.tasks.get(groupSecond)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
+  })))), 30_000)
+
+test('repairing an earlier serial part returns a later serial part via Reuse when the later image disagreed on an undeclared line', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* activateTasks(journal, (yield* create(journal)).state, promptDirection)
+    const { key: root, ...draft } = draftFor(active)
+    const opened = (yield* ownerInput(journal, {
+      ...taskLine(root), read: active.read, move: 'open',
+      input: {
+        ...draft, _tag: 'Partition',
+        partition: serialSplit(serialPart(serialFirst, [], 'Write'), serialPart(serialSecond, [serialFirst], 'Write')),
+      },
+    })).state
+    const a = yield* finishSerialPart(journal, opened, serialFirst, wholeFile('A1\nFACT\nC1', 3, 'plan.txt'), lineQuote(3, 'C1', 'plan.txt'))
+    const firstReference = { task: serialFirst, doneIn: a.event.number }
+    // The later part reports a line it never declared, so it did not read the earlier image.
+    const b = yield* finishSerialPart(journal, a.state, serialSecond, wholeFile('B1\nOTHER\nC1', 1, 'plan.txt'), lineQuote(1, 'B1', 'plan.txt'))
+    const reviewer = yield* assignedReview(journal, b.state, root)
+    const returned = yield* submitReview(journal, reviewer, root, promptFactsFor(
+      reviewer, root, { ...lineQuote(3, 'C1', 'plan.txt'), source: { _tag: 'Part', ...firstReference } }, 'Breaks',
+    ))
+    const repaired = yield* finishSerialPart(journal, returned.state, serialFirst, wholeFile('A1\nFACT\nC1repair', 3, 'plan.txt'), lineQuote(3, 'C1repair', 'plan.txt'))
+    expect(repaired.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toContainEqual([serialSecond, 'Done', 'back'])
+    const back = repaired.following.find((event) => event.line === 'Task' && event.key === serialSecond)
+    expect(back?.line === 'Task' && back.from === 'Done' && back.move === 'back' && back.input)
+      .toMatchObject({ _tag: 'Reuse', repaired: serialFirst })
+  })))), 30_000)
+
+const filelessStandard = TaskKey.make('task:fileless-serial-standard')
+const filelessParent = TaskKey.make('task:fileless-serial-parent')
+const filelessFirst = TaskKey.make('task:fileless-serial-first')
+const filelessSecond = TaskKey.make('task:fileless-serial-second')
+
+const finishFilelessPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, marker = '3') => Effect.gen(function* () {
+  const working = project.tasks.get(key)?.phase._tag === 'Working' ? project
+    : (yield* staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} })).state
+  const phase = working.tasks.get(key)?.phase
+  if (phase?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const directory = fileURLToPath(journal.directory)
+  writeFileSync(join(directory, 'marker'), marker)
+  yield* staffInput(journal, {
+    ...taskLine(key), read: working.read, move: 'next',
+    input: { attempt: Number(phase.attempt.number), answer: 'Observed the artifact' },
+  })
+  const ready = (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
+  const seen = recordedObservation(ready, key).evidence
+  const reviewer = yield* assignedReview(journal, ready, key)
+  return yield* submitReview(journal, reviewer, key, promptFactsFor(reviewer, key, seen))
+})
+
+test('repairing a fileless earlier serial part returns a fileless later serial part via Reuse', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* activateTasks(journal, (yield* create(journal)).state, markerDirection)
+    const { key: root, ...draft } = draftFor(active)
+    let state = (yield* ownerInput(journal, {
+      ...taskLine(root), read: active.read, move: 'open',
+      input: { ...draft, _tag: 'Partition', partition: serialSplit(serialPart(filelessStandard, [], 'Write')) },
+    })).state
+    state = (yield* staffInput(journal, {
+      ...taskLine(filelessStandard), read: state.read, move: 'split', input: serialSplit(serialPart(filelessParent, [], 'Write')),
+    })).state
+    state = (yield* staffInput(journal, {
+      ...taskLine(filelessParent), read: state.read, move: 'split',
+      input: serialSplit(serialPart(filelessFirst, [], 'Write'), serialPart(filelessSecond, [filelessFirst], 'Write')),
+    })).state
+    const a = yield* finishFilelessPart(journal, state, filelessFirst, '3')
+    yield* finishFilelessPart(journal, a.state, filelessSecond, '5')
+    const directory = fileURLToPath(journal.directory)
+    writeFileSync(join(directory, 'marker'), '3')
+    const observed = (yield* runTaskCommands(journal, filelessParent, liveTaskCommands(directory))).state
+    const seen = recordedObservation(observed, filelessParent).evidence
+    const reviewer = yield* assignedReview(journal, observed, filelessParent)
+    const returned = yield* submitReview(journal, reviewer, filelessParent, promptFactsFor(
+      reviewer, filelessParent,
+      { ...seen, source: { _tag: 'Part', task: filelessFirst, doneIn: observed.tasks.get(filelessFirst)!.changedIn } },
+      'Breaks',
+    ))
+    const repaired = yield* finishFilelessPart(journal, returned.state, filelessFirst, '3')
+    const back = repaired.following.find((event) => event.line === 'Task' && event.key === filelessSecond)
+    expect(back?.line === 'Task' && back.from === 'Done' && back.move === 'back' && back.input)
+      .toMatchObject({ _tag: 'Reuse', repaired: filelessFirst })
+  })))), 30_000)
