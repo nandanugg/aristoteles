@@ -8,13 +8,14 @@ import { Authority, submit } from '../actions/project.ts'
 import { recordTaskCommands, sendTask } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ActMove, Direction, FoundField, Brief, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, Summary,
+  ActMove, AttemptNumber, Direction, Found, FoundField, Brief, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, Summary,
   ProposalValue, RelayedActKey, RetryLimit, projectStaffing, responsibilityOf, roleOf, RoleKey, ShortAnswer, StaffingPlan, TaskKey, Words, actLine, boundHostSession,
-  ConcurrencyLimit, StaffSessionKey, TokenCount, settingsOf, settingsVersion, staffedIn,
+  ConcurrencyLimit, StaffSessionKey, TokenCount, moveProblem, relayedMove, settingsOf, settingsVersion, staffedIn, unsettledAttempt,
   type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import { fold } from './project.ts'
+import { ordinaryMove } from './required-following.ts'
 import { create, host, open, ownerInput, session, staff, staffInput, startFixtureSession, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence, majorRisk, settingsValue } from '../../src/store/proposal.probe.ts'
 import {
@@ -794,5 +795,76 @@ test('the page card and session updates show the words and applied move', () => 
     const feed = yield* projectEvents(journal, state.read)
     expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => feed.json())))).toEqual(applied.state)
     expect(projectTaskWords(applied.state, applied.state.tasks.get(taskKey)!)).toContain('Words: Drop it, please.')
+  }))),
+))
+
+const settledFinding = Schema.decodeUnknownSync(Found)({ _tag: 'Finished', evidence: [artifactQuote] })
+
+// A root task whose working session ended after an owner drop request, with a live replacement host.
+const unsettledDroppedRoot = (journal: Journal, recordedWhy: Of<typeof Rationale>) => Effect.gen(function* () {
+  const started = (yield* working(journal)).state
+  const requested = (yield* ownerInput(journal, {
+    read: started.read, line: 'Task', key: taskKey, move: 'drop', input: { why: recordedWhy },
+  })).state
+  if (requested.tasks.get(taskKey)?.phase._tag !== 'Requested')
+    throw new Error('Expected a requested stop')
+  const dropped = (yield* observeSession(journal, requested, session.key, 'Ended')).state
+  const current = dropped.tasks.get(taskKey)
+  if (current?.phase._tag !== 'Dropped' || unsettledAttempt(current) !== AttemptNumber.make(1))
+    throw new Error('Expected an unsettled dropped root task')
+  const replacementKey = StaffSessionKey.make('session:' + '9'.repeat(32))
+  return (yield* startSession(journal, dropped, {
+    key: replacementKey, staff: staff.key, address: session.address, staffedIn: staffedIn(dropped),
+  })).state
+})
+
+test('a relayed drop on an unsettled dropped root task refuses a different rationale', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* unsettledDroppedRoot(journal, why('The root is no longer needed.'))
+    const wrongKey = actKey('root-settle-wrong')
+    const wrongMove = {
+      _tag: 'Drop' as const, task: taskKey, why: why('A different reason.'), found: settledFinding,
+    }
+    const expectedWhy = why('Report the finding under the task’s recorded drop reason.')
+    expect(moveProblem(project, wrongMove)).toBe(expectedWhy)
+    const refused = yield* Effect.result(relay(journal, project, wrongKey, wrongMove, {
+      text: 'The owner stops this task.',
+    }))
+    expect(refused).toMatchObject({
+      _tag: 'Failure',
+      failure: { code: 'InvalidInput', why: expectedWhy },
+    })
+    const after = yield* readOpenProject(journal)
+    expect(after.acts.has(wrongKey)).toBe(false)
+    expect(after.read).toBe(project.read)
+    expect(yield* journal.eventsAfter(project.read)).toEqual([])
+  }))),
+))
+
+test('a relayed drop settles an unsettled dropped root task under its recorded rationale', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const recordedWhy = why('The root is no longer needed.')
+    const project = yield* unsettledDroppedRoot(journal, recordedWhy)
+    const key = actKey('root-settle')
+    const move = { _tag: 'Drop' as const, task: taskKey, why: recordedWhy, found: settledFinding }
+    expect(moveProblem(project, move)).toBeUndefined()
+    expect(ordinaryMove(project, move)).toMatchObject({ from: 'Dropped', move: 'drop' })
+    const relayed = yield* relay(journal, project, key, move, { text: 'The owner stops this task.' })
+    expect(relayed.state.acts.get(key)?.phase._tag).toBe('Applied')
+    const settledNow = relayed.state.tasks.get(taskKey)!
+    expect(settledNow.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
+    expect(unsettledAttempt(settledNow)).toBeUndefined()
+    const event = [relayed.event, ...relayed.following].find((candidate) =>
+      candidate.line === 'Task' && candidate.key === taskKey && candidate.from === 'Dropped' && candidate.move === 'drop')
+    if (!event) throw new Error('Expected the settle drop event')
+    expect(relayedMove(relayed.state, event.number, 'Drop')?.key).toBe(key)
+    const after = yield* readOpenProject(journal)
+    const settled = after.tasks.get(taskKey)!
+    expect(settled.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
+    expect(unsettledAttempt(settled)).toBeUndefined()
+    expect(relayedMove(after, event.number, 'Drop')?.key).toBe(key)
+    yield* folded(journal, relayed.state)
   }))),
 ))
