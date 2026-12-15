@@ -337,8 +337,15 @@ const moveFor = (
     if (projectMove.move === 'open') {
       const folderReady = latestGuidanceItems(history.snapshot, 'Direction').length > 0 &&
         latestGuidanceItems(history.snapshot, 'Staffing').length > 0
-      return Result.succeed({ ...projectMove, from: null,
-        input: openingConfiguration(projectMove.input, folderReady ? 'Active' : 'Onboarding') })
+      const open = { ...projectMove, from: null,
+        input: openingConfiguration(projectMove.input, folderReady ? 'Active' : 'Onboarding') }
+      if (!folderReady) return Result.succeed(open)
+      const latest = (['Direction', 'Role', 'Staffing', 'Settings'] as const).flatMap((kind) =>
+        latestGuidanceItems(history.snapshot, kind).map(({ name, number }) => ({ kind, name, number })))
+      return Result.succeed([open, ...latest.map((version) => ({
+        line: 'Project' as const, from: 'Active' as const, move: 'apply' as const,
+        input: { _tag: 'Version' as const, version },
+      }))])
     }
     if (projectMove.move === 'next') {
       if (!project || project.phase._tag !== 'Onboarding')

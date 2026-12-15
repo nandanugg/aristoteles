@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { DateTime, Deferred, Effect, Fiber, Result, Schema } from 'effect'
 import { syncGuidance } from './project.ts'
 import { runProjectCli } from '../../adapters/cli/project.ts'
-import { readProject } from './staff-session.ts'
+import { readProject, readProjectWithHistory } from './staff-session.ts'
 import {
   activateTasks, promptDirection,
 } from '../../src/store/task.probe.ts'
@@ -91,6 +91,11 @@ test('a later project opens active on the shared workflow, a stale basis is refu
       expect(Number(store.latest('Direction', Name.make('Write a document'))?.version)).toBe(2)
       const refused = yield* Effect.result(cliProposal(a, reviewed.state, { ...staleLine, move: 'accept', input: {} }))
       expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
+
+      // Before sync, Project B still reads the version it opened on.
+      const beforeSync = yield* readProjectWithHistory(b)
+      expect(acceptedDirections(beforeSync.project, beforeSync.history.guidance)
+        .map(({ number }) => Number(number))).toEqual([1])
 
       // Project B syncs the newer shared direction as an applied version.
       const before = (yield* b.eventsAfter(ReadPosition.make(0))).length

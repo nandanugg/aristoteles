@@ -1,5 +1,5 @@
 import { companionKind, questionRetirement, requiredFollowing, relayedMoves, type MoveInput } from './required-following.ts'
-import { historyWithSnapshot, initialVersions, latestVersions, meterEvent, noGuidance, noHistory, withAppliedVersion, withLatestVersions, type Completed, type History } from './history.ts'
+import { historyWithSnapshot, initialVersions, meterEvent, noGuidance, noHistory, withAppliedVersion, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
@@ -11,7 +11,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole, RoleKey,
-  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, labelArtifactProblem, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, Name, ReadPosition, Rationale, RetryCount, VersionNumber, Part, partOf, partitionOf, labelArtifactProblem, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type Role, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -516,16 +516,13 @@ const dispatchCohort = (
 export const historyBeforeEvent = (history: History, event: StoredEvent): History => {
   if (event.line !== 'Project') return history
   if (event.from === null && event.move === 'open') {
-    if (event.input.phase === 'Active') return withLatestVersions(history)
+    if (event.input.phase === 'Active') return history
     let next = history
-    for (const [key, number] of latestVersions(history.snapshot)) {
-      const text = String(key)
-      if (text.startsWith('Role/'))
-        next = withAppliedVersion(next, { kind: 'Role', name: Name.make(text.slice('Role/'.length)), number })
-      else if (text.startsWith('Staffing/'))
-        next = withAppliedVersion(next, { kind: 'Staffing', name: Name.make(text.slice('Staffing/'.length)), number })
+    for (const role of [event.input.roles.host, event.input.roles.pipeline, ...event.input.roles.work.values()]) {
+      const name = Name.make(String(role.key))
+      next = withAppliedVersion(next, { kind: 'Role', name, number: VersionNumber.make(1) })
     }
-    return next
+    return withAppliedVersion(next, { kind: 'Staffing', name: Name.make('staffing'), number: VersionNumber.make(1) })
   }
   if (event.move === 'apply' && event.input._tag === 'Version') {
     const version = event.input.version
