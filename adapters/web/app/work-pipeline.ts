@@ -561,7 +561,7 @@ function WorkPipeline({ project, guidance }: {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
     </button>
     <div class="plw"><div class="pli">
-      <ol class="pl" id="pipeline-list" inert=${folded ? '' : undefined}>
+      <ol class="pl" id="pipeline-list" inert=${folded}>
         ${selection.columns.map((column) => html`<li class=${`seg${column.stage === 'WaitingForOwner' ? ' you' : ''}`}
           key=${column.stage}>
           <div class="segh"><b>${column.label}</b>

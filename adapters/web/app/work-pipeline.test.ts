@@ -653,16 +653,20 @@ describe('workPipeline rendering', () => {
     const sectionOf = () => findVNodes(tree, (node) =>
       node.type === 'section' && String(node.props.class ?? '').includes('pipe'))[0]!
     const headerOf = () => findVNodes(tree, (node) => node.props.class === 'pipet')[0]!
+    const listOf = () => findVNodes(tree, (node) => node.props.id === 'pipeline-list')[0]!
     expect(String(sectionOf().props.class)).not.toContain('shut')
     expect(headerOf().props['aria-expanded']).toBe(true)
+    expect(listOf().props.inert).toBe(false)
     ;(headerOf().props.onClick as () => void)()
     tree = render()
     expect(String(sectionOf().props.class)).toContain('shut')
     expect(headerOf().props['aria-expanded']).toBe(false)
+    expect(listOf().props.inert).toBe(true)
     ;(headerOf().props.onClick as () => void)()
     tree = render()
     expect(String(sectionOf().props.class)).not.toContain('shut')
     expect(headerOf().props['aria-expanded']).toBe(true)
+    expect(listOf().props.inert).toBe(false)
   })
 
   test('a stage with several changes shows a stack', () => {

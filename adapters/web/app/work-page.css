@@ -838,6 +838,11 @@ svg.cv .flow.c { fill: var(--amber); }
   overflow: hidden;
 }
 
+.pipe:not(.shut) .pli,
+.pipe:not(.shut) .pl {
+  overflow: visible;
+}
+
 .pipe.shut .plw {
   grid-template-rows: 0fr;
   opacity: 0;
@@ -910,6 +915,44 @@ svg.cv .flow.c { fill: var(--amber); }
   position: relative;
   margin: 0 10px 10px 12px;
   cursor: help;
+}
+
+.pipe .pipe-stack-list {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: 4px;
+  min-width: 220px;
+  max-width: 320px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+}
+
+.pipe .cstack:hover .pipe-stack-list,
+.pipe .cstack:focus .pipe-stack-list,
+.pipe .cstack:focus-within .pipe-stack-list {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pipe .pipe-stack-list li {
+  margin: 0;
+}
+
+.pipe .pipe-stack-list li > .cc {
+  width: 100%;
 }
 
 .pipe .cstack .cc {
