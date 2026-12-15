@@ -1,19 +1,20 @@
 import { expect, test } from 'bun:test'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../actions/task.ts'
 import { startChild } from '../actions/staff-session.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ContractText, Direction, LiveSession, ProposalKey, StaffKey, StaffSessionKey, TaskKey,
-  staffedIn, taskPromptCriteria, type Of, type Project,
+  CommandOutcome, ContractText, Direction, LiveSession, ProposalKey, ReadPosition, StaffKey, StaffSessionKey, TaskKey,
+  staffedIn, taskPromptCriteria, taskReviewCriteria, type Of, type Project,
 } from '../schema/project.ts'
-import type { Journal } from '../services/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
+import { fold } from './project.ts'
 import {
-  open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
+  create, host, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../../src/store/project.probe.ts'
 import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
-import { activateTasks, draftFor, reviewAs } from '../../src/store/task.probe.ts'
+import { activateTasks, draftFor, promptDirection, reviewAs, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { sharedStaffing, maker } from '../../src/store/staff-session.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
@@ -142,4 +143,129 @@ test('a recheck review on a Parallel leaf that breaks a Contract promise raises 
       cause: { _tag: 'Work', reason: 'ContractWrong' },
       retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise', promises: [{ text: promises('v2')[0] }] } },
     })
+  })))))
+
+const serialFirst = TaskKey.make('task:serial-overlap-first')
+const serialSecond = TaskKey.make('task:serial-overlap-second')
+const sharedFile = 'shared.txt'
+const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
+
+const serialDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
+})
+
+const serialPart = (
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
+) => ({
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
+  reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage, order: after.length
+    ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
+    : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+})
+const serialSplit = (...parts: ReturnType<typeof serialPart>[]) => ({
+  why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
+})
+const wholeFile = (contents: string, changed: number, path = sharedFile) => ({
+  path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
+})
+const lineQuote = (line: number, contents: string, path = sharedFile) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents },
+})
+const reportFile = (
+  journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof wholeFile>, attempt: number,
+) => staffInput(journal, {
+  ...taskLine(key), read: project.read, move: 'next', input: { attempt, answer: 'Checked result', files: [result] },
+})
+const assignedReview = (journal: Journal, project: Project, key: typeof TaskKey.Type) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') return Effect.succeed(project)
+  return Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
+}
+const submitReview = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
+  submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),
+  )
+const finishSerialPart = (
+  journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof wholeFile>, cited: unknown,
+) => Effect.gen(function* () {
+  const phase = project.tasks.get(key)?.phase
+  const working = phase?._tag === 'Working' ? project
+    : (yield* staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} })).state
+  const current = working.tasks.get(key)?.phase
+  if (current?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const written = yield* reportFile(journal, working, key, result, current.attempt.number)
+  const ready = yield* recordTaskCommands(journal, key, written.state.read, [])
+  const reviewer = yield* assignedReview(journal, ready.state, key)
+  const facts = {
+    outcomes: taskReviewCriteria(reviewer, reviewer.tasks.get(key)!).map((criterion) =>
+      ({ _tag: 'Holds' as const, criterion, evidence: cited })),
+    findings: [],
+  }
+  return yield* submitReview(journal, reviewer, key, facts)
+})
+
+test('submitting a parent review over a collection with an untraced partial serial overlap is refused with InvalidEvidence without appending events', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const active = yield* activateTasks(journal, (yield* create(journal)).state, serialDirection)
+    const { key, ...draft } = draftFor(active)
+    const initial = (yield* ownerInput(journal, {
+      ...taskLine(key), read: active.read, move: 'open',
+      input: { ...draft, _tag: 'Partition', partition: serialSplit(serialPart(serialFirst), serialPart(serialSecond, [serialFirst])) },
+    })).state
+    const earlier = { ...wholeFile('OLD\nKEPT\nTHIRD', 1), changed: [{ first: 1, last: 2 }] }
+    const a = yield* finishSerialPart(journal, initial, serialFirst, earlier, lineQuote(2, 'KEPT'))
+    const b = yield* finishSerialPart(journal, a.state, serialSecond, wholeFile('NEW\nLOST\nTHIRD', 1), lineQuote(1, 'NEW'))
+    const reviewer = yield* assignedReview(journal, b.state, taskKey)
+
+    const cited = { ...lineQuote(1, 'NEW'), source: { _tag: 'Part', task: serialSecond, doneIn: b.event.number } }
+    const facts = {
+      outcomes: taskReviewCriteria(reviewer, reviewer.tasks.get(taskKey)!).map((criterion) =>
+        ({ _tag: 'Holds' as const, criterion, evidence: cited })),
+      findings: [],
+    }
+    const refused = yield* Effect.result(submitReview(journal, reviewer, taskKey, facts))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
+    expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
+  })))))
+
+test('a leaf review whose prompt rule cites captured CommandOutput evidence from the same task completes the task to Done', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const promptRule = promptDirection.standards[0]!.rules[0]!
+    const commandRule = direction.standards[0]!.rules[0]!
+    const withBoth = Schema.decodeUnknownSync(Direction)({
+      ...direction, standards: [{
+        ...direction.standards[0], rules: [commandRule, promptRule],
+      }],
+    })
+    const working = (yield* toWorking(journal, withBoth)).state
+    const workingPhase = working.tasks.get(taskKey)?.phase
+    if (workingPhase?._tag !== 'Working') throw new Error('Expected the leaf to be working')
+    const written = yield* reportFile(journal, working, taskKey, wholeFile('7', 1, 'output'), workingPhase.attempt.number)
+    // The task’s Rule set includes a command, so the captured outcome is available to the review.
+    const outcome = Schema.decodeUnknownSync(CommandOutcome)({
+      _tag: 'Holds', criterion: commandRule,
+      evidence: { source: { _tag: 'None' }, observed: {
+        _tag: 'CommandOutput', command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '',
+      } },
+    })
+    const ready = (yield* recordTaskCommands(journal, taskKey, written.state.read, [outcome])).state
+    const reviewer = yield* assignedReview(journal, ready, taskKey)
+    const directionValue = ready.tasks.get(taskKey)!.direction.value
+    const facts = {
+      outcomes: [
+        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, brief: directionValue.brief },
+          evidence: { ...lineQuote(1, '7', 'output') } },
+        { _tag: 'Holds', criterion: promptRule, evidence: outcome.evidence },
+      ],
+      findings: [],
+    }
+    const done = yield* submitReview(journal, reviewer, taskKey, facts)
+    expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))))

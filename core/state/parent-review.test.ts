@@ -1,26 +1,25 @@
 import { expect, test } from 'bun:test'
-import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
-import { Authority, submit } from '../../../actions/project.ts'
-import { startChild } from '../../../actions/staff-session.ts'
-import { recordTaskCommands } from '../../../actions/task.ts'
+import { Authority, submit } from '../actions/project.ts'
+import { startChild } from '../actions/staff-session.ts'
+import { recordTaskCommands } from '../actions/task.ts'
 import {
-  CommandOutcome, Direction, ReadPosition, TaskKey, taskReviewCriteria,
+  Direction, ReadPosition, TaskKey, taskReviewCriteria,
   type Project, type Task,
-} from '../../../schema/project.ts'
-import type { Journal } from '../../../services/project.ts'
-import { fold, historyOf } from '../../../state/project.ts'
-import { currentCollectedFiles } from '../../../state/parent-review.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { activateTasks, draftFor, promptDirection, reviewAs, toWorking, taskKey } from '../../../../src/store/task.probe.ts'
-import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
+} from '../schema/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
+import { currentCollectedFiles } from './parent-review.ts'
+import { fold, historyOf } from './project.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../src/store/task.probe.ts'
 
 const historyAt = (journal: Journal) =>
   Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
-const first = TaskKey.make('task:t4-first')
-const second = TaskKey.make('task:t4-second')
-const piece = TaskKey.make('task:t4-piece')
+const first = TaskKey.make('task:serial-first')
+const second = TaskKey.make('task:serial-second')
+const piece = TaskKey.make('task:nested-piece')
 const shared = 'shared.txt'
 const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 
@@ -33,9 +32,9 @@ const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
- reviewer: 'role:pipeline',
- labels: [], artifact: { _tag: 'None' as const },  stage, order: after.length
-    ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
+  reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage, order: after.length
+    ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
@@ -70,14 +69,12 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
-      : { _tag: 'Holds' as const, criterion, evidence }),
+    ({ _tag: 'Holds' as const, criterion, evidence })),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
-  outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
-  })),
+  outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) =>
+    ({ _tag: verdict, criterion, evidence })),
   findings: [],
 })
 
@@ -108,7 +105,7 @@ const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => 
 const collectionOf = (phase: Task['phase']) => phase._tag === 'ReadyToReview' && phase.result._tag === 'CollectedResults'
   ? phase.result : phase._tag === 'Reviewing' && phase.result._tag === 'CollectedResults' ? phase.result : undefined
 
-test('finding 8: a partial serial overlap is refused instead of dropping the earlier part’s other line', () =>
+test('currentCollectedFiles fails with InvalidEvidence when a later serial part modifies a line changed by an earlier part without declaring that line in changed', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const initial = yield* openSerial(journal, [first])
@@ -120,15 +117,9 @@ test('finding 8: a partial serial overlap is refused instead of dropping the ear
     const whole = currentCollectedFiles(reviewer, yield* historyAt(journal), collection)
     expect(whole).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     if (whole._tag === 'Failure') expect(whole.failure.why).toContain('Trace each changed line')
-
-    const evidence = { ...quote(1, 'NEW'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
-    const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
-    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
-    expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
   })))))
 
-test('finding 9: an unsourced nested citation returns the direct part and then its own part', () =>
+test('a parent review reporting Breaks with an unsourced quote from a nested split traces line ownership to the leaf, returning the direct part then the leaf in one transaction', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const initial = yield* openSerial(journal, [first])
@@ -155,7 +146,7 @@ test('finding 9: an unsourced nested citation returns the direct part and then i
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))))
 
-test('finding 10: a sourced superseded quote returns the current line owner', () =>
+test('a parent review reporting Breaks with a sourced quote from an earlier serial part whose line was overwritten returns only the current line owner to Sent while leaving the earlier part Done', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const initial = yield* openSerial(journal, [first])
@@ -166,49 +157,12 @@ test('finding 10: a sourced superseded quote returns the current line owner', ()
     const whole = Result.getOrThrow(currentCollectedFiles(reviewer, yield* historyAt(journal), collection))
     expect([...whole.values()][0]!.writers.values().next().value).toEqual([{ task: second, doneIn: b.event.number }])
 
-    const evidence = { ...quote(1, 'OLD'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
-    const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence, 'Breaks'))
+    const cited = { ...quote(1, 'OLD'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
+    const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, cited, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[second, 'Done', 'back']])
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Sent')
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
-  })))))
-
-test('B12: a prompt outcome accepts captured command output', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const promptRule = promptDirection.standards[0]!.rules[0]!
-    const commandRule = direction.standards[0]!.rules[0]!
-    const withBoth = Schema.decodeUnknownSync(Direction)({
-      ...direction, standards: [{
-        ...direction.standards[0], rules: [commandRule, promptRule],
-      }],
-    })
-    const working = (yield* toWorking(journal, withBoth)).state
-    const workingPhase = working.tasks.get(taskKey)?.phase
-    if (workingPhase?._tag !== 'Working') throw new Error('Expected the leaf to be working')
-    const written = yield* report(journal, working, taskKey, file('7', 1, 'output'), workingPhase.attempt.number)
-    // The task’s Rule set includes a command, so the captured outcome is available to the review.
-    const outcome = Schema.decodeUnknownSync(CommandOutcome)({
-      _tag: 'Holds', criterion: commandRule,
-      evidence: { source: { _tag: 'None' }, observed: {
-        _tag: 'CommandOutput', command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '',
-      } },
-    })
-    const ready = (yield* recordTaskCommands(journal, taskKey, written.state.read, [outcome])).state
-    const reviewer = yield* assigned(journal, ready, taskKey)
-    const directionValue = ready.tasks.get(taskKey)!.direction.value
-    const facts = {
-      outcomes: [
-        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, brief: directionValue.brief },
-          evidence: { ...quote(1, '7', 'output') } },
-        { _tag: 'Holds', criterion: promptRule, evidence: outcome.evidence },
-      ],
-      findings: [],
-    }
-    const done = yield* reviewed(journal, reviewer, taskKey, facts)
-    expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))))
