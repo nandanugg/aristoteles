@@ -21,12 +21,16 @@ Onboarding. Its guard is `acceptsTogether`; the mutant lets one draft be accepte
 `sessionCheck` covers the Session check self-loop: a staff check is recorded only on a Live or
 Paused session and never on Ended. Its guard is `lineGate`; the mutant records a check on Ended.
 
-`fixJudgement` covers the judged size of a proposed change: a Minor change is accepted by
-its fresh review when the review holds, while a Major change waits for the owner and never
-auto-accepts. Only a Major review reaches WaitingForOwner. Once the owner sends back a Major
-change, its next review must be Major: the `noDowngrade` guard refuses a Minor judgement, and
-the mutant lets that downgrade auto-accept. The model allows at most two versions so it stays
-finite. The AI task review's duplicate and stale guards (`oneReview`, `current`) are carried
+`majorRouting` covers the judged size routing a fresh proposal review: a Minor change is
+accepted by its review when it holds, while a Major change waits for the owner and never
+auto-accepts. Only a Major review reaches WaitingForOwner, and any acceptance of a Major
+change is the owner's own. Its guard is `majorGuard`; the mutant routes every held change as
+Minor and lets a Major change auto-accept.
+
+`fixJudgement` covers the owner-returned Major no-downgrade rule: once the owner sends back a
+Major change, its next review must be Major. Its guard is `noDowngrade`; the mutant lets the
+returned change be resubmitted Minor and accept without the owner. The model allows at most
+two versions so it stays finite. The AI task review's duplicate and stale guards (`oneReview`, `current`) are carried
 by `reviewSlot`, which assigns a slot once and refuses a finished child that is not the live run.
 
 `relayedAct` covers the direct relay: a relayed owner act records and applies exactly the
